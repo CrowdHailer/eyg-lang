@@ -47,20 +47,47 @@ pub type State {
   State(origin: origin.Origin, cache: Cache(source.Location))
 }
 
-pub fn block(source, scope, state) {
-  evaluation.await(block.execute(source, scope))
-  |> loop(state, block.resume)
+pub fn block(source: ir.Node(source.Location), scope, state) {
+  use #(result, state, _) <- system.map(
+    traced_block(source, scope, state, [], fn(records, _, _, _) { records }),
+  )
+  #(result, state)
 }
 
-pub fn block_recorded(source, scope, state) {
-  drive(
-    evaluation.await(block.execute(source, scope)),
-    state,
-    block.resume,
-    [],
-    fn(records, label, input, reply) { [#(label, input, reply), ..records] },
-  )
+/// Also return each EYG effect performed, its label, input and reply, in order.
+pub fn block_recorded(source: ir.Node(source.Location), scope, state) {
+  traced_block(source, scope, state, [], fn(records, label, input, reply) {
+    [#(label, input, reply), ..records]
+  })
   |> system.map(fn(res) { #(res.0, res.1, list.reverse(res.2)) })
+}
+
+fn traced_block(
+  source: ir.Node(source.Location),
+  scope,
+  state,
+  records,
+  record,
+) {
+  system.span(
+    "eyg.eval",
+    trace_attributes(source.1.origin),
+    fn() {
+      drive(
+        evaluation.await(block.execute(source, scope)),
+        state,
+        block.resume,
+        records,
+        record,
+      )
+    },
+    fn(output) {
+      case output.0 {
+        Ok(_) -> None
+        Error(#(reason, _, _, _)) -> Some(simple_debug.describe(reason))
+      }
+    },
+  )
 }
 
 /// Rebuild a failed reason back into full debug information
@@ -83,7 +110,7 @@ pub fn loop(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, Nil, fn(_, _, _, _) { Nil })
+  drive(return, state, resume_interpreter, [], fn(records, _, _, _) { records })
   |> system.map(fn(res) { #(res.0, res.1) })
 }
 
@@ -101,7 +128,7 @@ fn drive(
         break.UnhandledEffect(label, lift) ->
           case computer.cast(label, lift) {
             Ok(effect) -> {
-              use value <- system.map(computer.extrinsic(effect, meta.origin))
+              use value <- system.map(traced_effect(label, effect, meta.origin))
               #(
                 evaluation.then(
                   evaluation.await(resume_interpreter(value, env, k)),
@@ -148,6 +175,29 @@ fn drive(
       drive(outcome, state, resume_interpreter, records, record)
     }
   }
+}
+
+/// Shared by ordinary execution and profiling so effect status and timing agree.
+pub fn traced_effect(label, effect, origin) {
+  system.span(
+    "eyg.effect." <> label,
+    [#("eyg.profile.kind", "effect"), ..trace_attributes(origin)],
+    fn() { computer.extrinsic(effect, origin) },
+    fn(value) {
+      case value {
+        v.Tagged("Error", reason) -> Some(simple_debug.inspect(reason))
+        _ -> None
+      }
+    },
+  )
+}
+
+fn trace_attributes(origin: source.Origin) -> List(#(String, String)) {
+  let label = case origin {
+    source.Host(path) -> path
+    _ -> source.origin_label(origin, "")
+  }
+  [#("eyg.source", label)]
 }
 
 fn update(state: State) -> system.Effect(State) {

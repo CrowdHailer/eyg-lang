@@ -4,7 +4,7 @@ import eyg/interpreter/process
 import eyg/interpreter/value as v
 import gleam/list
 import gleam/option.{Some}
-import loam/source
+import touch_grass/source
 
 pub fn pure_runaway_yields_and_does_not_prevent_other_agents_running_test() {
   let assert Ok(infinite) =
