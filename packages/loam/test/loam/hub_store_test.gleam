@@ -11,7 +11,7 @@ import loam/hub_mock
 import loam/hub_store
 import loam/sandbox
 import loam/sandbox/fs
-import loam/source
+import touch_grass/source
 import midas/effect
 import multiformats/cid/v1
 import ogre/origin
