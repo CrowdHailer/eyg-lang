@@ -1,5 +1,4 @@
 import eyg/cli/internal/config
-import eyg/hub/cache
 import loam/execute
 import loam/profile
 import loam/source as source_io
@@ -13,7 +12,7 @@ pub fn execute(input: source.Input, config: config.Config) {
   use code <- system.then(source_io.read_input(input))
   use code <- system.try(code)
   use node <- system.try(source.parse_input(code, input))
-  let runtime = execute.State(config.client.origin, cache.empty())
+  let runtime = config.state(config)
   use #(result, _) <- system.map(profile.block(node, [], runtime))
   case result {
     Ok(_) -> Ok(0)
