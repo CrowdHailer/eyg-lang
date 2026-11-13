@@ -52,6 +52,17 @@ pub fn block(source, scope, state) {
   |> loop(state, block.resume)
 }
 
+pub fn block_recorded(source, scope, state) {
+  drive(
+    evaluation.await(block.execute(source, scope)),
+    state,
+    block.resume,
+    [],
+    fn(records, label, input, reply) { [#(label, input, reply), ..records] },
+  )
+  |> system.map(fn(res) { #(res.0, res.1, list.reverse(res.2)) })
+}
+
 /// Rebuild a failed reason back into full debug information
 pub fn try_await(
   result: system.Effect(#(Result(t, Reason), State)),
@@ -72,10 +83,21 @@ pub fn loop(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
+  drive(return, state, resume_interpreter, Nil, fn(_, _, _, _) { Nil })
+  |> system.map(fn(res) { #(res.0, res.1) })
+}
+
+fn drive(
+  return: evaluation.Evaluation(a, b, source.Location),
+  state: State,
+  resume_interpreter,
+  records,
+  record,
+) {
   case return {
-    evaluation.Done(return) -> system.Done(#(return, state))
+    evaluation.Done(return) -> system.Done(#(return, state, records))
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
-      use #(outcome, state) <- system.then(case reason {
+      use #(outcome, state, records) <- system.then(case reason {
         break.UnhandledEffect(label, lift) ->
           case computer.cast(label, lift) {
             Ok(effect) -> {
@@ -86,11 +108,16 @@ pub fn loop(
                   resume,
                 ),
                 state,
+                record(records, label, lift, value),
               )
             }
 
             Error(reason) ->
-              system.Done(#(resume(Error(#(reason, meta, env, k))), state))
+              system.Done(#(
+                resume(Error(#(reason, meta, env, k))),
+                state,
+                records,
+              ))
           }
         break.UndefinedReference(reference) -> {
           use #(result, state) <- system.map(lookup(
@@ -105,14 +132,20 @@ pub fn loop(
                 resume,
               ),
               state,
+              records,
             )
-            Error(reason) -> #(resume(Error(#(reason, meta, env, k))), state)
+            Error(reason) -> #(
+              resume(Error(#(reason, meta, env, k))),
+              state,
+              records,
+            )
           }
         }
 
-        _ -> system.Done(#(resume(Error(#(reason, meta, env, k))), state))
+        _ ->
+          system.Done(#(resume(Error(#(reason, meta, env, k))), state, records))
       })
-      loop(outcome, state, resume_interpreter)
+      drive(outcome, state, resume_interpreter, records, record)
     }
   }
 }
