@@ -469,6 +469,20 @@ pub fn lookup_relative(
   }
 }
 
+/// Drive a composed policy decision without granting host effects to the gate.
+pub fn pure_evaluation(
+  work: evaluation.Evaluation(a, Value, source.Location),
+  state: State,
+) {
+  case work {
+    evaluation.Done(answer) -> system.Done(#(answer, state))
+    evaluation.Conclude(debug, resume) -> {
+      use #(outcome, state) <- system.then(pure_loop(Error(debug), state))
+      pure_evaluation(resume(outcome), state)
+    }
+  }
+}
+
 pub fn pure_loop(
   return: Result(Value, Debug),
   state: State,
