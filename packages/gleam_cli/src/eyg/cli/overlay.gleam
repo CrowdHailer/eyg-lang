@@ -1103,6 +1103,8 @@ fn decide_resolved(policy, label, lift, meta, state) {
 // Only deterministic computations over supplied values bypass policy.
 // Randomness and process termination are observable effects, even without file IO.
 pub const rule_mapping = [
+  #("Acquire", policy.PolicyField("acquire")),
+  #("Mount", policy.PolicyField("mount")),
   #("AppendFile", policy.PolicyField("append_file")),
   #("CreateKey", policy.PolicyField("create_key")),
   #("CWD", policy.PolicyField("cwd")),

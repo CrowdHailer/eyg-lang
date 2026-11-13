@@ -18,6 +18,7 @@ pub fn resolve_input(
     "ReadFile", v.Record(fields)
     | "WriteFile", v.Record(fields)
     | "AppendFile", v.Record(fields)
+    | "Mount", v.Record(fields)
     ->
       case dict.get(fields, "path") {
         Ok(v.String(path)) -> {
