@@ -50,6 +50,7 @@ pub fn setup(bucket) {
       cache: cache.ready(),
       secrets:,
       blobs: blobs.new(bucket, "legacy"),
+      pins: dict.new(),
     )
   #(state, llm)
 }

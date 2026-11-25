@@ -35,6 +35,14 @@ Run the migrations using application dev scripts
 (set -a; source .env.local; set +a; gleam dev rollback 1)
 ```
 
+### Tests
+
+Tests read and write blocks in the local S3.
+
+```sh
+(set -a; source .env.local; set +a; gleam test)
+```
+
 ### S3 storage
 
 S3 from railway.com is the backend for the content addressible storage (CAS).

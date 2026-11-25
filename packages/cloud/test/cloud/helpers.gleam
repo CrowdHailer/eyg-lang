@@ -92,6 +92,7 @@ pub fn state() {
     cache: cache.ready(),
     secrets: dict.new(),
     blobs: blobs.new(bucket(), "test"),
+    pins: dict.new(),
   )
 }
 

@@ -36,5 +36,6 @@ pub fn state(context: Context, secrets: Dict(String, String)) -> execute.State {
     cache: context.cache,
     secrets:,
     blobs: context.storage.blobs,
+    pins: dict.new(),
   )
 }
