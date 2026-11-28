@@ -195,11 +195,11 @@ pub fn a_program_is_checked_test() {
     ir.Let("x", #(ir.Integer(1), Nil), #(ir.Variable("x"), Nil)),
     Nil,
   )
-  let assert execute.Finished(Ok("1"), _, _, _) =
-    execute.program(program, state, dict.new(), root, fn(_) { Nil })
+  let assert execute.Finished(Ok(#("1", _)), _, _, _) =
+    execute.program([], program, state, dict.new(), root, fn(_) { Nil })
   let unfinished = #(ir.Let("x", #(ir.Integer(1), Nil), #(ir.Vacant, Nil)), Nil)
   let assert execute.Finished(Error("code incomplete"), _, _, _) =
-    execute.program(unfinished, state, dict.new(), root, fn(_) { Nil })
+    execute.program([], unfinished, state, dict.new(), root, fn(_) { Nil })
 }
 
 pub fn the_value_of_a_module_test() {
@@ -207,4 +207,20 @@ pub fn the_value_of_a_module_test() {
   let root =
     files([#("/lib/a.eyg", "import \"./b.eyg\""), #("/lib/b.eyg", "2")], state)
   let assert #(Ok(v.Integer(2)), _) = execute.module("/lib/a.eyg", state, root)
+}
+
+pub fn code_keeps_the_variables_of_earlier_code_test() {
+  let state = state()
+  let assert Ok(root) = execute.files(file_system.empty(), state)
+  let run = fn(scope, code) {
+    execute.run_in(scope, code, state, dict.new(), root, fn(_) { Nil })
+  }
+  // A block can end without a last expression, it has no value.
+  let assert execute.Finished(Ok(#("", scope)), _, _, _) = run([], "let x = 5")
+  let assert execute.Finished(Ok(#("6", _)), _, _, _) =
+    run(scope, "!int_add(x, 1)")
+  // Code is checked with the types of the variables.
+  let assert execute.Finished(Error(_), _, _, _) =
+    run(scope, "!string_append(x, \"a\")")
+  let assert execute.Finished(Error(_), _, _, _) = run([], "x")
 }

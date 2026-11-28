@@ -17,6 +17,7 @@ import eyg/interpreter/simple_debug
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
+import eyg/parser
 import gleam/bit_array
 import gleam/crypto
 import gleam/dict.{type Dict}
@@ -29,6 +30,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import morph/analysis
 import multiformats/cid/v1
 import ogre/origin
 import overlay/agent
@@ -238,32 +240,86 @@ pub fn run(
   root: v1.Cid,
   emit: fn(Output) -> Nil,
 ) -> Run(String) {
-  case source.parse(code, source.Inline) {
+  use outcome, state, root, output <- then(run_in(
+    [],
+    code,
+    state,
+    policy,
+    root,
+    emit,
+  ))
+  Finished(result.map(outcome, fn(ended) { ended.0 }), state, root, output)
+}
+
+/// The variables code is run with and the ones it leaves, such as those of the earlier code in a terminal.
+pub type Scope =
+  state.Scope(source.Location)
+
+/// Run code with the variables in scope, a run that finishes returns what it printed and the variables it leaves.
+pub fn run_in(
+  scope: Scope,
+  code: String,
+  state: State,
+  policy: Policy,
+  root: v1.Cid,
+  emit: fn(Output) -> Nil,
+) -> Run(#(String, Scope)) {
+  case parse_block(code) {
     Error(reason) -> Finished(Error(reason), state, root, [])
-    Ok(source) -> run_source(source, state, policy, root, emit)
+    Ok(#(source, ends)) ->
+      run_source(scope, source, ends, state, policy, root, emit)
+  }
+}
+
+// Code is a block, its last expression can be left out, then the code has no value.
+// A block without a last expression ends with a vacant node, `ends` is where it is.
+fn parse_block(code) {
+  case source.parse(code, source.Inline) {
+    Ok(source) -> Ok(#(source, option.None))
+    Error(reason) ->
+      case parser.block_from_string(code) {
+        Ok(#(#(assignments, option.None), _)) -> {
+          let at = fn(span) {
+            source.Location(source.Inline, source.Text(code, span))
+          }
+          let end = at(#(string.byte_size(code), string.byte_size(code)))
+          let block =
+            list.fold_right(
+              assignments,
+              #(ir.Vacant, end),
+              fn(then, assignment) {
+                let #(label, value, span) = assignment
+                #(ir.Let(label, ir.map_annotation(value, at), then), at(span))
+              },
+            )
+          Ok(#(block, option.Some(end)))
+        }
+        _ -> Error(reason)
+      }
   }
 }
 
 /// Run a program that was built rather than written, such as in a structural editor.
 pub fn program(
+  scope: Scope,
   source: ir.Node(Nil),
   state: State,
   policy: Policy,
   root: v1.Cid,
   emit: fn(Output) -> Nil,
-) -> Run(String) {
+) -> Run(#(String, Scope)) {
   let meta = source.Location(source.Inline, source.Json)
   ir.map_annotation(source, fn(_) { meta })
-  |> run_source(state, policy, root, emit)
+  |> run_source(scope, _, option.None, state, policy, root, emit)
 }
 
 /// Code is run as a block, it can end without a value.
-fn run_source(source, state, policy, root, emit) {
-  use state, modules <- checked(source, policy, state, root)
+fn run_source(scope, source, ends, state, policy, root, emit) {
+  use state, modules <- checked(scope, source, ends, policy, state, root)
   use outcome, state, root, output <- then(
     outer_loop(
       policy.apply_policy(
-        evaluation.await(block.execute(source, [])),
+        evaluation.await(block.execute(source, scope)),
         policy,
         "/",
       )
@@ -279,8 +335,8 @@ fn run_source(source, state, policy, root, emit) {
   )
   Finished(
     result.map(outcome, fn(value) {
-      let #(value, _scope) = value
-      value |> option.map(agent.inspect_result) |> option.unwrap("")
+      let #(value, scope) = value
+      #(value |> option.map(agent.inspect_result) |> option.unwrap(""), scope)
     }),
     state,
     root,
@@ -291,20 +347,30 @@ fn run_source(source, state, policy, root, emit) {
 /// Type check code before it runs, with the effects the policy offers.
 /// Each package it refers to is pinned to the module it resolves to, so it runs with the modules it was checked with.
 /// Every module it imports is loaded from the file system and checked, the code runs with the loaded modules.
-fn checked(source, policy: Policy, state, root, then) {
+fn checked(scope, source, ends, policy: Policy, state, root, then) {
   let effects =
     dict.values(policy)
     |> list.map(fn(entry) { entry.interface })
     |> interface.types
-  let context = infer.pure() |> infer.with_effects(effects)
+  let #(bindings, env) =
+    analysis.env_to_tenv(scope, source.Location(source.Inline, source.Json))
+  let context =
+    infer.Context(..infer.pure(), env:, level: 0, bindings:)
+    |> infer.with_effects(effects)
   let checking = infer.check(context, source)
   case check_imports(checking, option.Some("/"), [], state, root, dict.new()) {
     Error(reason) -> Finished(Error(reason), state, root, [])
-    Ok(#(analysis, state, modules)) ->
-      case infer.all_errors(analysis) {
+    Ok(#(analysis, state, modules)) -> {
+      // A block without a last expression is not incomplete.
+      let errors =
+        list.filter(infer.all_errors(analysis), fn(error) {
+          option.Some(error.0) != ends || error.1 != error.Todo
+        })
+      case errors {
         [] -> then(state, dict.map_values(modules, fn(_, module) { module.1 }))
         errors -> Finished(Error(type_errors(errors)), state, root, [])
       }
+    }
   }
 }
 
