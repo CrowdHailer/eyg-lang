@@ -115,6 +115,12 @@ pub fn render(state: state.State, screen: geometry.Rect) {
     // |> buffer.set_style(message_area, message_style)
     |> paragraph.render_styled(status_line, status_lines)
 
+  // Keep the CLI status line visible even in short terminals. Touch hosts
+  // center dialogs in the whole resized viewport above the IME.
+  let modal_area = case state.host {
+    state.Computer -> code_area
+    state.Embedded(_) -> screen
+  }
   case state.mode {
     state.Navigating | state.History(..) | state.Running(..) -> buf
     state.PickSingle(box, _)
@@ -130,7 +136,7 @@ pub fn render(state: state.State, screen: geometry.Rect) {
         |> block.with_border(block.Rounded)
         |> block.with_title(title, block.Top)
         |> block.with_padding(0, 0, 1, 1)
-      let area = dialog_area(code_area, 12)
+      let area = picker_rect(modal_area)
       buf
       |> clear.render(area)
       |> block.render(area, border)
@@ -162,7 +168,7 @@ pub fn render(state: state.State, screen: geometry.Rect) {
         |> block.with_border(block.Rounded)
         |> block.with_title(title, block.Top)
         |> block.with_padding(0, 0, 1, 1)
-      let area = dialog_area(code_area, 5)
+      let area = dialog_area(modal_area, 5)
       let inner = block.inner(area, border)
       let buf = buf |> clear.render(area) |> block.render(area, border)
       case inner.size.width > 0 && inner.size.height > 0 {
@@ -226,6 +232,10 @@ fn dialog_area(area: geometry.Rect, height: Int) -> geometry.Rect {
     False -> 0
   }
   geometry.centered_rect(int.min(72, area.size.width - margin), height, area)
+}
+
+pub fn picker_rect(screen: geometry.Rect) -> geometry.Rect {
+  dialog_area(screen, 12)
 }
 
 /// Show the first code line and an effect count until expanded.

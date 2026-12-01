@@ -8,6 +8,7 @@ import eyg/hub/cache
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
 import eyg/ir/tree
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -161,7 +162,7 @@ pub fn status(state: state.State) -> List(span.Line) {
     state.Running(active:, env: _, k: _, occured:) -> {
       let display = case active {
         state.Handling(task_id: _, label:, lift:) ->
-          label <> "(" <> simple_debug.inspect(lift) <> ")"
+          label <> "(" <> inspect_argument(lift) <> ")"
         state.Blocked(dep: cache.Content(cid:)) ->
           tree.reference_to_string(tree.Content(cid))
         state.Blocked(dep: cache.Pinned(release)) ->
@@ -218,7 +219,20 @@ pub fn show_effect(effect) {
 fn debug_effect(label, lift, reply) {
   label
   <> "("
-  <> simple_debug.inspect(lift)
+  <> inspect_argument(lift)
   <> ") -> "
   <> simple_debug.inspect(reply)
+}
+
+fn inspect_argument(lift) {
+  case lift {
+    value.Record(fields) ->
+      case dict.has_key(fields, "password") {
+        True ->
+          value.Record(dict.insert(fields, "password", value.String("••••")))
+        False -> lift
+      }
+    _ -> lift
+  }
+  |> simple_debug.inspect
 }

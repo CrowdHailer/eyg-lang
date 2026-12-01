@@ -1,0 +1,19 @@
+name = "pixel_shell"
+version = "0.1.0"
+target = "javascript"
+
+[dependencies]
+gleam_http = ">= 4.3.0 and < 5.0.0"
+midas = ">= 3.0.0 and < 4.0.0"
+simplifile = ">= 2.4.0 and < 3.0.0"
+eyg_cli = { path = "../gleam_cli" }
+etui = ">= 2.0.0 and < 3.0.0"
+eyg_analysis = ">= 2.0.0 and < 4.0.0"
+eyg_hub = { path = "../gleam_hub" }
+loam = { path = "../loam" }
+ogre = ">= 1.1.0 and < 2.0.0"
+eyg_parser = { path = "../gleam_parser" }
+eyg_interpreter = { path = "../gleam_interpreter" }
+eyg_ir = { path = "../gleam_ir" }
+gleam_stdlib = ">= 0.60.0 and < 2.0.0"
+gleam_json = ">= 3.0.0 and < 4.0.0"

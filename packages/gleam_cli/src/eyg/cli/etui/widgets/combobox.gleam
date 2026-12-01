@@ -190,6 +190,22 @@ fn edit_key(
   }
 }
 
+fn first_visible(box: Combobox, height) {
+  let selected = case box.selection {
+    Some(s) -> s.selected
+    None -> 0
+  }
+  int.max(0, selected - height + 1)
+}
+
+pub fn visible_choice(box: Combobox, row: Int, height: Int) {
+  case row >= 0 && row < height {
+    True ->
+      matches(box) |> list.drop(first_visible(box, height) + row) |> list.first
+    False -> Error(Nil)
+  }
+}
+
 pub fn render(buf, area: geometry.Rect, box: Combobox) {
   case area.size.width > 0 && area.size.height > 0 {
     False -> buf
@@ -221,16 +237,7 @@ pub fn render(buf, area: geometry.Rect, box: Combobox) {
             span.line_plain("No matches"),
           ])
         items -> {
-          let start =
-            int.max(
-              0,
-              case box.selection {
-                Some(selection) -> selection.selected
-                None -> 0
-              }
-                - list_area.size.height
-                + 1,
-            )
+          let start = first_visible(box, list_area.size.height)
           let lines =
             items
             |> list.index_map(fn(item, i) {

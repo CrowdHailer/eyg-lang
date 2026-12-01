@@ -1,0 +1,23 @@
+{
+  "private": true,
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
+    "buffer": "6.0.3",
+    "core-js": "3.46.0",
+    "unicode-segmenter": "0.14.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.58.2"
+  },
+  "browser": {
+    "node:fs": false,
+    "node:path": false,
+    "node:process": false,
+    "node:buffer": false,
+    "node:child_process": false,
+    "node:crypto": false
+  }
+}

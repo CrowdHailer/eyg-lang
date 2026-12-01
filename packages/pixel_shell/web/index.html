@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'">
+<title>EYG TUI</title><link rel="stylesheet" href="xterm.css"><link rel="stylesheet" href="shell.css"></head><body>
+<main id="terminal" aria-label="EYG terminal"></main>
+<!-- The terminal draws its own text. Private input disables Gboard prediction
+     and stops it holding one-key structural commands as unfinished words. -->
+<input id="ime" aria-label="Terminal input" type="password" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+<script src="startup.js"></script><script src="shell.js"></script></body></html>

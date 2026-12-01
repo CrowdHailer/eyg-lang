@@ -2,6 +2,7 @@ import etui/backend
 import etui/style
 import etui/widgets/input
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/analysis/type_/binding
 import eyg/cli/etui/widgets/combobox
 import eyg/cli/tui/files
 import eyg/cli/tui/references
@@ -40,6 +41,7 @@ import touch_grass/standard_in
 /// Note the buffer is a morph buffer not an etui buffer
 pub type State {
   State(
+    host: Host,
     quit: Bool,
     mode: Mode,
     buffer: Buffer,
@@ -52,6 +54,12 @@ pub type State {
     import_values: dict.Dict(references.FileKey, execute.Value),
     dependencies: set.Set(references.Dependency),
   )
+}
+
+pub type Host {
+  Computer
+  /// The embedding drives Running/Handling via Task(EffectHandled(id, value)).
+  Embedded(effects: List(#(String, #(binding.Mono, binding.Mono))))
 }
 
 pub type Mode {
@@ -159,12 +167,17 @@ pub fn init(
   scope: istate.Scope(source.Location),
   execute_state: execute.State,
 ) -> State {
+  init_host(scope, execute_state, Computer)
+}
+
+pub fn init_host(scope, execute_state: execute.State, host: Host) -> State {
   let buffer =
     buffer.empty()
-    |> buffer.check(repl_context(scope))
+    |> buffer.check(context(scope, host))
     |> cache.infer_sync(execute_state.cache)
 
   State(
+    host:,
     quit: False,
     mode: Navigating,
     buffer:,
@@ -182,20 +195,25 @@ pub fn init(
 pub fn repl_context(
   scope: List(#(String, istate.Value(source.Location))),
 ) -> infer.Context {
+  context(scope, Computer)
+}
+
+fn context(scope, host) {
   let #(bindings, env) =
     analysis.env_to_tenv(
       scope,
       source.Location(origin: source.Inline, source: source.Json),
     )
   infer.Context(..infer.pure(), env:, level: 0, bindings:)
-  |> infer.with_effects(effect_types())
+  |> infer.with_effects(effect_types(host))
 }
 
-fn effect_types() {
-  [
-    #(abort.label, #(abort.lift(), abort.lower())),
-    ..interface.types(computer.effects())
-  ]
+fn effect_types(host) {
+  let effects = case host {
+    Computer -> interface.types(computer.effects())
+    Embedded(effects) -> effects
+  }
+  [#(abort.label, #(abort.lift(), abort.lower())), ..effects]
 }
 
 pub fn update(
@@ -459,13 +477,13 @@ fn command_key_press(
     // ])
     "i" -> edit(state, m.insert())
     "o" -> edit(state, m.overwrite())
-    "p" -> edit(state, m.perform(effect_types()))
+    "p" -> edit(state, m.perform(effect_types(state.host)))
     "a" -> navigate(state, "increase selection", buffer.increase)
     "s" -> edit(state, m.insert_string())
     "d" -> edit(state, m.delete())
     "f" -> edit(state, m.insert_function())
     "g" -> edit(state, m.select_field())
-    "h" -> edit(state, m.insert_handle(effect_types()))
+    "h" -> edit(state, m.insert_handle(effect_types(state.host)))
     "j" -> edit(state, m.insert_builtin())
     "k" -> navigate(state, "toggle", buffer.toggle_open)
     "L" -> edit(state, m.create_empty_list())
@@ -620,12 +638,46 @@ fn loop(
           |> finish_run(state.scope, occured, state)
       }
     Error(#(break.UnhandledEffect(label, lift), location, env, k)) ->
-      case computer.cast(label, lift) {
-        Ok(effect) ->
-          perform(effect, location.origin, label, lift, env, k, state, occured)
-        Error(reason) ->
-          history.Exception(#(reason, location, env, k))
-          |> finish_run(state.scope, occured, state)
+      case state.host {
+        Embedded(effects) ->
+          case list.key_find(effects, label) {
+            Ok(_) -> {
+              let id = state.counter
+              #(
+                State(
+                  ..state,
+                  counter: id + 1,
+                  mode: Running(Handling(id, label, lift), env, k, occured),
+                ),
+                [],
+              )
+            }
+            Error(_) ->
+              history.Exception(#(
+                break.UnhandledEffect(label, lift),
+                location,
+                env,
+                k,
+              ))
+              |> finish_run(state.scope, occured, state)
+          }
+        Computer ->
+          case computer.cast(label, lift) {
+            Ok(effect) ->
+              perform(
+                effect,
+                location.origin,
+                label,
+                lift,
+                env,
+                k,
+                state,
+                occured,
+              )
+            Error(reason) ->
+              history.Exception(#(reason, location, env, k))
+              |> finish_run(state.scope, occured, state)
+          }
       }
     Error(debug) ->
       history.Exception(debug)
@@ -705,7 +757,7 @@ fn packages(state: State) {
 
 fn check_buffer(state: State, retry) {
   let #(buffer, tracked) =
-    buffer.check(state.buffer, repl_context(state.scope))
+    buffer.check(state.buffer, context(state.scope, state.host))
     |> references.check(
       state.execute_state.cache,
       state.imports,
