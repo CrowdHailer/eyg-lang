@@ -28,3 +28,11 @@ test('cancelling the camera run ignores its late reply', () => {
   assert.match(screen(cancelled),/Cancelled/);
   assert.equal(screen(tui.reply(cancelled,req.id,req.label,'{"ok":"content://photo"}')),screen(cancelled));
 });
+
+test('a scanned network resumes a typed EYG result without QR credentials', () => {
+  const s=enter(paste(tui.init(),'match perform WifiScan({}) { Ok(ssid) -> { ssid } Error(_) -> { "cancelled" } }'));
+  const req=tui.pending(s);
+  assert.equal(req.label,'WifiScan'); assert.deepEqual(req.argument,{});
+  assert.match(screen(tui.reply(s,req.id,req.label,'{"ok":"lab-wifi"}')),/= lab-wifi/);
+  assert.match(screen(tui.reply(s,req.id,req.label,'{"error":"Wi-Fi scan cancelled"}')),/= cancelled/);
+});

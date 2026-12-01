@@ -27,6 +27,7 @@ import simplifile
 pub fn init() {
   let effects = [
     #("WifiList", #(t.unit, t.result(t.List(t.String), t.String))),
+    #("WifiScan", #(t.unit, t.result(t.String, t.String))),
     #(
       "WifiConnect",
       #(
@@ -157,7 +158,9 @@ pub fn pending(s: state.State) {
             _, _ ->
               Invalid(id, label, "Expected {name: String, password: String}")
           }
-        _, v.Record(fields) if label == "TakePhoto" || label == "WifiList" ->
+        _, v.Record(fields)
+          if label == "TakePhoto" || label == "WifiList" || label == "WifiScan"
+        ->
           case dict.size(fields) {
             0 -> Request(id, label, json.object([]))
             _ -> Invalid(id, label, "Expected {}")

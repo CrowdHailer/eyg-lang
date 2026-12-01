@@ -22,6 +22,7 @@ returns `Ok(value)` or `Error(message)` and resumes the suspended evaluation.
 | --- | --- |
 | `perform WifiList({})` | Sorted, unique visible SSID strings; may use cached scan results when throttled. |
 | `perform WifiConnect({name: "my-ssid", password: "my-passphrase"})` | SSID after association and IPv4 configuration; empty password for open networks. |
+| `perform WifiScan({})` | Opens the Android Settings Wi-Fi QR scanner. Scan a Wi-Fi sharing code to join; returns the SSID once connected, or `Error` on cancellation or timeout. |
 | `perform TakePhoto({})` | A local MediaStore content URI after the user takes and accepts a full-resolution photo in the camera app. |
 
 Wi-Fi must be enabled, with location enabled and location permission granted.

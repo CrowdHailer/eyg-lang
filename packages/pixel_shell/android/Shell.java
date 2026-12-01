@@ -89,7 +89,7 @@ public final class Shell extends Activity {
                     args = new JSONObject(json);
                     String permission;
                     switch(label){
-                        case "WifiList": case "WifiConnect": permission=Manifest.permission.ACCESS_FINE_LOCATION; break;
+                        case "WifiList": case "WifiConnect": case "WifiScan": permission=Manifest.permission.ACCESS_FINE_LOCATION; break;
                         case "TakePhoto": permission=Manifest.permission.WRITE_EXTERNAL_STORAGE; break;
                         default: fail("Unknown effect"); return;
                     }
@@ -112,7 +112,11 @@ public final class Shell extends Activity {
             WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
             if(!wifi.isWifiEnabled()){fail("Turn Wi-Fi on in Settings");return;}
             if(!getSystemService(LocationManager.class).isLocationEnabled()){fail("Turn Location on in Settings");return;}
-            if(effect.equals("WifiList")) scan(wifi); else connect(wifi);
+            if(effect.equals("WifiScan")){
+                Intent scanner=new Intent("android.settings.WIFI_DPP_ENROLLEE_QR_CODE_SCANNER").setPackage("com.android.settings");
+                if(scanner.resolveActivity(getPackageManager())==null){fail("Wi-Fi QR scanner unavailable");return;}
+                startActivityForResult(scanner,3);
+            } else if(effect.equals("WifiList")) scan(wifi); else connect(wifi);
         } catch(Exception e){ discardPhoto(); fail("Android could not complete the request"); }
     }
     private void scan(WifiManager wifi){
@@ -139,10 +143,13 @@ public final class Shell extends Activity {
         else {fail("Invalid WPA passphrase length");return;}
         int id=wifi.addNetwork(config);
         if(id<0 || !wifi.enableNetwork(id,true)){fail("Android rejected network configuration");return;}
+        awaitConnection(wifi,id,config.SSID,name);
+    }
+    private void awaitConnection(WifiManager wifi,int id,String ssid,String name){
         final long deadline=SystemClock.elapsedRealtime()+30000;
         handler.post(new Runnable(){public void run(){
             WifiInfo info=wifi.getConnectionInfo();
-            if(info.getNetworkId()==id && info.getSupplicantState()==SupplicantState.COMPLETED && info.getIpAddress()!=0){reply("ok",name);return;}
+            if(info!=null && info.getNetworkId()>=0 && (id<0 || info.getNetworkId()==id) && ssid.equals(info.getSSID()) && info.getSupplicantState()==SupplicantState.COMPLETED && info.getIpAddress()!=0){reply("ok",name);return;}
             if(SystemClock.elapsedRealtime()>=deadline){fail("Connection timed out");return;}
             handler.postDelayed(this,500);
         }});
@@ -162,6 +169,17 @@ public final class Shell extends Activity {
     private void discardPhoto(){if(photo!=null){getContentResolver().delete(photo,null,null);photo=null;}}
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==3 && "WifiScan".equals(effect)){
+            if(result!=RESULT_OK){fail("Wi-Fi scan cancelled");return;}
+            // Settings owns the QR payload. Only its selected network identity
+            // crosses back to the EYG runtime after association and DHCP.
+            WifiConfiguration target=data==null?null:data.getParcelableExtra("wifi_configuration");
+            if(target==null || target.SSID==null || target.SSID.isEmpty()){fail("Scanner returned no network name");return;}
+            String ssid=target.SSID;
+            String name=ssid.length()>1 && ssid.startsWith("\"") && ssid.endsWith("\"")?ssid.substring(1,ssid.length()-1):ssid;
+            awaitConnection(getApplicationContext().getSystemService(WifiManager.class),target.networkId,ssid,name);
+            return;
+        }
         if(code!=2 || photo==null)return;
         if(result==RESULT_OK){String uri=photo.toString();photo=null;reply("ok",uri);}
         else {discardPhoto();fail("Photo cancelled");}

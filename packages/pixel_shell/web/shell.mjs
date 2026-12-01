@@ -26,7 +26,7 @@ window.eygReply=result=>{
   if(!inflight)return;
   const {id,label}=inflight;inflight=null;
   state=tui.reply(state,id,label,JSON.stringify(result));draw();
-  if(label==='WifiConnect' && typeof result.ok==='string'){state=tui.refresh(state);draw()}
+  if((label==='WifiConnect' || label==='WifiScan') && typeof result.ok==='string'){state=tui.refresh(state);draw()}
 };
 window.eygHubReply=(id,status,text)=>{state=complete(id,status,text,state);draw()};
 window.eygOnline=()=>{state=tui.refresh(state);draw()};
