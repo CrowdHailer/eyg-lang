@@ -8,8 +8,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import loam/source
-import loam/system
+import touch_grass/file_system
+import touch_grass/source
 
 pub fn program(
   value: value.Value(source.Location, c),
@@ -44,13 +44,11 @@ pub fn program(
 }
 
 fn resolve(path, meta: source.Location, cwd) {
-  let root = case filepath.is_absolute(path), meta.origin {
-    True, _ | False, source.Inline | False, source.Repl | False, source.Pipe ->
-      Ok(cwd)
-    False, source.Disk(path) -> Ok(filepath.directory_name(path))
-    False, _ -> Error("context import has no filesystem origin: " <> path)
+  let base = source.base(meta.origin, cwd)
+  case base, filepath.is_absolute(path) {
+    None, False -> Error("context import has no filesystem origin: " <> path)
+    _, _ ->
+      file_system.resolve_path(base, path)
+      |> result.replace_error("cannot resolve context import: " <> path)
   }
-  use root <- result.try(root)
-  system.resolve_relative(root, path)
-  |> result.replace_error("cannot resolve context import: " <> path)
 }

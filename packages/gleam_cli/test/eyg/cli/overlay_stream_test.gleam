@@ -12,14 +12,14 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import loam/sandbox
-import loam/source
+import touch_grass/source
 import loam/system
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/provider/bedrock
 import overlay/llm/provider/codex
 import overlay/llm/sigv4
-import overlay/policy
+import touch_grass/policy
 import touch_grass/harness/computer
 import touch_grass/interface
 

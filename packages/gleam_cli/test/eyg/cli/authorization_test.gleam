@@ -10,7 +10,7 @@ import gleam/string
 import loam/execute
 import loam/sandbox
 import loam/sandbox/fs
-import loam/source
+import touch_grass/source
 import simplifile
 
 fn state() {
@@ -47,7 +47,6 @@ pub fn every_authorization_tutorial_example_executes_test() {
         "/",
         infer.pure(),
         state(),
-        check.allway_pass_gate,
       )
       |> sandbox.run(files())
     assert errors == []

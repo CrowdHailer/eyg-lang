@@ -4,7 +4,7 @@ import eyg/interpreter/value
 import eyg/ir/dag_json as ir_json
 import eyg/ir/tree as ir
 import gleam/string
-import loam/source
+import touch_grass/source
 
 fn meta() {
   source.Location(source.Inline, source.Json)
@@ -36,7 +36,7 @@ pub fn function_imports_keep_their_own_file_origin_test() {
   let assert Ok(code) =
     source.parse(
       "(_) -> { import \"./number.eyg\" }",
-      source.Disk("/repo/lib/context.eyg"),
+      source.Host("/repo/lib/context.eyg"),
     )
   let assert Ok(closure) = expression.execute(code, [])
   let assert Ok(program) = captured.program(closure, meta(), "/project")

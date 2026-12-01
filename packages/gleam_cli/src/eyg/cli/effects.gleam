@@ -10,14 +10,15 @@ import eyg/cli/overlay
 import eyg/interpreter/block
 import eyg/interpreter/break
 import eyg/interpreter/cast
+import eyg/interpreter/evaluation
 import eyg/interpreter/value
 import gleam/dict
 import gleam/list
 import gleam/option.{type Option}
 import gleam/string
 import loam/execute
-import loam/source
 import loam/system
+import touch_grass/source
 
 /// Handle CLI effects performed by a program run with `run` or `script`.
 ///
@@ -49,7 +50,15 @@ pub fn handle(
         Ok(Nil) -> value.ok(value.unit())
         Error(reason) -> value.error(value.String(reason))
       }
-      handle(execute.loop(block.resume(value, env, k), state), cwd, styled)
+      handle(
+        execute.loop(
+          evaluation.await(block.resume(value, env, k)),
+          state,
+          block.resume,
+        ),
+        cwd,
+        styled,
+      )
     }
     Error(#(break.UnhandledEffect("TypeCheck", value.String(code)), _, env, k)) -> {
       use #(outcome, state) <- system.then(type_check(code, cwd, state))
@@ -57,7 +66,15 @@ pub fn handle(
         Ok(type_) -> value.ok(value.String(type_))
         Error(reason) -> value.error(value.String(reason))
       }
-      handle(execute.loop(block.resume(value, env, k), state), cwd, styled)
+      handle(
+        execute.loop(
+          evaluation.await(block.resume(value, env, k)),
+          state,
+          block.resume,
+        ),
+        cwd,
+        styled,
+      )
     }
     _ -> system.Done(#(result, state))
   }
@@ -110,7 +127,6 @@ fn value_type(
         cwd,
         infer.unpure(),
         state,
-        check.allway_pass_gate,
       ))
       let type_ = case errors {
         [] -> Ok(type_)
@@ -132,7 +148,6 @@ fn type_check(code, cwd, state) {
         cwd,
         infer.unpure(),
         state,
-        check.allway_pass_gate,
       ))
       case errors {
         [] -> {

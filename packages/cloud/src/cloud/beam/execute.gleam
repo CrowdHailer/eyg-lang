@@ -313,7 +313,13 @@ fn perform_effect(effect, label, state: State, root, emit) {
     | computer.Exit(_)
     | computer.EygParse(_)
     | computer.Sign(_)
-    | computer.StandardIn -> #(Error("Unhandled effect: " <> label), root)
+    | computer.StandardIn
+    | computer.Acquire(_)
+    | computer.Mount(_)
+    | computer.Prompt(_)
+    | computer.ReadKey(_)
+    | computer.Sqlite(_)
+    | computer.SqliteQuery(_) -> #(Error("Unhandled effect: " <> label), root)
   }
 }
 

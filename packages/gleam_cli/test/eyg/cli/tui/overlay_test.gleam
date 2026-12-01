@@ -9,10 +9,10 @@ import glasshouse/session as trace
 import gleam/dict
 import gleam/string
 import loam/sandbox
-import loam/source
+import touch_grass/source
 import overlay/llm/chat
 import overlay/llm/tool
-import overlay/policy
+import touch_grass/policy
 import touch_grass/harness/computer
 import touch_grass/interface
 
