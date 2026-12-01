@@ -138,7 +138,7 @@ fn gallery() {
       "One accent, electric blue, for actions. Hot pink only to mark what is new.",
       "Rounded panels with room inside: two columns and one row of padding.",
       "Grain on every gradient so colour reads as printed, not flat.",
-      "Sign in is the centre piece, a white card where the mark would hang.",
+      "Sign in is the centre piece, a white card hung in the middle of the wall.",
     ],
     page: hex("#ffffff"),
     ink: hex("#1d1b26"),

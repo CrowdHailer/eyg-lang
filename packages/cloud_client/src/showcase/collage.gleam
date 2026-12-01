@@ -7,8 +7,8 @@
 import gleam/int
 import gleam/list
 import showcase/canvas.{
-  type Fill, type Rgb, type Shape, Edges, View, bar, darken, disc, flat, glow,
-  hex, lettering, linear, orb, rect, ring, shadow, straight, tile,
+  type Fill, type Rgb, type Shape, Edges, View, bar, disc, flat, glow, hex,
+  linear, orb, rect, ring, shadow, straight, tile,
 }
 
 pub const bounds = View(0.0, 0.0, 1500.0, 1150.0)
@@ -412,17 +412,6 @@ fn steps(grade) {
   ]
 }
 
-/// The name in the middle of the wall, white with a soft shadow.
-pub fn mark(color: Rgb) -> List(Shape) {
-  let size = 30.0
-  let x = 1010.0 -. 17.0 *. size /. 2.0
-  let y = 470.0
-  [
-    darken(lettering(x +. 8.0, y +. 10.0, size, "EYG", flat(color)), 0.18),
-    lettering(x, y, size, "EYG", flat(color)),
-  ]
-}
-
 /// The people building the wall and the ladder one stands on.
 pub fn people(grade: fn(Rgb) -> Rgb) -> List(Shape) {
   let skin = c("#b86a50", grade)
@@ -488,20 +477,15 @@ pub fn people(grade: fn(Rgb) -> Rgb) -> List(Shape) {
   ])
 }
 
-/// The whole wall: a shadow on the ground, the tiles, the name if it is shown and the people.
+/// The whole wall: a shadow on the ground, the tiles and the people.
+/// The illustration has a mark in the middle, it is left out.
 pub fn scene(
   grade grade: fn(Rgb) -> Rgb,
-  mark_color mark_color: Rgb,
   ground_color ground_color: Rgb,
-  with_mark with_mark: Bool,
 ) -> List(Shape) {
   list.flatten([
     [shadow(900.0, 1148.0, 720.0, 14.0, ground_color, 0.5)],
     tiles(grade),
-    case with_mark {
-      True -> mark(mark_color)
-      False -> []
-    },
     people(grade),
   ])
 }

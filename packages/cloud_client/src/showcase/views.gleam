@@ -32,58 +32,20 @@ pub fn render(model: Model) -> Frame {
 
 // --- Shared pieces ----------------------------------------------------------
 
-fn wall(d: Design, with_mark: Bool) {
-  collage.scene(
-    grade: d.grade,
-    mark_color: case design.is_dark(d) {
-      True -> d.ink
-      False -> canvas.hex("#ffffff")
-    },
-    ground_color: canvas.mix(d.page, d.ink, 0.35),
-    with_mark:,
-  )
+fn wall(d: Design) {
+  collage.scene(grade: d.grade, ground_color: canvas.mix(d.page, d.ink, 0.35))
 }
 
 /// The whole wall fitted into a rectangle.
 fn wall_in(frame: Frame, x, y, w, h) -> Frame {
   let d = frame.design
-  ui.picture(
-    frame,
-    x,
-    y,
-    w,
-    h,
-    wall(d, True),
-    canvas.contain(collage.whole, w, h),
-  )
-}
-
-/// The wall without the name, where something else hangs in its place.
-fn wall_unmarked(frame: Frame, x, y, w, h) -> Frame {
-  let d = frame.design
-  ui.picture(
-    frame,
-    x,
-    y,
-    w,
-    h,
-    wall(d, False),
-    canvas.contain(collage.whole, w, h),
-  )
+  ui.picture(frame, x, y, w, h, wall(d), canvas.contain(collage.whole, w, h))
 }
 
 /// Part of the wall covering a rectangle.
 fn crop(frame: Frame, x, y, w, h, view: canvas.View, ax, ay) -> Frame {
   let d = frame.design
-  ui.picture(
-    frame,
-    x,
-    y,
-    w,
-    h,
-    wall(d, False),
-    canvas.cover(view, w, h, ax, ay),
-  )
+  ui.picture(frame, x, y, w, h, wall(d), canvas.cover(view, w, h, ax, ay))
 }
 
 fn headline(frame: Frame, x, y, size: Int) -> #(Frame, Int) {
@@ -678,7 +640,7 @@ fn home_centred(frame: Frame, a: Area, model: Model) -> Frame {
     ui.centred(frame, a.x, a.w, a.y + rows + 2, d.tagline, ink(d.muted))
   let top = a.y + rows + 4
   let h = a.h - rows - 4
-  let frame = wall_unmarked(frame, a.x, top, a.w, h)
+  let frame = wall_in(frame, a.x, top, a.w, h)
   let cw = 56
   let ch = auth_height(model) + 3
   let frame =
@@ -904,7 +866,7 @@ fn home_inline(frame: Frame, a: Area, model: Model) -> Frame {
       a.y,
       art,
       a.h,
-      wall(d, False),
+      wall(d),
       canvas.contain(collage.workshop, art, a.h),
     )
   let x = a.x + 5
@@ -1037,7 +999,7 @@ fn home_in_tile(frame: Frame, a: Area, model: Model) -> Frame {
   let art = 136
   let ax = a.x + { a.w - art } / 2
   let view = canvas.contain(collage.whole, art, h)
-  let frame = ui.picture(frame, ax, top, art, h, wall(d, False), view)
+  let frame = ui.picture(frame, ax, top, art, h, wall(d), view)
   // The tile under the name becomes the form, it is where the mark hangs.
   let #(tx, ty) = to_cell(view, ax, top, art, h, 640.0, 392.0)
   let tw = 62
