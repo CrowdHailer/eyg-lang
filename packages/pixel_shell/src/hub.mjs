@@ -1,7 +1,3 @@
-import {BitArray} from './gleam.mjs';
-import {sha256} from '@noble/hashes/sha256';
-
-export const digest = bytes => new BitArray(sha256(bytes.rawBuffer));
 let next = 0;
 const pending = new Map();
 export function read(path, then) {

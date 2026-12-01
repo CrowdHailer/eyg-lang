@@ -1,7 +1,6 @@
 {
   "private": true,
   "dependencies": {
-    "@noble/hashes": "1.8.0",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "buffer": "6.0.3",
@@ -13,6 +12,9 @@
     "playwright-core": "1.58.2"
   },
   "browser": {
+    "node:os": false,
+    "node:timers": false,
+    "node:timers/promises": false,
     "node:fs": false,
     "node:path": false,
     "node:process": false,

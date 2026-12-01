@@ -16,11 +16,12 @@ import gleam/dynamic/decode
 import gleam/http/response
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import loam/execute
 import loam/system
 import midas/effect
 import ogre/origin
+import sha256
 import simplifile
 
 pub fn init() {
@@ -37,7 +38,7 @@ pub fn init() {
   ]
   state.init_host(
     [],
-    execute.State(origin.https("eyg.run"), cache.empty()),
+    execute.State(origin.https("eyg.run"), cache.empty(), store: None),
     state.Embedded(effects),
   )
 }
@@ -104,9 +105,6 @@ fn read(
   then: fn(Int, String) -> fn(state.State) -> state.State,
 ) -> Nil
 
-@external(javascript, "./hub.mjs", "digest")
-fn digest(bytes: BitArray) -> BitArray
-
 fn service(s, task) {
   case task {
     system.Done(msg) -> dispatch(s, state.Task(msg))
@@ -114,7 +112,7 @@ fn service(s, task) {
     system.ReadDirectory(_, k) -> service(s, k(Ok([])))
     system.ReadFile(_, k) -> service(s, k(Error("File unavailable")))
     system.FileInfo(_, k) -> service(s, k(Error(simplifile.Enoent)))
-    system.Hash(effect.Sha256, bytes, k) -> service(s, k(digest(bytes)))
+    system.Hash(effect.Sha256, bytes, k) -> service(s, k(sha256.hash(bytes)))
     system.Fetch(req, k) -> {
       let path =
         req.path
