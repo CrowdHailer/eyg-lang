@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EYG cloud designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=block" rel="stylesheet">
+<style>
+  :root { --mono: "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace; --font: 12px; --cell-w: 7.2px; --cell-h: 14.4px; }
+  html, body { margin: 0; height: 100%; background: #111; }
+  #app { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  pre.showcase {
+    margin: 0; outline: none; white-space: pre; overflow: hidden;
+    font-family: var(--mono); font-size: var(--font); line-height: var(--cell-h);
+    font-variant-ligatures: none; font-kerning: none;
+    width: calc(240 * var(--cell-w)); height: calc(64 * var(--cell-h));
+  }
+  pre.showcase span { display: inline-block; height: var(--cell-h); vertical-align: top; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  import { main } from "./build/dev/javascript/cloud_client/showcase.mjs";
+  main();
+</script>
+</body>
+</html>

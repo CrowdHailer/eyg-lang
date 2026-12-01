@@ -107,23 +107,34 @@ fn text(screen, on_key, on_scroll, on_click) {
         decode.success(on_click(x, y))
       }),
     ],
-    list.repeat(Nil, buffer.height(screen))
-      |> list.index_map(fn(_, y) {
-        list.repeat(Nil, buffer.width(screen))
-        |> list.index_map(fn(_, x) {
-          buffer.get_cell(screen, geometry.Position(x, y))
-        })
-        |> runs([])
-        |> list.map(run)
-        |> list.append([html.text("\n")])
-      })
-      |> list.flatten,
+    spans(screen, foreground, background),
   )
 }
 
-// Keys that only modify others, such as Shift, are not sent on their own.
-// Shift is only named for keys that are not characters, a shifted character is already different.
-fn key(on_key) {
+/// The cells of a screen as text, a span for each run of cells in the same style.
+/// Cells without a colour are drawn in `foreground` on `background`.
+pub fn spans(
+  screen: buffer.Buffer,
+  foreground: String,
+  background: String,
+) -> List(Element(msg)) {
+  list.repeat(Nil, buffer.height(screen))
+  |> list.index_map(fn(_, y) {
+    list.repeat(Nil, buffer.width(screen))
+    |> list.index_map(fn(_, x) {
+      buffer.get_cell(screen, geometry.Position(x, y))
+    })
+    |> runs([])
+    |> list.map(run(_, foreground, background))
+    |> list.append([html.text("\n")])
+  })
+  |> list.flatten
+}
+
+/// Decode a key press with the names etui uses, with `ctrl+`, `alt+` or `shift+` before them.
+/// Keys that only modify others, such as Shift, are not sent on their own.
+/// Shift is only named for keys that are not characters, a shifted character is already different.
+pub fn key(on_key: fn(String) -> msg) -> decode.Decoder(msg) {
   use key <- decode.field("key", decode.string)
   use ctrl <- decode.field("ctrlKey", decode.bool)
   use meta <- decode.field("metaKey", decode.bool)
@@ -180,36 +191,53 @@ fn runs(cells: List(buffer.Cell), acc) {
   }
 }
 
-fn run(run: #(style.Style, String)) {
+fn run(run: #(style.Style, String), foreground, background) {
   let #(s, text) = run
-  let fg = color(s.fg, foreground)
-  let bg = color(s.bg, background)
+  let fg = color(s.fg, foreground, background)
+  let bg = color(s.bg, background, background)
   let #(fg, bg) = case style.has(s.modifier, style.reverse()) {
     True -> #(bg, fg)
     False -> #(fg, bg)
   }
-  let flag = fn(modifier, on, off) {
-    case style.has(s.modifier, modifier) {
-      True -> on
-      False -> off
-    }
+  // Block characters are painted, like a terminal does, so they fill the cell whatever the font.
+  let #(background, text) = case only(text, "▀"), only(text, "▄"), only(text, "█") {
+    True, _, _ -> #("linear-gradient(" <> fg <> " 50%, " <> bg <> " 50%)", blank(text))
+    _, True, _ -> #("linear-gradient(" <> bg <> " 50%, " <> fg <> " 50%)", blank(text))
+    _, _, True -> #(fg, blank(text))
+    _, _, _ ->
+      case only(text, "▌"), only(text, "▐") {
+        True, _ -> #("linear-gradient(to right, " <> fg <> " 50%, " <> bg <> " 50%)", blank(text))
+        _, True -> #("linear-gradient(to right, " <> bg <> " 50%, " <> fg <> " 50%)", blank(text))
+        _, _ -> #(bg, text)
+      }
   }
+  let flags =
+    [
+      #(style.bold(), "font-weight", "bold"),
+      #(style.dim(), "opacity", "0.65"),
+      #(style.underline(), "text-decoration-line", "underline"),
+    ]
+    |> list.filter(fn(flag) { style.has(s.modifier, flag.0) })
+    |> list.map(fn(flag) { attribute.style(flag.1, flag.2) })
   html.span(
     [
       attribute.style("color", fg),
-      attribute.style("background", bg),
-      attribute.style("font-weight", flag(style.bold(), "bold", "normal")),
-      attribute.style("opacity", flag(style.dim(), "0.65", "1")),
-      attribute.style(
-        "text-decoration-line",
-        flag(style.underline(), "underline", "none"),
-      ),
+      attribute.style("background", background),
+      ..flags
     ],
     [html.text(text)],
   )
 }
 
-fn color(color: style.Color, default: String) -> String {
+fn only(text: String, block: String) -> Bool {
+  text != "" && string.replace(text, block, "") == ""
+}
+
+fn blank(text: String) -> String {
+  string.repeat(" ", string.length(text))
+}
+
+fn color(color: style.Color, default: String, background: String) -> String {
   case color {
     style.Default -> default
     style.Rgb(r, g, b) ->
