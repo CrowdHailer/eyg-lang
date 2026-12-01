@@ -1,7 +1,7 @@
 //// Ten designs for the home page and views of EYG cloud, each a terminal interface in the browser.
 ////
 //// The screen is always 240 cells wide and 64 tall, drawn into an etui buffer and shown by `cloud_client/screen`.
-//// The hash of the page is `<design>/<page>`, such as `#3/boxes`, so a design and page can be linked to.
+//// The hash of the page is `<design>-<page>`, such as `#3-boxes`, so a design and page can be linked to.
 //// Signing in and up is checked in the page and nothing is sent anywhere, it is a design to try.
 
 import cloud_client/screen
@@ -10,6 +10,7 @@ import eyg/interpreter/simple_debug
 import eyg/parser
 import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -19,6 +20,7 @@ import lustre/effect.{type Effect}
 import lustre/element/html
 import lustre/event
 import showcase/canvas
+import showcase/collage
 import showcase/design
 import showcase/model.{type Action, type Model, Model}
 import showcase/ui
@@ -90,11 +92,16 @@ const seeds = [
   "!int_add(missing, 1)",
 ]
 
-/// `3/boxes` is the third design's boxes page, designs count from 1.
+/// `3-boxes` is the third design's boxes page, designs count from 1.
+/// `3/boxes` is read the same way.
 pub fn parse_hash(hash: String) -> #(Int, model.Page) {
-  let #(number, slug) = case string.split_once(hash, "/") {
+  let #(number, slug) = case string.split_once(hash, "-") {
     Ok(#(number, slug)) -> #(number, slug)
-    Error(Nil) -> #(hash, "home")
+    Error(Nil) ->
+      case string.split_once(hash, "/") {
+        Ok(#(number, slug)) -> #(number, slug)
+        Error(Nil) -> #(hash, "home")
+      }
   }
   let index = case int.parse(number) {
     Ok(n) if n >= 1 && n <= 10 -> n - 1
@@ -108,7 +115,7 @@ pub fn parse_hash(hash: String) -> #(Int, model.Page) {
 }
 
 pub fn hash(model: Model) -> String {
-  int.to_string(model.design + 1) <> "/" <> model.page_slug(model.page)
+  int.to_string(model.design + 1) <> "-" <> model.page_slug(model.page)
 }
 
 fn update(model: Model, message: Message) -> #(Model, Effect(Message)) {
@@ -199,7 +206,8 @@ fn submit(model: Model) -> Model {
   {
     False, _, _, _ -> Some("Enter an email address, like you@example.com")
     _, False, _, _ -> Some("Passwords are at least 8 characters")
-    _, _, model.SignUp, "" -> Some("Name your organisation, it holds your boxes")
+    _, _, model.SignUp, "" ->
+      Some("Name your organisation, it holds your boxes")
     _, _, _, _ -> None
   }
   case problem {
@@ -250,7 +258,10 @@ fn form_key(model: Model, key: String) -> Model {
       })
     let n = list.length(order)
     let next = { index + step + n } % n
-    Model(..model, focus: list.drop(order, next) |> list.first |> option.from_result)
+    Model(
+      ..model,
+      focus: list.drop(order, next) |> list.first |> option.from_result,
+    )
   }
   case key, model.focus {
     "tab", _ | "down", _ -> move(1)
@@ -411,4 +422,67 @@ fn view(model: Model) {
     ],
     screen.spans(frame.buffer, canvas.to_hex(d.ink), canvas.to_hex(d.page)),
   )
+}
+
+// --- Catalogue --------------------------------------------------------------
+
+/// The designs as JSON, for a page that shows their guidelines and palettes beside the screen.
+pub fn catalogue() -> String {
+  json.array(design.all(), fn(d) {
+    let palette = [
+      #("page", d.page),
+      #("ink", d.ink),
+      #("muted", d.muted),
+      #("line", d.line),
+      #("panel", d.panel),
+      #("field", d.field),
+      #("accent", d.accent),
+      #("accent 2", d.accent2),
+    ]
+    json.object([
+      #("name", json.string(d.name)),
+      #("mood", json.string(d.mood)),
+      #("guidelines", json.array(d.guidelines, json.string)),
+      #("login", json.string(login_name(d.login))),
+      #("dark", json.bool(design.is_dark(d))),
+      #(
+        "palette",
+        json.array(palette, fn(entry) {
+          json.object([
+            #("name", json.string(entry.0)),
+            #("hex", json.string(canvas.to_hex(entry.1))),
+          ])
+        }),
+      ),
+      #(
+        "wall",
+        json.array(collage.swatches, fn(swatch) {
+          json.object([
+            #("name", json.string(swatch.name)),
+            #("from", json.string(swatch.hex)),
+            #(
+              "hex",
+              json.string(canvas.to_hex(d.grade(canvas.hex(swatch.hex)))),
+            ),
+          ])
+        }),
+      ),
+    ])
+  })
+  |> json.to_string
+}
+
+fn login_name(login: design.Login) -> String {
+  case login {
+    design.Centered -> "Card in the centre of the wall"
+    design.TopLeft -> "Card in the top left corner"
+    design.TopRight -> "Card in the top right corner"
+    design.BottomLeft -> "Card in the bottom left corner"
+    design.BottomRight -> "Card in the bottom right corner"
+    design.Modal -> "Button that opens a dialog"
+    design.Drawer -> "Button that slides in a drawer"
+    design.Inline -> "Form already shown beside the headline"
+    design.InTile -> "Form inside a tile of the wall"
+    design.CommandBar -> "Key that turns the command bar into a prompt"
+  }
 }

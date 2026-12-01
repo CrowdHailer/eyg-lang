@@ -200,14 +200,30 @@ fn run(run: #(style.Style, String), foreground, background) {
     False -> #(fg, bg)
   }
   // Block characters are painted, like a terminal does, so they fill the cell whatever the font.
-  let #(background, text) = case only(text, "▀"), only(text, "▄"), only(text, "█") {
-    True, _, _ -> #("linear-gradient(" <> fg <> " 50%, " <> bg <> " 50%)", blank(text))
-    _, True, _ -> #("linear-gradient(" <> bg <> " 50%, " <> fg <> " 50%)", blank(text))
+  let #(background, text) = case
+    only(text, "▀"),
+    only(text, "▄"),
+    only(text, "█")
+  {
+    True, _, _ -> #(
+      "linear-gradient(" <> fg <> " 50%, " <> bg <> " 50%)",
+      blank(text),
+    )
+    _, True, _ -> #(
+      "linear-gradient(" <> bg <> " 50%, " <> fg <> " 50%)",
+      blank(text),
+    )
     _, _, True -> #(fg, blank(text))
     _, _, _ ->
       case only(text, "▌"), only(text, "▐") {
-        True, _ -> #("linear-gradient(to right, " <> fg <> " 50%, " <> bg <> " 50%)", blank(text))
-        _, True -> #("linear-gradient(to right, " <> bg <> " 50%, " <> fg <> " 50%)", blank(text))
+        True, _ -> #(
+          "linear-gradient(to right, " <> fg <> " 50%, " <> bg <> " 50%)",
+          blank(text),
+        )
+        _, True -> #(
+          "linear-gradient(to right, " <> bg <> " 50%, " <> fg <> " 50%)",
+          blank(text),
+        )
         _, _ -> #(bg, text)
       }
   }

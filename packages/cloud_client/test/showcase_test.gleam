@@ -1,3 +1,5 @@
+import gleam/dynamic/decode
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleeunit/should
@@ -8,8 +10,9 @@ import showcase/model.{type Model, Model}
 import showcase/views
 
 pub fn parse_hash_test() {
+  showcase.parse_hash("3-boxes") |> should.equal(#(2, model.Boxes))
   showcase.parse_hash("3/boxes") |> should.equal(#(2, model.Boxes))
-  showcase.parse_hash("10/terminal") |> should.equal(#(9, model.Terminal))
+  showcase.parse_hash("10-terminal") |> should.equal(#(9, model.Terminal))
   showcase.parse_hash("7") |> should.equal(#(6, model.Home))
   showcase.parse_hash("11/docs") |> should.equal(#(0, model.Docs))
   showcase.parse_hash("") |> should.equal(#(0, model.Home))
@@ -106,4 +109,13 @@ pub fn auth_opens_overlay_for_hidden_forms_test() {
     // Every design's open form can be drawn.
     views.render(m)
   })
+}
+
+pub fn catalogue_lists_every_design_test() {
+  let assert Ok(names) =
+    json.parse(
+      showcase.catalogue(),
+      decode.list(decode.at(["name"], decode.string)),
+    )
+  list.length(names) |> should.equal(design.count())
 }

@@ -49,7 +49,7 @@ export function write_hash(hash) {
   } catch (_) {
     window.location.hash = hash;
   }
-  window.parent?.postMessage({ showcase: hash }, "*");
+  window.dispatchEvent(new CustomEvent("showcase", { detail: hash }));
 }
 
 export function on_hash(changed) {
