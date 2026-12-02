@@ -177,22 +177,163 @@ pub fn key(on_key: fn(String) -> msg) -> decode.Decoder(msg) {
 }
 
 // Cells in the same style, newest first. The second cell of a wide character has no content.
+// Line drawing characters are painted, so they only share a run with the same horizontal line.
 fn runs(cells: List(buffer.Cell), acc) {
   case cells, acc {
-    [], _ -> list.reverse(acc)
+    [], _ ->
+      list.reverse(
+        list.map(acc, fn(run: #(style.Style, String, String, Int)) {
+          #(run.0, run.1, run.3)
+        }),
+      )
+    [buffer.Cell(content: buffer.Continuation, ..), ..cells],
+      [#(style, text, last, n), ..acc]
+    -> runs(cells, [#(style, text, last, n + 1), ..acc])
     [buffer.Cell(content: buffer.Continuation, ..), ..cells], _ ->
       runs(cells, acc)
     [buffer.Cell(content: buffer.Content(symbol, _), style:, ..), ..cells],
-      [#(previous, text), ..acc]
+      [#(previous, text, last, n), ..acc]
       if previous == style
-    -> runs(cells, [#(style, text <> symbol), ..acc])
+    ->
+      case joins(last, symbol) {
+        True -> runs(cells, [#(style, text <> symbol, symbol, n + 1), ..acc])
+        False ->
+          runs(cells, [
+            #(style, symbol, symbol, 1),
+            #(previous, text, last, n),
+            ..acc
+          ])
+      }
     [buffer.Cell(content: buffer.Content(symbol, _), style:, ..), ..cells], _ ->
-      runs(cells, [#(style, symbol), ..acc])
+      runs(cells, [#(style, symbol, symbol, 1), ..acc])
   }
 }
 
-fn run(run: #(style.Style, String), foreground, background) {
-  let #(s, text) = run
+fn joins(last: String, symbol: String) -> Bool {
+  case arms(last), arms(symbol) {
+    Error(Nil), Error(Nil) -> True
+    Ok(#(False, False, True, True, _)), Ok(_) -> last == symbol
+    _, _ -> False
+  }
+}
+
+/// The arms of a line drawing character, up, down, left and right, and its weight.
+/// Weight 1 is light, 2 heavy and 3 double.
+fn arms(symbol: String) -> Result(#(Bool, Bool, Bool, Bool, Int), Nil) {
+  case symbol {
+    "─" -> Ok(#(False, False, True, True, 1))
+    "│" -> Ok(#(True, True, False, False, 1))
+    "╭" | "┌" -> Ok(#(False, True, False, True, 1))
+    "╮" | "┐" -> Ok(#(False, True, True, False, 1))
+    "╰" | "└" -> Ok(#(True, False, False, True, 1))
+    "╯" | "┘" -> Ok(#(True, False, True, False, 1))
+    "├" -> Ok(#(True, True, False, True, 1))
+    "┤" -> Ok(#(True, True, True, False, 1))
+    "┬" -> Ok(#(False, True, True, True, 1))
+    "┴" -> Ok(#(True, False, True, True, 1))
+    "┼" -> Ok(#(True, True, True, True, 1))
+    "━" -> Ok(#(False, False, True, True, 2))
+    "┠" -> Ok(#(True, True, False, True, 4))
+    "┨" -> Ok(#(True, True, True, False, 4))
+    "╟" -> Ok(#(True, True, False, True, 5))
+    "╢" -> Ok(#(True, True, True, False, 5))
+    "┃" -> Ok(#(True, True, False, False, 2))
+    "┏" -> Ok(#(False, True, False, True, 2))
+    "┓" -> Ok(#(False, True, True, False, 2))
+    "┗" -> Ok(#(True, False, False, True, 2))
+    "┛" -> Ok(#(True, False, True, False, 2))
+    "═" -> Ok(#(False, False, True, True, 3))
+    "║" -> Ok(#(True, True, False, False, 3))
+    "╔" -> Ok(#(False, True, False, True, 3))
+    "╗" -> Ok(#(False, True, True, False, 3))
+    "╚" -> Ok(#(True, False, False, True, 3))
+    "╝" -> Ok(#(True, False, True, False, 3))
+    _ -> Error(Nil)
+  }
+}
+
+/// CSS backgrounds that draw a line drawing character, lines snap to whole pixels.
+fn paint(arms, fg: String, bg: String) -> String {
+  let #(up, down, left, right, weight) = arms
+  // Weights 4 and 5 are heavy and double sides with a light line across.
+  let #(vertical, horizontal) = case weight {
+    4 -> #(2, 1)
+    5 -> #(3, 1)
+    w -> #(w, w)
+  }
+  let stripes = fn(weight) {
+    case weight {
+      1 -> [#("0px", "1px")]
+      2 -> [#("-1px", "1px")]
+      _ -> [#("-2px", "-1px"), #("1px", "2px")]
+    }
+  }
+  // Where the outermost stripes of a weight start and end, from the middle of the cell.
+  let edges = fn(weight) {
+    case weight {
+      1 -> #("0px", "1px")
+      2 -> #("-1px", "1px")
+      _ -> #("-2px", "2px")
+    }
+  }
+  let negate = fn(offset) {
+    case string.starts_with(offset, "-") {
+      True -> string.drop_start(offset, 1)
+      False -> "-" <> offset
+    }
+  }
+  let stripe = fn(direction, from, to) {
+    "linear-gradient("
+    <> direction
+    <> ", transparent calc(50% + "
+    <> from
+    <> "), "
+    <> fg
+    <> " calc(50% + "
+    <> from
+    <> "), "
+    <> fg
+    <> " calc(50% + "
+    <> to
+    <> "), transparent calc(50% + "
+    <> to
+    <> "))"
+  }
+  let arm = fn(on, weight, direction, place) {
+    case on {
+      False -> []
+      True ->
+        list.map(stripes(weight), fn(s) {
+          stripe(direction, s.0, s.1) <> " " <> place <> " no-repeat"
+        })
+    }
+  }
+  // Arms stop at the far side of the line they meet, so corners are square.
+  let #(top, bottom) = edges(horizontal)
+  let #(near, far) = edges(vertical)
+  [
+    arm(up, vertical, "to right", "top / 100% calc(50% + " <> bottom <> ")"),
+    arm(
+      down,
+      vertical,
+      "to right",
+      "bottom / 100% calc(50% + " <> negate(top) <> ")",
+    ),
+    arm(left, horizontal, "to bottom", "left / calc(50% + " <> far <> ") 100%"),
+    arm(
+      right,
+      horizontal,
+      "to bottom",
+      "right / calc(50% + " <> negate(near) <> ") 100%",
+    ),
+  ]
+  |> list.flatten
+  |> list.append([bg])
+  |> string.join(", ")
+}
+
+fn run(run: #(style.Style, String, Int), foreground, background) {
+  let #(s, text, cells) = run
   let fg = color(s.fg, foreground, background)
   let bg = color(s.bg, background, background)
   let #(fg, bg) = case style.has(s.modifier, style.reverse()) {
@@ -224,7 +365,15 @@ fn run(run: #(style.Style, String), foreground, background) {
           "linear-gradient(to right, " <> bg <> " 50%, " <> fg <> " 50%)",
           blank(text),
         )
-        _, _ -> #(bg, text)
+        _, _ ->
+          case string.first(text) {
+            Ok(first) ->
+              case arms(first), only(text, first) {
+                Ok(arms), True -> #(paint(arms, fg, bg), blank(text))
+                _, _ -> #(bg, text)
+              }
+            Error(Nil) -> #(bg, text)
+          }
       }
   }
   let flags =
@@ -235,10 +384,15 @@ fn run(run: #(style.Style, String), foreground, background) {
     ]
     |> list.filter(fn(flag) { style.has(s.modifier, flag.0) })
     |> list.map(fn(flag) { attribute.style(flag.1, flag.2) })
+  // Spans are as wide as their cells, not their glyphs, so columns line up on every row.
   html.span(
     [
       attribute.style("color", fg),
       attribute.style("background", background),
+      attribute.style(
+        "width",
+        "calc(" <> int.to_string(cells) <> " * var(--cell-w))",
+      ),
       ..flags
     ],
     [html.text(text)],

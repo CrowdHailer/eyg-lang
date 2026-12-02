@@ -5,10 +5,13 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import showcase/agency
 import showcase/canvas.{View}
 import showcase/collage
 import showcase/design.{type Design}
+import showcase/forms
 import showcase/model.{type Model, type Page}
+import showcase/series
 import showcase/ui.{type Frame, Primary, Quiet, Secondary, ink, on}
 
 /// The area pages draw in, between the navigation and the hints.
@@ -26,6 +29,7 @@ pub fn render(model: Model) -> Frame {
     model.Terminal -> terminal(frame, area, model)
     model.Pricing -> pricing(frame, area, model)
     model.Docs -> docs(frame, area, model)
+    _ -> series.page(frame, area.x, area.y, area.w, area.h, model)
   }
   overlay(frame, model)
 }
@@ -45,7 +49,11 @@ fn wall_in(frame: Frame, x, y, w, h) -> Frame {
 /// Part of the wall covering a rectangle.
 fn crop(frame: Frame, x, y, w, h, view: canvas.View, ax, ay) -> Frame {
   let d = frame.design
-  ui.picture(frame, x, y, w, h, wall(d), canvas.cover(view, w, h, ax, ay))
+  case design.is_second(d) {
+    True -> agency.patch(frame, x, y, w, h)
+    False ->
+      ui.picture(frame, x, y, w, h, wall(d), canvas.cover(view, w, h, ax, ay))
+  }
 }
 
 fn headline(frame: Frame, x, y, size: Int) -> #(Frame, Int) {
@@ -152,10 +160,22 @@ fn chrome(frame: Frame, model: Model) -> #(Frame, Area) {
       let frame = status_line(frame, model)
       #(hints(frame, model, 63), Area(0, 0, 240, 62))
     }
+    design.Masthead -> {
+      let frame = masthead(frame, model)
+      #(hints(frame, model, 63), Area(0, 6, 240, 57))
+    }
   }
 }
 
 fn logo(frame: Frame, x, y) -> Frame {
+  let d = frame.design
+  case design.is_second(d) {
+    True -> agency.logo(frame, x, y)
+    False -> first_logo(frame, x, y)
+  }
+}
+
+fn first_logo(frame: Frame, x, y) -> Frame {
   let d = frame.design
   frame
   |> ui.swatch(x, y, 2, 1, feature_fill(d, 1), canvas.straight)
@@ -197,6 +217,18 @@ fn account(frame: Frame, right: Int, y: Int, model: Model) -> Frame {
         ).0
       ui.text(frame, right - w - ui.len(label) - 2, y, label, ink(d.accent))
     }
+    None if d.login == design.Dropdown -> {
+      let label = case model.open {
+        True -> "Sign in ▴"
+        False -> "Sign in ▾"
+      }
+      let w = ui.button_width(label)
+      let action = case model.open {
+        True -> model.CloseAuth
+        False -> model.Auth(model.SignIn)
+      }
+      ui.button(frame, right - w, y, label, Primary, model.open, action).0
+    }
     None -> {
       let w2 = ui.button_width("Get started")
       let frame =
@@ -227,7 +259,7 @@ fn top_bar(frame: Frame, model: Model) -> Frame {
   let d = frame.design
   let frame = logo(frame, 3, 1)
   let frame =
-    list.fold(model.pages, #(frame, 22), fn(acc, page) {
+    list.fold(model.pages_for(model.design), #(frame, 22), fn(acc, page) {
       let #(frame, x) = acc
       let #(frame, w) = nav_link(frame, x, 1, page, model.page)
       #(frame, x + w + 4)
@@ -235,6 +267,21 @@ fn top_bar(frame: Frame, model: Model) -> Frame {
   frame
   |> account(237, 1, model)
   |> ui.rule(0, 2, 240, d.line)
+}
+
+/// A top bar five rows tall, the pea on the left and the pages beside it.
+fn masthead(frame: Frame, model: Model) -> Frame {
+  let d = frame.design
+  let frame = agency.logo(frame, 3, 0)
+  let frame =
+    list.fold(model.pages_for(model.design), #(frame, 30), fn(acc, page) {
+      let #(frame, x) = acc
+      let #(frame, w) = nav_link(frame, x, 2, page, model.page)
+      #(frame, x + w + 4)
+    }).0
+  frame
+  |> account(237, 2, model)
+  |> ui.rule(0, 5, 240, d.line)
 }
 
 fn left_rail(frame: Frame, model: Model) -> Frame {
@@ -249,7 +296,7 @@ fn left_rail(frame: Frame, model: Model) -> Frame {
     |> list.fold(frame, fn(frame, y) { ui.text(frame, 23, y, "│", ink(d.line)) })
   let frame = logo(frame, 2, 1)
   let frame =
-    list.index_fold(model.pages, frame, fn(frame, page, i) {
+    list.index_fold(model.pages_for(model.design), frame, fn(frame, page, i) {
       let y = 5 + i * 2
       let current = page == model.page
       let frame = case current {
@@ -312,24 +359,28 @@ fn status_line(frame: Frame, model: Model) -> Frame {
   let frame =
     ui.text(frame, 0, 62, mode, ink(d.on_accent) |> on(d.accent) |> ui.bold)
   let frame =
-    list.fold(model.pages, #(frame, ui.len(mode) + 2), fn(acc, page) {
-      let #(frame, x) = acc
-      let current = page == model.page
-      let label =
-        " "
-        <> model.page_key(page)
-        <> ":"
-        <> string.lowercase(model.page_name(page))
-        <> " "
-      let ink = case current {
-        True -> ink(d.on_accent) |> on(d.accent2) |> ui.bold
-        False -> ink(d.ink) |> on(bar)
-      }
-      let frame =
-        ui.text(frame, x, 62, label, ink)
-        |> ui.hot(x, 62, ui.len(label), 1, model.Go(page))
-      #(frame, x + ui.len(label) + 1)
-    }).0
+    list.fold(
+      model.pages_for(model.design),
+      #(frame, ui.len(mode) + 2),
+      fn(acc, page) {
+        let #(frame, x) = acc
+        let current = page == model.page
+        let label =
+          " "
+          <> model.page_key(page)
+          <> ":"
+          <> string.lowercase(model.page_name(page))
+          <> " "
+        let ink = case current {
+          True -> ink(d.on_accent) |> on(d.accent2) |> ui.bold
+          False -> ink(d.ink) |> on(bar)
+        }
+        let frame =
+          ui.text(frame, x, 62, label, ink)
+          |> ui.hot(x, 62, ui.len(label), 1, model.Go(page))
+        #(frame, x + ui.len(label) + 1)
+      },
+    ).0
   let right = case model.user {
     Some(#(email, organisation)) -> email <> " @ " <> organisation <> " "
     None -> "not signed in "
@@ -367,6 +418,11 @@ fn hints(frame: Frame, model: Model, y: Int) -> Frame {
       #("esc", "leave the terminal"),
       #("ctrl+l", "clear"),
     ]
+    Some(model.Program), _ -> [
+      #("type", "edit the program"),
+      #("enter", "new line"),
+      #("esc", "done"),
+    ]
     Some(_), _ -> [
       #("tab", "next"),
       #("shift+tab", "back"),
@@ -374,7 +430,12 @@ fn hints(frame: Frame, model: Model, y: Int) -> Frame {
       #("esc", "leave the form"),
     ]
     None, _ -> [
-      #("h b t p d", "pages"),
+      #(
+        model.pages_for(model.design)
+          |> list.map(model.page_key)
+          |> string.join(" "),
+        "pages",
+      ),
       #("l", "sign in"),
       #("u", "sign up"),
       #("tab", "form"),
@@ -384,167 +445,36 @@ fn hints(frame: Frame, model: Model, y: Int) -> Frame {
   }
   let entries = case model.focus, model.page {
     None, model.Pricing -> list.append(entries, [#("y", "yearly")])
+    None, page -> list.append(entries, series.page_keys(d.login, page))
     _, _ -> entries
   }
   let frame =
     ui.keys(frame, 2, y, entries, ink(d.accent) |> ui.bold, ink(d.muted))
   let label =
-    string.lowercase(d.name) <> "  " <> int.to_string(model.design + 1) <> "/10"
+    string.lowercase(d.name)
+    <> "  "
+    <> int.to_string(model.design + 1)
+    <> "/"
+    <> int.to_string(design.count())
   ui.text(frame, 238 - ui.len(label), y, label, ink(d.muted))
 }
 
 fn ellipsis(s: String, w: Int) -> String {
-  case ui.len(s) > w {
-    True -> string.slice(s, 0, w - 1) <> "…"
-    False -> s
-  }
+  forms.ellipsis(s, w)
 }
 
 // --- Signing in and up ------------------------------------------------------
 
-/// Rows the form or the account takes.
 pub fn auth_height(model: Model) -> Int {
-  case model.user, model.mode {
-    Some(_), _ -> 8
-    None, model.SignIn -> 13
-    None, model.SignUp -> 16
-  }
+  forms.auth_height(model)
+}
+
+pub fn auth(frame: Frame, x: Int, y: Int, w: Int, model: Model) -> Frame {
+  forms.auth(frame, x, y, w, model)
 }
 
 fn focused(model: Model, f: model.Focus) -> Bool {
-  model.focus == Some(f)
-}
-
-/// The form to sign in or up, or the signed in account, at a width.
-pub fn auth(frame: Frame, x: Int, y: Int, w: Int, model: Model) -> Frame {
-  let d = frame.design
-  case model.user {
-    Some(#(email, organisation)) -> {
-      let frame =
-        frame
-        |> ui.text(x, y, "Signed in", ink(d.ink) |> ui.bold)
-        |> ui.text(x, y + 2, email, ink(d.accent) |> ui.bold)
-        |> ui.text(x, y + 3, "organisation " <> organisation, ink(d.muted))
-      let #(frame, bw) =
-        ui.button(
-          frame,
-          x,
-          y + 5,
-          "Open boxes →",
-          Primary,
-          False,
-          model.Go(model.Boxes),
-        )
-      ui.button(
-        frame,
-        x + bw + 2,
-        y + 5,
-        "Sign out",
-        Secondary,
-        False,
-        model.SignOut,
-      ).0
-    }
-    None -> {
-      let tab = fn(frame, tx, label, mode) {
-        let active = model.mode == mode
-        let ink = case active {
-          True -> ink(d.ink) |> ui.bold |> ui.underlined
-          False -> ink(d.muted)
-        }
-        frame
-        |> ui.text(tx, y, label, ink)
-        |> ui.hot(tx, y, ui.len(label), 1, model.Auth(mode))
-      }
-      let frame =
-        frame
-        |> tab(x, "Sign in", model.SignIn)
-        |> ui.text(x + 9, y, "·", ink(d.muted))
-        |> tab(x + 11, "Create account", model.SignUp)
-      let frame =
-        ui.field(
-          frame,
-          x:,
-          y: y + 2,
-          w:,
-          label: "Email",
-          value: model.email,
-          secret: False,
-          focused: focused(model, model.Email),
-          placeholder: "you@example.com",
-          action: model.Focus(model.Email),
-        )
-      let frame =
-        ui.field(
-          frame,
-          x:,
-          y: y + 5,
-          w:,
-          label: "Password",
-          value: model.password,
-          secret: True,
-          focused: focused(model, model.Password),
-          placeholder: "at least 8 characters",
-          action: model.Focus(model.Password),
-        )
-      let #(frame, next) = case model.mode {
-        model.SignIn -> #(frame, y + 8)
-        model.SignUp -> #(
-          ui.field(
-            frame,
-            x:,
-            y: y + 8,
-            w:,
-            label: "Organisation",
-            value: model.organisation,
-            secret: False,
-            focused: focused(model, model.Organisation),
-            placeholder: "acme",
-            action: model.Focus(model.Organisation),
-          ),
-          y + 11,
-        )
-      }
-      let #(label, other) = case model.mode {
-        model.SignIn -> #("Sign in →", "New here? Create an account")
-        model.SignUp -> #("Create account →", "Have an account? Sign in")
-      }
-      let frame =
-        ui.button(
-          frame,
-          x,
-          next + 1,
-          label,
-          Primary,
-          focused(model, model.Submit),
-          model.SubmitAuth,
-        ).0
-      let frame =
-        ui.button(
-          frame,
-          x - 2,
-          next + 3,
-          other,
-          Quiet,
-          focused(model, model.Switch),
-          model.Auth(case model.mode {
-            model.SignIn -> model.SignUp
-            model.SignUp -> model.SignIn
-          }),
-        ).0
-      case model.problem {
-        Some(problem) ->
-          ui.text(
-            frame,
-            x,
-            next + 4,
-            ellipsis(problem, w),
-            ink(d.accent2) |> ui.bold,
-          )
-        None -> frame
-      }
-    }
-  }
+  forms.focused(model, f)
 }
 
 /// The form in a card of the design's style, the card is `w` wide.
@@ -570,6 +500,7 @@ fn home(frame: Frame, a: Area, model: Model) -> Frame {
     design.Drawer -> home_drawer(frame, a)
     design.InTile -> home_in_tile(frame, a, model)
     design.CommandBar -> home_console(frame, a)
+    _ -> series.home(frame, a.x, a.y, a.w, a.h, model)
   }
 }
 
@@ -1152,6 +1083,7 @@ fn overlay(frame: Frame, model: Model) -> Frame {
       auth(frame, x + 5, 17, w - 10, model)
     }
     True, design.CommandBar -> command_prompt(frame, model)
+    True, design.Dropdown -> series.dropdown(frame, model)
     _, _ -> frame
   }
 }
@@ -1507,12 +1439,17 @@ fn terminal(frame: Frame, a: Area, model: Model) -> Frame {
   let side = 50
   let w = a.w - side - 9
   let h = a.h - 7
-  let dark =
-    canvas.mix(d.ink, d.page, case design.is_dark(d) {
-      True -> 0.92
-      False -> 0.06
-    })
-  let text_ink = case design.is_dark(d) {
+  // The light designs keep the terminal light too, ink on paper.
+  let light = design.is_second(d)
+  let dark = case light {
+    True -> d.panel
+    False ->
+      canvas.mix(d.ink, d.page, case design.is_dark(d) {
+        True -> 0.92
+        False -> 0.06
+      })
+  }
+  let text_ink = case design.is_dark(d) || light {
     True -> d.ink
     False -> d.page
   }
@@ -1526,11 +1463,13 @@ fn terminal(frame: Frame, a: Area, model: Model) -> Frame {
             True -> "  " <> line.result
             False -> "  ! " <> line.result
           },
-          ink(case line.ok, design.is_dark(d) {
-            True, True -> d.accent
-            True, False -> canvas.tint(d.accent, 0.5)
-            False, True -> d.accent2
-            False, False -> canvas.tint(d.accent2, 0.35)
+          ink(case light, line.ok, design.is_dark(d) {
+            True, True, _ -> agency.tones(d).pass
+            True, False, _ -> agency.tones(d).deny
+            _, True, True -> d.accent
+            _, True, False -> canvas.tint(d.accent, 0.5)
+            _, False, True -> d.accent2
+            _, False, False -> canvas.tint(d.accent2, 0.35)
           }),
         ),
         #("", ink(text_ink)),

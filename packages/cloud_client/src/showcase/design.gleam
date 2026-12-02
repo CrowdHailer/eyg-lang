@@ -37,12 +37,24 @@ pub type Login {
   InTile
   /// A button that turns the command bar at the bottom into a prompt.
   CommandBar
+  /// Written on the clipboard the mascot holds.
+  Clipboard
+  /// The signature line at the foot of a permission slip.
+  Signature
+  /// A button that drops a panel down from the top bar.
+  Dropdown
+  /// A column down the right of the page, always shown.
+  Aside
+  /// A bar under the headline that claims a handle.
+  Handle
 }
 
 pub type Nav {
   TopBar
   LeftRail
   BottomBar
+  /// A taller top bar with room for the pea.
+  Masthead
 }
 
 pub type Design {
@@ -70,6 +82,14 @@ pub type Design {
     headline_fill: List(Rgb),
     tagline: String,
   )
+}
+
+/// The light designs drawn from the EYG brand.
+pub fn is_second(design: Design) -> Bool {
+  case design.login {
+    Clipboard | Signature | Dropdown | Aside | Handle -> True
+    _ -> False
+  }
 }
 
 pub fn is_dark(design: Design) -> Bool {
@@ -115,8 +135,16 @@ pub fn all() -> List(Design) {
     aurora(),
     prism(),
     console(),
+    greenhouse(),
+    permission_slip(),
+    switchboard(),
+    rewind(),
+    forever(),
   ]
 }
+
+/// The first designs, drawn from the illustration.
+pub const first_series = 10
 
 pub fn get(index: Int) -> Design {
   case list.drop(all(), index) {
@@ -487,5 +515,174 @@ fn console() {
     headline: ["> EYG CLOUD_"],
     headline_fill: [hex("#ff3fa4"), hex("#3cf2e8")],
     tagline: "durable terminals, versioned boxes, schedules and chats. all from the keyboard.",
+  )
+}
+
+// --- Second series: light, from the EYG brand and its goals -------------------
+//
+// EYG is for predictable, useful and confident programs: every effect is known before a program runs,
+// every program has a reference that never changes, and the person decides what code may do.
+// These designs put that agency on the page. Colours are flat and crisp, there is no grain.
+
+fn greenhouse() {
+  Design(
+    name: "Greenhouse",
+    mood: "Penelopea, the EYG pea, checks every program before it runs.",
+    guidelines: [
+      "Green is the brand: leaf ink on a page with a breath of green, pea green for what is safe.",
+      "The mascot is the guide. She holds the clipboard, so signing in happens on it.",
+      "Show what a program will do before it does it, effects are listed like a checklist.",
+      "Every effect has a choice beside it: pass, mock or deny.",
+      "Tomato red only for a denial, never for decoration.",
+    ],
+    page: hex("#f3f9f0"),
+    ink: hex("#0b3a2c"),
+    muted: hex("#4b6a5d"),
+    line: hex("#cfe2c9"),
+    panel: hex("#ffffff"),
+    field: hex("#e6f2e1"),
+    accent: hex("#0d7a45"),
+    accent2: hex("#e8492c"),
+    on_accent: hex("#ffffff"),
+    grade: fn(c) { c },
+    grain: 0.0,
+    border: Rounded,
+    login: Clipboard,
+    nav: Masthead,
+    headline: ["EAT YOUR", "GREENS."],
+    headline_fill: [hex("#0b5e35"), hex("#16a34a"), hex("#6fcf3f")],
+    tagline: "Know what your code will do before it runs. Then decide.",
+  )
+}
+
+fn permission_slip() {
+  Design(
+    name: "Permission Slip",
+    mood: "Agents ask, people sign. Every action arrives as a slip you can read.",
+    guidelines: [
+      "Paper white slips on a cool grey desk, ink blue for the hand that signs.",
+      "An agent never acts on its own: its code, and every effect in it, is on the slip.",
+      "Decisions are stamps, green to allow, violet to mock, red to refuse.",
+      "Highlighter yellow marks what changed or needs a look, nothing else.",
+      "Sign in is the signature line at the foot of the slip.",
+    ],
+    page: hex("#eef0f5"),
+    ink: hex("#16171d"),
+    muted: hex("#5a5e6d"),
+    line: hex("#d7dbe5"),
+    panel: hex("#ffffff"),
+    field: hex("#f1f3f8"),
+    accent: hex("#2335f0"),
+    accent2: hex("#ffe14a"),
+    on_accent: hex("#ffffff"),
+    grade: fn(c) { c },
+    grain: 0.0,
+    border: Single,
+    login: Signature,
+    nav: Masthead,
+    headline: ["YOU SIGN.", "IT RUNS."],
+    headline_fill: [hex("#16171d")],
+    tagline: "Agents in EYG cloud act only by running code you can read. Nothing happens without your say.",
+  )
+}
+
+fn switchboard() {
+  Design(
+    name: "Switchboard",
+    mood: "A policy you can touch: one switch for every effect, wired into every agent.",
+    guidelines: [
+      "A light hardware panel, cool grey with machined edges.",
+      "Each effect is a three way switch: pass, mock, deny. Its state is its colour.",
+      "The policy is also code, shown beside the switches and kept in step.",
+      "Signal orange for the one thing to press, cobalt for links.",
+      "Sign in drops down from the top bar like a panel opening.",
+    ],
+    page: hex("#e8ecf1"),
+    ink: hex("#10141c"),
+    muted: hex("#4b5567"),
+    line: hex("#bfc8d4"),
+    panel: hex("#f8fafc"),
+    field: hex("#dde3ea"),
+    accent: hex("#b8390a"),
+    accent2: hex("#1f5fff"),
+    on_accent: hex("#ffffff"),
+    grade: fn(c) { c },
+    grain: 0.0,
+    border: Heavy,
+    login: Dropdown,
+    nav: Masthead,
+    headline: ["YOUR RULES,", "WIRED IN."],
+    headline_fill: [hex("#10141c")],
+    tagline: "Set once what code may do. Every agent, terminal and schedule asks the same switches.",
+  )
+}
+
+fn rewind() {
+  Design(
+    name: "Rewind",
+    mood: "Time is the canvas: every run is recorded, replayed and undone.",
+    guidelines: [
+      "White page, a spectrum for time. Each revision is a coloured tile in a ribbon.",
+      "Effects are recorded, so any run can be replayed exactly and checked.",
+      "Restoring is always one step and never loses the present.",
+      "Violet for actions, the spectrum only for time.",
+      "Sign in sits in a column on the right, always shown, never in the way.",
+    ],
+    page: hex("#ffffff"),
+    ink: hex("#0f1226"),
+    muted: hex("#565c78"),
+    line: hex("#e1e4ee"),
+    panel: hex("#f6f7fb"),
+    field: hex("#eef0f7"),
+    accent: hex("#5b2cff"),
+    accent2: hex("#ff3d7f"),
+    on_accent: hex("#ffffff"),
+    grade: fn(c) { c },
+    grain: 0.0,
+    border: Rounded,
+    login: Aside,
+    nav: Masthead,
+    headline: ["REWIND", "ANYTHING."],
+    headline_fill: [
+      hex("#5b2cff"),
+      hex("#2f6bff"),
+      hex("#08a9d6"),
+      hex("#12b886"),
+      hex("#f5b800"),
+      hex("#ff7a2f"),
+      hex("#ff3d7f"),
+    ],
+    tagline: "Every run in EYG cloud is a recording. Replay it, compare it, or go back to before it.",
+  )
+}
+
+fn forever() {
+  Design(
+    name: "Forever",
+    mood: "Code with a reference that never changes, so it keeps working.",
+    guidelines: [
+      "Every program has a content reference, drawn as a unique quilt square.",
+      "Bright pastel squares from the EYG palette on a cool white page, ultramarine ink.",
+      "Names are claimed by people: a handle signs what it publishes.",
+      "Pinned references everywhere, so what ran yesterday runs the same today.",
+      "Sign up is claiming a handle, in a bar under the headline.",
+    ],
+    page: hex("#f5f7fd"),
+    ink: hex("#0c1533"),
+    muted: hex("#535d7c"),
+    line: hex("#d8deec"),
+    panel: hex("#ffffff"),
+    field: hex("#eaeef8"),
+    accent: hex("#1d3df5"),
+    accent2: hex("#ff4fa3"),
+    on_accent: hex("#ffffff"),
+    grade: fn(c) { c },
+    grain: 0.0,
+    border: Rounded,
+    login: Handle,
+    nav: Masthead,
+    headline: ["WRITE IT ONCE.", "RUN IT FOREVER."],
+    headline_fill: [hex("#1d3df5"), hex("#7b3cf0"), hex("#ff4fa3")],
+    tagline: "EYG code is fetched by its content, not its location. A reference you use today means the same code in ten years.",
   )
 }

@@ -14,7 +14,10 @@ pub fn parse_hash_test() {
   showcase.parse_hash("3/boxes") |> should.equal(#(2, model.Boxes))
   showcase.parse_hash("10-terminal") |> should.equal(#(9, model.Terminal))
   showcase.parse_hash("7") |> should.equal(#(6, model.Home))
-  showcase.parse_hash("11/docs") |> should.equal(#(0, model.Docs))
+  showcase.parse_hash("16/docs") |> should.equal(#(0, model.Docs))
+  showcase.parse_hash("11-inspect") |> should.equal(#(10, model.Inspect))
+  // A page the design does not have shows its home.
+  showcase.parse_hash("11-pricing") |> should.equal(#(10, model.Home))
   showcase.parse_hash("") |> should.equal(#(0, model.Home))
 }
 
@@ -88,7 +91,7 @@ pub fn terminal_reports_errors_test() {
 
 pub fn every_view_renders_test() {
   list.each(canvas.count(design.count()), fn(i) {
-    list.each(model.pages, fn(page) {
+    list.each(model.pages_for(i), fn(page) {
       let frame = views.render(model.init(i, page))
       should.be_true(frame.hot != [])
     })
@@ -97,12 +100,13 @@ pub fn every_view_renders_test() {
 
 pub fn auth_opens_overlay_for_hidden_forms_test() {
   list.each(canvas.count(design.count()), fn(i) {
-    let m = showcase.act(model.init(i, model.Pricing), model.Auth(model.SignUp))
+    let assert Ok(inner) = list.last(model.pages_for(i))
+    let m = showcase.act(model.init(i, inner), model.Auth(model.SignUp))
     m.focus |> should.equal(Some(model.Email))
     case design.get(i).login {
-      design.Modal | design.Drawer | design.CommandBar -> {
+      design.Modal | design.Drawer | design.CommandBar | design.Dropdown -> {
         m.open |> should.be_true
-        m.page |> should.equal(model.Pricing)
+        m.page |> should.equal(inner)
       }
       _ -> m.page |> should.equal(model.Home)
     }

@@ -8,6 +8,7 @@ import cloud_client/screen
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import eyg/parser
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
@@ -19,10 +20,12 @@ import lustre/attribute
 import lustre/effect.{type Effect}
 import lustre/element/html
 import lustre/event
+import showcase/agency
 import showcase/canvas
 import showcase/collage
 import showcase/design
 import showcase/model.{type Action, type Model, Model}
+import showcase/series
 import showcase/ui
 import showcase/views
 
@@ -104,13 +107,17 @@ pub fn parse_hash(hash: String) -> #(Int, model.Page) {
       }
   }
   let index = case int.parse(number) {
-    Ok(n) if n >= 1 && n <= 10 -> n - 1
+    Ok(n) if n >= 1 && n <= 15 -> n - 1
     _ -> 0
   }
   let page =
-    list.find(model.pages, fn(p) { model.page_slug(p) == slug })
+    list.find(model.every_page, fn(p) { model.page_slug(p) == slug })
     |> option.from_result
     |> option.unwrap(model.Home)
+  let page = case list.contains(model.pages_for(index), page) {
+    True -> page
+    False -> model.Home
+  }
   #(index, page)
 }
 
@@ -166,7 +173,10 @@ pub fn act(model: Model, action: Action) -> Model {
         Some(_) -> Model(..model, page: model.Home, open: False, focus: None)
         None -> {
           let behind_button = case d.login {
-            design.Modal | design.Drawer | design.CommandBar -> True
+            design.Modal
+            | design.Drawer
+            | design.CommandBar
+            | design.Dropdown -> True
             _ -> False
           }
           Model(
@@ -189,9 +199,34 @@ pub fn act(model: Model, action: Action) -> Model {
       Model(..model, user: None, page: model.Home, focus: None, open: False)
     model.Select(i) -> Model(..model, selected: i)
     model.Yearly(yearly) -> Model(..model, yearly:)
-    model.Design(index) ->
-      Model(..model, design: index, open: False, focus: None)
+    model.Design(index) -> {
+      let page = case list.contains(model.pages_for(index), model.page) {
+        True -> model.page
+        False -> model.Home
+      }
+      Model(..model, design: index, page:, open: False, focus: None)
+    }
     model.Run -> run(model)
+    model.SetRule(label, rule) ->
+      Model(..model, rules: dict.insert(model.rules, label, rule))
+    model.CycleRule(label) ->
+      Model(
+        ..model,
+        rules: dict.insert(
+          model.rules,
+          label,
+          model.next_rule(label, model.rule_of(model, label)),
+        ),
+      )
+    model.Decide(i, decision) ->
+      Model(..model, decisions: dict.insert(model.decisions, i, decision))
+    model.Example(i) ->
+      case list.drop(model.example_programs, i) {
+        [#(_, code), ..] ->
+          Model(..model, program: code, tried: False, focus: None)
+        [] -> model
+      }
+    model.Try -> Model(..model, tried: True, focus: None)
   }
 }
 
@@ -242,7 +277,12 @@ fn key_pressed(model: Model, key: String) -> Model {
       form_key(model, key)
     Some(model.Submit) | Some(model.Switch) -> form_key(model, key)
     Some(model.Draft) -> draft_key(model, key)
-    None -> nav_key(model, key)
+    Some(model.Program) -> program_key(model, key)
+    None ->
+      case series.key(design.get(model.design).login, model, key) {
+        Some(action) -> act(model, action)
+        None -> nav_key(model, key)
+      }
   }
 }
 
@@ -324,14 +364,34 @@ fn draft_key(model: Model, key: String) -> Model {
   }
 }
 
+/// Editing the program on the inspect page.
+fn program_key(model: Model, key: String) -> Model {
+  let change = fn(f) { Model(..model, program: f(model.program), tried: False) }
+  case key {
+    "esc" -> Model(..model, focus: None)
+    "enter" -> change(fn(s) { s <> "\n" })
+    "tab" -> change(fn(s) { s <> "  " })
+    "backspace" -> change(fn(s) { string.drop_end(s, 1) })
+    _ ->
+      case string.length(key) {
+        1 -> change(fn(s) { s <> key })
+        _ -> model
+      }
+  }
+}
+
 fn nav_key(model: Model, key: String) -> Model {
   let count = design.count()
+  let page =
+    list.find(model.pages_for(model.design), fn(p) { model.page_key(p) == key })
+  case key, page {
+    _, Ok(page) -> act(model, model.Go(page))
+    _, _ -> other_key(model, key, count)
+  }
+}
+
+fn other_key(model: Model, key: String, count: Int) -> Model {
   case key {
-    "h" -> act(model, model.Go(model.Home))
-    "b" -> act(model, model.Go(model.Boxes))
-    "t" -> act(model, model.Go(model.Terminal))
-    "p" -> act(model, model.Go(model.Pricing))
-    "d" -> act(model, model.Go(model.Docs))
     "l" -> act(model, model.Auth(model.SignIn))
     "u" -> act(model, model.Auth(model.SignUp))
     "o" -> act(model, model.SignOut)
@@ -428,7 +488,8 @@ fn view(model: Model) {
 
 /// The designs as JSON, for a page that shows their guidelines and palettes beside the screen.
 pub fn catalogue() -> String {
-  json.array(design.all(), fn(d) {
+  json.array(list.index_map(design.all(), fn(d, i) { #(d, i) }), fn(entry) {
+    let #(d, index) = entry
     let palette = [
       #("page", d.page),
       #("ink", d.ink),
@@ -444,7 +505,47 @@ pub fn catalogue() -> String {
       #("mood", json.string(d.mood)),
       #("guidelines", json.array(d.guidelines, json.string)),
       #("login", json.string(login_name(d.login))),
+      #(
+        "series",
+        json.int(case design.is_second(d) {
+          True -> 2
+          False -> 1
+        }),
+      ),
+      #(
+        "pages",
+        json.array(model.pages_for(index), fn(p) {
+          json.preprocessed_array([
+            json.string(model.page_slug(p)),
+            json.string(model.page_name(p)),
+            json.string(model.page_key(p)),
+          ])
+        }),
+      ),
       #("dark", json.bool(design.is_dark(d))),
+      #(
+        "rules",
+        json.array(
+          case design.is_second(d) {
+            True -> {
+              let t = agency.tones(d)
+              [#("pass", t.pass), #("mock", t.mock), #("deny", t.deny)]
+              |> list.append(
+                list.index_map(t.bright, fn(c, i) {
+                  #("bright " <> int.to_string(i + 1), c)
+                }),
+              )
+            }
+            False -> []
+          },
+          fn(entry) {
+            json.object([
+              #("name", json.string(entry.0)),
+              #("hex", json.string(canvas.to_hex(entry.1))),
+            ])
+          },
+        ),
+      ),
       #(
         "palette",
         json.array(palette, fn(entry) {
@@ -484,5 +585,10 @@ fn login_name(login: design.Login) -> String {
     design.Inline -> "Form already shown beside the headline"
     design.InTile -> "Form inside a tile of the wall"
     design.CommandBar -> "Key that turns the command bar into a prompt"
+    design.Clipboard -> "On the clipboard Penelopea holds"
+    design.Signature -> "The signature line of a permission slip"
+    design.Dropdown -> "Button that drops a panel from the top bar"
+    design.Aside -> "A column on the right, always shown"
+    design.Handle -> "Claim a handle, in a bar under the headline"
   }
 }

@@ -109,7 +109,15 @@ pub fn underlined(ink: Ink) -> Ink {
 
 /// Write text along a row, clipped to the screen. Without a background it keeps the colour under it.
 pub fn text(frame: Frame, x: Int, y: Int, s: String, ink: Ink) -> Frame {
-  let chars = string.to_graphemes(s)
+  // A line break inside a row would break the row on the page.
+  let chars =
+    string.to_graphemes(s)
+    |> list.map(fn(c) {
+      case c {
+        "\n" | "\r" | "\r\n" | "\t" -> " "
+        _ -> c
+      }
+    })
   let modifier =
     style.none()
     |> fn(m) {
@@ -261,6 +269,24 @@ fn solid(frame: Frame, x, y, w, h, line: Rgb, bg: Rgb) {
 pub fn card(frame: Frame, x, y, w, h) -> Frame {
   let d = frame.design
   panel(frame, x, y, w, h, d.border, d.line, d.panel)
+}
+
+/// A line across a card at row `y`, joined to the card's sides at `x` and `x + w - 1`.
+pub fn divider(frame: Frame, x, y, w) -> Frame {
+  let d = frame.design
+  let #(left, right, line) = case d.border {
+    design.Double -> #("╟", "╢", "─")
+    design.Heavy -> #("┠", "┨", "─")
+    design.Lifted | design.Solid -> #("─", "─", "─")
+    _ -> #("├", "┤", "─")
+  }
+  text(
+    frame,
+    x,
+    y,
+    left <> string.repeat(line, w - 2) <> right,
+    Ink(d.line, Some(d.panel), False, False),
+  )
 }
 
 /// A horizontal rule.

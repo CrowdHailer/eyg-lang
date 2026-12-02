@@ -398,6 +398,38 @@ pub fn disc(x, y, r, color: Rgb) -> Shape {
   orb(x, y, r, flat(color), 1.0)
 }
 
+/// An ellipse turned by `angle` degrees, painted with a fill across its bounds.
+pub fn ellipse(
+  x: Float,
+  y: Float,
+  rx: Float,
+  ry: Float,
+  angle: Float,
+  fill: Fill,
+) -> Shape {
+  let radians = angle *. 3.14159265 /. 180.0
+  let s = sin(radians)
+  let c = cos(radians)
+  fn(px, py, _unit, under) {
+    let dx = px -. x
+    let dy = py -. y
+    let u = dx *. c +. dy *. s
+    let v = dy *. c -. dx *. s
+    let d = { u /. rx } *. { u /. rx } +. { v /. ry } *. { v /. ry }
+    case d <=. 1.0 {
+      True ->
+        Some(paint(
+          fill,
+          { dx +. rx } /. { 2.0 *. rx },
+          { dy +. ry } /. { 2.0 *. ry },
+          2.0 *. rx,
+          2.0 *. ry,
+        ))
+      False -> under
+    }
+  }
+}
+
 /// A ring around a point.
 pub fn ring(
   x: Float,
