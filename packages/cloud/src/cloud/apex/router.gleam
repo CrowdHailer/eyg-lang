@@ -6,6 +6,7 @@ import cloud/apex/access as access_api
 import cloud/apex/api
 import cloud/apex/artifacts
 import cloud/apex/boxes
+import cloud/apex/chats
 import cloud/apex/terminals
 import cloud/service.{type System}
 import gleam/http
@@ -38,6 +39,7 @@ pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
       use storage <- access_api.member(ctx, system, organisation)
       // Everything a member reads or writes is in the organisation.
       let context = service.compute(system, organisation)
+      let assistance = service.assistance(system, organisation)
       case segments, method {
         ["boxes"], http.Get -> boxes.list(storage)
         ["boxes"], http.Post -> boxes.create(ctx, storage)
@@ -55,6 +57,9 @@ pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
         }
         ["boxes", id, "terminals"], http.Get -> terminals.list(id, storage)
         ["boxes", id, "terminals"], http.Post -> terminals.create(id, storage)
+        ["boxes", id, "chats"], http.Get -> chats.list(id, assistance)
+        ["boxes", id, "chats"], http.Post -> chats.create(ctx, id, assistance)
+        ["boxes", id, "calls"], http.Post -> chats.calls(ctx, id, assistance)
         ["secrets"], http.Get -> boxes.secrets(storage)
         ["secrets", name], http.Put -> boxes.set_secret(ctx, name, storage)
         ["secrets", name], http.Delete -> boxes.delete_secret(name, storage)
@@ -70,6 +75,14 @@ pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
         ["terminals", id, "stream"], http.Get ->
           terminals.subscribe(ctx, id, storage)
         ["terminals", id, "trace"], http.Get -> terminals.trace(id, storage)
+        ["llms"], http.Get -> chats.llms(assistance)
+        ["chats"], http.Get -> chats.recent(ctx, assistance)
+        ["chats", id], http.Get -> chats.get(id, assistance)
+        ["chats", id, "messages"], http.Post -> chats.send(ctx, id, assistance)
+        ["chats", id, "cancel"], http.Post -> chats.cancel(id, assistance)
+        ["chats", id, "arriving"], http.Get -> chats.arriving(id, assistance)
+        ["chats", id, "events"], http.Get -> chats.export(id, assistance)
+        ["chats", id, "trace"], http.Get -> chats.trace(id, assistance)
         _, _ -> api.status(404)
       }
     }

@@ -55,6 +55,17 @@ An organisation the user is not a member of is not found.
 | `GET /terminals/:id/events` | Every entry of the terminal's journal as JSON lines. |
 | `GET /terminals/:id/stream` | Every entry of the journal as a server-sent event, then each new entry as it is recorded. |
 | `GET /terminals/:id/trace` | OpenTelemetry spans for the terminal, each submission and request, as OTLP JSON. |
+| `GET /llms` | The names of the llms a chat can be with. |
+| `POST /boxes/:id/chats` | Start a chat with the llm in `{"llm": name}`. |
+| `GET /boxes/:id/chats` | The chats of the box. |
+| `GET /chats` | The most recent chats, `?unnamed=true` includes those in unnamed boxes. |
+| `GET /chats/:id` | The chat, its messages and whether it is replying. |
+| `POST /chats/:id/messages` | Send `{"message": "hi"}` and wait for the `reply`. With `"wait": false` the message is added to a reply that is being made. |
+| `POST /chats/:id/cancel` | Stop the chat replying. |
+| `GET /chats/:id/arriving` | The thinking and text of the completion the llm is writing. |
+| `GET /chats/:id/events` | Every entry of the chat's journal as JSON lines. |
+| `GET /chats/:id/trace` | OpenTelemetry spans for the chat, each turn, completion and tool call, as OTLP JSON. |
+| `POST /boxes/:id/calls` | Run tool calls from an agent outside the service, `{"tool_calls": calls}` in the shape OpenAI uses, and return a tool message for each with the terminal it ran in. |
 | `GET /artifacts/:box/:root/*path` | A file of a box by the root of its files, served in a sandbox with its own origin. |
 
 A box only moves to a root where every `.eyg` file type checks, a change that does not is rejected with status 422.
