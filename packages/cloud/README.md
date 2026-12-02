@@ -114,6 +114,16 @@ PORT=8080
 
 Migrations are applied when the service starts.
 
+## Deploying
+
+`Dockerfile` builds the service and the terminal interface, from the root of the repository as they depend on other packages by path.
+`railway.json` at the root of the repository deploys it to Railway with that Dockerfile.
+`GET /health` is for the host's health checks.
+
+```sh
+docker build -f packages/cloud/Dockerfile .
+```
+
 ## Schedules
 
 A named box runs code on a schedule from its configuration, the `/_box/config.eyg` module,
