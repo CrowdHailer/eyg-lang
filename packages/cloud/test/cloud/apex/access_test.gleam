@@ -70,3 +70,25 @@ pub fn requests_need_a_token_test() {
     |> with_token("not-a-token", system)
   assert 401 == response.status
 }
+
+// A user reaches their own organisation, another organisation is not found.
+pub fn only_members_reach_an_organisation_test() {
+  let system = helpers.system()
+  let sign_up = fn(name) {
+    let email = helpers.unique(name) <> "@example.com"
+    credentials("/access/sign_up", system, email, password)
+  }
+  let one = sign_up("one")
+  let two = sign_up("two")
+  let boxes = fn(organisation) {
+    simulate.request(http.Get, "/organisations/" <> organisation <> "/boxes")
+  }
+  let token = field(one, "token")
+  assert 200
+    == with_token(boxes(field(one, "organisation")), token, system).status
+  assert 404
+    == with_token(boxes(field(two, "organisation")), token, system).status
+  let response =
+    boxes(field(one, "organisation")) |> simulate.send(server.app(system))
+  assert 401 == response.status
+}

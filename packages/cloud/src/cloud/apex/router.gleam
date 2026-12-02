@@ -4,11 +4,13 @@
 
 import cloud/apex/access as access_api
 import cloud/apex/api
+import cloud/apex/boxes
 import cloud/service.{type System}
 import gleam/http
 import gleam/http/request
 import gleam/http/response.{type Response}
 import gleam/list
+import gleam/string
 import howdy/content.{type Content}
 import howdy/controller
 
@@ -28,6 +30,31 @@ pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
     ["access", "sign_in"], http.Post -> access_api.sign_in(ctx, system)
     ["access", "sign_out"], http.Post -> access_api.sign_out(ctx, system)
     ["access", "me"], http.Get -> access_api.me(ctx, system)
+    ["organisations", organisation, ..segments], method -> {
+      use storage <- access_api.member(ctx, system, organisation)
+      // Everything a member reads or writes is in the organisation.
+      let context = service.compute(system, organisation)
+      case segments, method {
+        ["boxes"], http.Get -> boxes.list(storage)
+        ["boxes"], http.Post -> boxes.create(ctx, storage)
+        ["boxes", id], http.Get -> boxes.get(id, storage)
+        ["boxes", id, "files", ..path], method -> {
+          let path = "/" <> string.join(path, "/")
+          case method {
+            http.Get -> boxes.read(ctx, id, path, storage)
+            http.Put -> boxes.write(ctx, id, path, context)
+            http.Delete -> boxes.delete(ctx, id, path, context)
+            _ ->
+              api.status(405)
+              |> response.set_header("allow", "GET, PUT, DELETE")
+          }
+        }
+        ["secrets"], http.Get -> boxes.secrets(storage)
+        ["secrets", name], http.Put -> boxes.set_secret(ctx, name, storage)
+        ["secrets", name], http.Delete -> boxes.delete_secret(name, storage)
+        _, _ -> api.status(404)
+      }
+    }
     _, _ -> api.status(404)
   }
 }

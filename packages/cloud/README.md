@@ -25,6 +25,8 @@ The API comes first, a client does everything through it.
 It is served by one howdy app, routed by matching on the path and method in `cloud/apex/router.gleam`.
 Every request except signing up and in needs a token, as `Authorization: Bearer <token>`.
 A user signs up with an organisation of their own, its id is the user's id.
+Requests to an organisation start with `/organisations/:id`, the user of the token must be a member of it, the paths below are within it.
+An organisation the user is not a member of is not found.
 
 | Request | |
 | --- | --- |
@@ -32,6 +34,19 @@ A user signs up with an organisation of their own, its id is the user's id.
 | `POST /access/sign_in` | Sign in with `{"email", "password"}`, the response has the `token`, `user` and `organisation`. |
 | `POST /access/sign_out` | End the token's session. |
 | `GET /access/me` | The `user` of the token. |
+| `GET /boxes` | The named `boxes` of the organisation, and the `version` of their names. |
+| `POST /boxes` | Create a box from `{"name": "home", "version": n}`, the version of the names it was listed with, it is 409 if a name was added since. Add `"from": id`, or `{"id", "sequence"}` for a revision, to clone a box. |
+| `GET /boxes/:id` | The name, latest sequence and root of the box. |
+| `GET /boxes/:id/files/*path` | The entries of a directory, or the contents of a file. `?sequence=n` reads a revision. |
+| `PUT /boxes/:id/files/*path` | Write the request body to a file, missing directories are created. `?sequence=n` makes the change to that revision. |
+| `DELETE /boxes/:id/files/*path` | Delete a file or directory. |
+| `GET /secrets` | The names of the organisation's secrets. |
+| `PUT /secrets/:name` | Set a secret to the request body. |
+| `DELETE /secrets/:name` | Remove a secret. |
+
+A box only moves to a root where every `.eyg` file type checks, a change that does not is rejected with status 422.
+Status 409 is returned when a name is taken in the organisation, or a file changed by something else first.
+A new box starts with no files.
 
 ## Configuration
 

@@ -1,15 +1,18 @@
 //// Signing up, in and out through the API. Every other request gives the token as a bearer token,
-//// and is by the token's user.
+//// and is to an organisation the token's user is a member of.
 
 import cloud/access
 import cloud/apex/api
 import cloud/identity
 import cloud/service.{type System}
+import cloud/storage
 import gleam/dynamic/decode
 import gleam/http/request
+import gleam/http/response.{type Response}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import howdy/content.{type Content}
 import howdy/controller
 
 /// `{"email": email, "password": password}` makes a user and an organisation of their own, its id is the user's.
@@ -48,6 +51,23 @@ pub fn sign_out(ctx: controller.Context, system: System) {
 pub fn me(ctx: controller.Context, system: System) {
   use user <- authenticated(ctx, system)
   api.json(json.object([#("user", json.string(user))]), 200)
+}
+
+/// The organisation of the request, its user must be a member of it.
+pub fn member(
+  ctx: controller.Context,
+  system: System,
+  organisation: String,
+  then: fn(storage.Context) -> Response(Content),
+) -> Response(Content) {
+  use user <- authenticated(ctx, system)
+  let context = service.storage(system, organisation)
+  case access.is_member(context, user) {
+    Ok(True) -> then(context)
+    // An organisation the user is not in is not found, so its id is not confirmed.
+    Ok(False) -> api.status(404)
+    Error(reason) -> api.reason(500, string.inspect(reason))
+  }
 }
 
 fn authenticated(ctx, system, then) {
