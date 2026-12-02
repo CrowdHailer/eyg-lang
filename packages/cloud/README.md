@@ -114,17 +114,13 @@ Each schedule runs as a submission in its own terminal in the box, so its runs a
 A schedule first runs the next time its cron expression matches, a run missed while the service was stopped runs once when it starts again.
 Unnamed boxes have no schedules. See `cloud/compute/schedule.gleam`.
 
-## Sessions
+## Event bindings
 
-A session is a shell session and/or agent session with persistent state and file system.
-External messages get routed to sessions to keep isolation.
-We do not yet solve inter session communication.
+Discord channels are durable chats in a box, the same chats as those started through the API.
+Each channel is bound to one chat in the organisation's chat registry, so a conversation continues after a restart.
+Slack sessions and triggers still keep their own MFS root and agent history in memory, scoped to a workspace/channel.
 
-Each session ID retains its own MFS root and agent history in memory. Slack
-sessions are scoped to a workspace/channel and Discord sessions to a guild/channel.
-
-The sessions process loads `policy.eyg` from the working directory at startup.
-Direct code, agent tools, and triggers use this policy.
+Code runs with the policy in `policy.eyg`, read from the working directory at startup, each submission records the policy it ran with.
 
 ## Secrets
 
@@ -137,7 +133,7 @@ Data sources that are cached/pulled
 ## Channels
 
 This [article](https://weli.dev/blog/the-valley-of-webhooks/) discusses the reliability problems of webhooks.
-Channels are connections that can start a session/chat etc.
+Channels are connections that can start a chat or run code.
 Most of their complexity is in solving the problem described in the article
 
 ### Slack
@@ -223,6 +219,11 @@ channels with:
 ```sh
 (set -a; source .env.local; set +a; gleam dev discord channels)
 ```
+
+Discord also needs an llm, and `DISCORD_BOX` set to the id of the box its channels chat in.
+Set `DISCORD_CHANNELS` to a comma separated list of channel names to only serve those channels.
+A message to the bot goes to the channel's chat, fenced code runs in a terminal of the chat's own.
+The scheduled check-in to a `#noise` channel is a demo, it only runs when `DISCORD_NOISE` is set.
 
 #### Storage
 

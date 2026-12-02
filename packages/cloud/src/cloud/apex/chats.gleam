@@ -53,6 +53,7 @@ pub fn recent(ctx: controller.Context, context: Context) {
       #("box", json.string(listed.chat.box)),
       #("box_name", json.nullable(listed.box, json.string)),
       #("llm", json.string(listed.chat.llm)),
+      #("channel", json.bool(listed.channel)),
       #("at", json.int(listed.at)),
     ])
   })

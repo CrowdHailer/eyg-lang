@@ -129,6 +129,14 @@ pub fn chat_entries(context: Context, chat_id) {
   data.chat_entries(context.conn, context.organisation, chat_id)
 }
 
+pub fn chat_registry_version(context: Context) {
+  data.chat_registry_version(context.conn, context.organisation)
+}
+
+pub fn keyed_chat(context: Context, key) {
+  data.keyed_chat(context.conn, context.organisation, key)
+}
+
 /// The named boxes of every organisation, with the organisation each is in.
 pub fn all_named_boxes(conn: pog.Connection) {
   data.all_named_boxes(conn)

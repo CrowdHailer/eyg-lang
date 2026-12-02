@@ -10,12 +10,13 @@
 //// A tool call that was running is finished in its terminal, its code is not run twice.
 
 import cloud/assistance/calls
-import cloud/assistance/context.{type Context}
+import cloud/assistance/context.{type Context, Context}
 import cloud/assistance/event.{type Entry}
 import cloud/assistance/live
 import cloud/assistance/stream
 import cloud/compute
 import cloud/compute/box.{stored}
+import cloud/compute/context as compute_context
 import cloud/compute/terminal
 import cloud/overlay
 import cloud/serial
@@ -51,6 +52,42 @@ pub fn start(
   |> result.replace(Chat(organisation:, id:, box:, llm:))
 }
 
+/// A new chat in the box bound to `key`, which identifies what it belongs to outside the service,
+/// such as a Discord channel. The key is taken if another chat has it.
+pub fn bound(
+  context: Context,
+  box: String,
+  llm: String,
+  key: String,
+) -> Result(Chat, box.Reason) {
+  use context <- box.optimistically(context)
+  use context <- transaction(context)
+  // The registry is read before the key, a key bound since makes the binding conflict.
+  use previous <- result.try(
+    stored(storage.chat_registry_version(context.compute.storage)),
+  )
+  use Nil <- result.try(case keyed(context, key) {
+    Ok(_) -> Error(box.Taken)
+    Error(box.Missing) -> Ok(Nil)
+    Error(reason) -> Error(reason)
+  })
+  use chat <- result.try(start(context, box, llm))
+  data.ChatBound(key:, chat_id: chat.id)
+  |> storage.append_event(context.compute.storage, _, previous)
+  |> stored
+  |> result.replace(chat)
+}
+
+// Run `then` in a transaction, an error from it rolls the transaction back.
+fn transaction(context: Context, then) {
+  let Context(compute: inner, ..) = context
+  box.transaction(inner.storage, fn(storage) {
+    then(
+      Context(..context, compute: compute_context.Context(..inner, storage:)),
+    )
+  })
+}
+
 pub fn find(context: Context, id: String) -> Result(Chat, box.Reason) {
   storage.get_chat(context.compute.storage, id)
   |> found
@@ -59,6 +96,12 @@ pub fn find(context: Context, id: String) -> Result(Chat, box.Reason) {
 /// The chats in the box, oldest first.
 pub fn in_box(context: Context, box: String) -> Result(List(Chat), box.Reason) {
   stored(storage.list_chats(context.compute.storage, box))
+}
+
+/// The chat with the key.
+pub fn keyed(context: Context, key: String) -> Result(Chat, box.Reason) {
+  storage.keyed_chat(context.compute.storage, key)
+  |> found
 }
 
 fn found(result) {

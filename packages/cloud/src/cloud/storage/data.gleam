@@ -43,6 +43,8 @@ pub type Event {
   )
   ChatStarted(chat_id: String, box_id: String, llm: String)
   ChatRecorded(chat_id: String, entry: chat_event.Entry)
+  /// A key from outside the service, such as a Discord channel, has the chat.
+  ChatBound(key: String, chat_id: String)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 }
@@ -119,6 +121,12 @@ fn to_row(
       chat_id,
       chat_event.kind(entry),
       chat_event.encode(entry),
+    )
+    ChatBound(key:, chat_id:) -> #(
+      "chat_registry",
+      organisation,
+      "bind",
+      json.object([#("key", json.string(key)), #("chat", json.string(chat_id))]),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -673,7 +681,8 @@ ORDER BY seq DESC LIMIT 1"
 }
 
 /// A chat is a conversation with an llm about a box. Its first event, `start`, is the box and the llm,
-/// the events after it are its journal.
+/// the events after it are its journal. A chat that belongs to something outside the service,
+/// such as a Discord channel, is bound to its key in the organisation's chat registry, so a key has one chat.
 pub type Chat {
   Chat(organisation: String, id: String, box: String, llm: String)
 }
@@ -720,6 +729,8 @@ pub type ListedChat {
     chat: Chat,
     /// The name of its box, an unnamed box has none.
     box: Option(String),
+    /// Whether a channel, such as a Discord thread, made it, rather than a person.
+    channel: Bool,
     /// When it was made, in microseconds since the Unix epoch.
     at: Int,
   )
@@ -729,6 +740,10 @@ pub type ListedChat {
 /// Chats in unnamed boxes are left out unless `unnamed` is true.
 pub fn recent_chats(conn, organisation, limit, unnamed) {
   { "SELECT " <> started_chat <> ", b.name,
+  EXISTS (
+    SELECT 1 FROM organisation_events k
+    WHERE k.organisation = c.organisation AND k.entity_type = 'chat_registry' AND k.payload->>'chat' = c.entity_id
+  ),
   (EXTRACT(EPOCH FROM c.recorded_at) * 1000000)::BIGINT
 FROM organisation_events c
 LEFT JOIN current_boxes b ON b.organisation = c.organisation AND b.id = c.payload->>'box'
@@ -743,8 +758,9 @@ LIMIT $1" }
   |> pog.returning({
     use chat <- decode.then(chat_decoder())
     use box <- decode.field(4, decode.optional(decode.string))
-    use at <- decode.field(5, decode.int)
-    decode.success(ListedChat(chat:, box:, at:))
+    use channel <- decode.field(5, decode.bool)
+    use at <- decode.field(6, decode.int)
+    decode.success(ListedChat(chat:, box:, channel:, at:))
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
@@ -766,6 +782,25 @@ ORDER BY seq"
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+/// The sequence of the latest event of the organisation's chat registry, the `previous` a new key is bound after.
+pub fn chat_registry_version(conn, organisation) {
+  version(conn, organisation, "chat_registry", organisation)
+}
+
+/// The chat bound to the key.
+pub fn keyed_chat(conn, organisation, key) {
+  { "SELECT " <> started_chat <> " FROM organisation_events r
+JOIN organisation_events c ON c.organisation = r.organisation AND c.entity_type = 'chat'
+  AND c.entity_id = r.payload->>'chat' AND c.kind = 'start'
+WHERE r.organisation = $1 AND r.entity_type = 'chat_registry' AND r.entity_id = $1 AND r.payload->>'key' = $2" }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(key))
+  |> pog.returning(chat_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
 }
 
 /// The box that a `rename` event names, such as the row `create_box` returns.
