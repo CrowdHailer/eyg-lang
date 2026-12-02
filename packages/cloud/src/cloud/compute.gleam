@@ -51,7 +51,7 @@
 //// 
 //// The term session was avoided because of web sessions and chat sessions, both outside this context but commonly used.
 //// 
-//// This bounded context does not check users/devices and their permission against workspaces, that is handled by `Access`.
+//// This bounded context does not check users/devices and their permission against organisations, that is handled by `Access`.
 //// The routes into this domain reflect this.
 //// POST /boxes creates a new box in the organisation designated by the token.
 //// 
@@ -61,39 +61,63 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/compute/box
+import cloud/compute/context as compute_context
+import cloud/file_system
 import cloud/storage
+import cloud/storage/data
 import gleam/bool
+import gleam/dict
+import gleam/list
 import gleam/option.{type Option, None}
 import gleam/result
+import gleam/string
 import multiformats/cid/v1
 import pog
+import simplifile
+import touch_grass/file_system/read_directory
 import unixfs
 import unixfs/mfs
 import youid/uuid
 
+/// Compute works in one organisation, every box and terminal it reaches is the organisation's.
+pub type Context =
+  compute_context.Context
+
+/// A box, by the name it is shared with in its organisation, and its latest revision.
 pub type Box {
-  Box(name: Option(String), pointer: Pointer)
+  Box(name: Option(String), pointer: Pointer, root: v1.Cid)
 }
 
 /// Combination of an ID and a sequence for an event stream
+/// The sequence of a box is its file system event, a box with none is at sequence 0 and its files are empty.
 pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
 
+pub type Reason =
+  box.Reason
+
 pub fn list_boxes(context: storage.Context) {
   storage.list_boxes(context)
+}
+
+/// The sequence of the last update to the organisation's name registry, the `previous` of the next name.
+pub fn names_version(context: storage.Context) -> Result(Option(Int), Reason) {
+  box.names_version(context)
 }
 
 /// Create a new named box
 /// 
 /// The previous value is the previous sequence of the last update to the organisations name registry
 /// The box will b e created with an empty filesystem
+/// A name is lowercase letters, digits and dashes, it is `Taken` if a box had it and `Outdated` if the registry changed since `previous`.
 pub fn create_named_box(
   context: storage.Context,
   name: String,
   previous: Option(Int),
 ) {
-  storage.create_box(context, name, previous)
+  box.create(context, name, previous)
 }
 
 pub fn files(
@@ -121,25 +145,126 @@ pub fn create_unnamed_box(context: storage.Context, root: v1.Cid) {
   |> result.map_error(DatabaseError)
 }
 
-pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {
-  panic as "unimplemented"
+/// A new box starting with the files of the revision `source`, named as `create_named_box` names a box.
+pub fn clone_box(
+  context: storage.Context,
+  source: Pointer,
+  name: String,
+  previous: Option(Int),
+) -> Result(data.Row, Reason) {
+  use from <- result.try(at(context, source))
+  box.clone(context, from, name, previous)
 }
 
-/// Start an unbounded terminal.
-/// Every terminal belongs to exactly one box. Starting a terminal without selecting a box creates an unnamed box.
-/// POST /terminals
-pub fn start_terminal(_organisation: String) {
-  panic as "unimplemented"
+/// The box that a `create_named_box` or `clone_box` named.
+pub fn named_box(
+  context: storage.Context,
+  row: data.Row,
+) -> Result(Box, Reason) {
+  use id <- result.try(box.renamed(row))
+  get_box(context, id)
 }
 
-/// Start a terminal on a box
-/// POST /box_/:box_id/terminals
-pub fn start_terminal_in_box(_box_id: String) {
-  panic as "unimplemented"
+pub fn get_box(context: storage.Context, id: String) -> Result(Box, Reason) {
+  box.latest(context, id) |> result.map(public)
 }
 
-/// Stop any work a terminal is currently doing.
-/// This commits an event into the terminal history so it is not restarted
-pub fn halt_terminal(_terminal_id: String) {
-  panic as "unimplemented"
+/// What is at a path of a box.
+pub type Node {
+  Directory(List(#(String, read_directory.Entry)))
+  File(BitArray)
+}
+
+/// The directory or file at the path, in the revision of the box, and the box at that revision.
+pub fn read(
+  context: storage.Context,
+  ref: Pointer,
+  path: String,
+) -> Result(#(Box, Node), Reason) {
+  use found <- result.try(at(context, ref))
+  case files(context, file_system.read_directory(found.root, path)) {
+    Ok(Ok(entries)) -> Ok(#(public(found), Directory(entries)))
+    _ ->
+      case files(context, file_system.read(found.root, path)) {
+        Ok(Ok(bytes)) -> Ok(#(public(found), File(bytes)))
+        _ -> Error(box.Missing)
+      }
+  }
+}
+
+/// A file in the files at the root, a root never changes so it needs no box.
+pub fn file_at(
+  context: storage.Context,
+  root: v1.Cid,
+  path: String,
+) -> Result(BitArray, Nil) {
+  let path = string.split(path, "/") |> list.filter(fn(part) { part != "" })
+  files(context, mfs.read(root, path))
+  |> result.replace_error(Nil)
+  |> result.try(result.replace_error(_, Nil))
+}
+
+/// Write a file, missing directories are created.
+/// The change is made to the revision of `ref` and merged into the box, it conflicts if the file changed since.
+pub fn write_file(
+  context: Context,
+  ref: Pointer,
+  path: String,
+  bytes: BitArray,
+) -> Result(Box, Reason) {
+  use root <- change(context, ref)
+  use root <- mfs.then(file_system.make_directory(root, path <> "/.."))
+  use root <- mfs.try(root)
+  file_system.write(root, path, bytes)
+}
+
+/// Delete a file or directory, as `write_file` makes changes.
+pub fn delete_file(
+  context: Context,
+  ref: Pointer,
+  path: String,
+) -> Result(Box, Reason) {
+  use root <- change(context, ref)
+  file_system.delete(root, path)
+}
+
+fn change(context: Context, ref: Pointer, effect) {
+  use from <- result.try(at(context.storage, ref))
+  case box.files(context.storage, effect(from.root)) {
+    Ok(Ok(root)) -> box.merge(context, ref.id, from.root, root)
+    Ok(Error(reason)) -> Error(box.Invalid([simplifile.describe_error(reason)]))
+    Error(reason) -> Error(reason)
+  }
+  |> result.map(public)
+}
+
+/// The names of the organisation's secrets, their values are never returned.
+pub fn secret_names(context: storage.Context) -> Result(List(String), Reason) {
+  box.secrets(context)
+  |> result.map(fn(secrets) { dict.keys(secrets) |> list.sort(string.compare) })
+}
+
+/// Code in every box of the organisation reads its secrets with the Env effect.
+pub fn set_secret(
+  context: storage.Context,
+  name: String,
+  value: String,
+) -> Result(Nil, Reason) {
+  box.set_secret(context, name, value)
+}
+
+pub fn delete_secret(
+  context: storage.Context,
+  name: String,
+) -> Result(Nil, Reason) {
+  box.delete_secret(context, name)
+}
+
+// The box at a revision.
+fn at(context: storage.Context, ref: Pointer) {
+  box.at(context, ref.id, ref.sequence)
+}
+
+fn public(box: compute_context.Revision) -> Box {
+  Box(name: box.name, pointer: Pointer(box.id, box.sequence), root: box.root)
 }

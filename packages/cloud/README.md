@@ -2,6 +2,15 @@
 
 A place to run EYG code away from your local machine
 
+The service is split into bounded contexts, each with a module that is its public face.
+
+- **Compute**, `cloud/compute.gleam`, durable execution of EYG programs against versioned file systems:
+  boxes, terminals that run code in them, schedules and the secrets of an organisation.
+- **Identity**, `cloud/identity.gleam`, users with an email and password, and the tokens of their sessions.
+- **Access**, `cloud/access.gleam`, the members of an organisation and their roles.
+
+Everything they store is an event of the organisation in one Postgres table, `organisation_events`, see `cloud/storage/data.gleam`.
+
 ## Local development
 
 Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
@@ -22,7 +31,7 @@ Direct code, agent tools, and triggers use this policy.
 
 ## Secrets
 
-Secrets are per whole workspace.
+Secrets are per organisation, code in any of its boxes reads them with the `Env` effect.
 
 ## Connections
 

@@ -1,9 +1,17 @@
+import cloud/compute
+import cloud/compute/execute
 import cloud/config
+import cloud/serial
+import cloud/service.{type System, System}
 import cloud/storage
+import cloud/storage/blobs
 import cloud/storage/db/pool
+import eyg/hub/cache
+import gleam/dict
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
 import gleam/int
+import ogre/origin
 import pog
 
 @external(erlang, "cloud_ffi", "identity")
@@ -18,25 +26,73 @@ pub fn start_db() {
   let assert Ok(postgres) = config.postgres()
   let assert True = is_local(postgres.host)
     as "Cloud tests require the local Postgres service (.env.local)"
-  let assert Ok(_started) = pool.start(test_pool_name(), postgres)
+  let assert Ok(_) = pool.start(test_pool_name(), postgres)
   // Don't apply migrations automatically as the environment might point to production.
   // let assert Ok(_) = migrations.apply_all(started.data)
   Nil
 }
 
-fn conn() {
+/// The pool of the tests' database.
+pub fn conn() -> pog.Connection {
   pog.named_connection(test_pool_name())
 }
 
-fn organisation(prefix) {
-  prefix <> "-" <> int.to_string(int.random(1_000_000_000))
+/// A new organisation, each test works in its own so tests do not see each other's boxes.
+/// An organisation exists once it has events, so this only makes its id.
+pub fn organisation(prefix) {
+  unique(prefix)
 }
 
-pub fn context() {
+/// The storage of a new organisation, tests use the database through the pool and writes are kept.
+pub fn context() -> storage.Context {
+  storage.new(conn(), organisation("org"), bucket())
+}
+
+/// Compute running in the organisation of the storage, with processes of its own.
+pub fn running(context: storage.Context) -> compute.Context {
+  service.compute(system(), context.organisation)
+}
+
+/// The system the tests run, each with processes of its own.
+pub fn system() -> System {
+  let assert Ok(boxes) = serial.start()
+  System(
+    conn: conn(),
+    bucket: bucket(),
+    boxes: boxes.data,
+    origin: origin.https("eyg.test"),
+    cache: cache.ready(),
+  )
+}
+
+/// A named box, made after the organisation's latest box names.
+pub fn box(context: storage.Context, name: String) -> compute.Box {
+  let assert Ok(version) = compute.names_version(context)
+  let assert Ok(row) = compute.create_named_box(context, name, version)
+  let assert Ok(box) = compute.named_box(context, row)
+  box
+}
+
+pub fn unique(name) {
+  name <> "-" <> int.to_string(int.random(1_000_000_000))
+}
+
+/// Blocks are kept in the bucket set by the `S3_` variables, in the part of each organisation.
+pub fn bucket() {
   let assert Ok(bucket) = config.bucket()
   let assert True = is_local(bucket.credentials.host)
     as "Cloud tests require the local S3 service (.env.local)"
-  storage.new(conn(), organisation("org"), bucket)
+  bucket
+}
+
+/// The state code runs with in the organisation "test".
+pub fn state() {
+  execute.State(
+    origin: origin.https("eyg.test"),
+    cache: cache.ready(),
+    secrets: dict.new(),
+    blobs: blobs.new(bucket(), "test"),
+  )
 }
 
 fn is_local(host: String) -> Bool {

@@ -19,6 +19,14 @@ pub fn run(context: Context, effect) {
   blobs.run(context.blobs, effect)
 }
 
+/// Run `then` in a transaction, an error from it rolls the transaction back.
+pub fn transaction(
+  context: Context,
+  then: fn(Context) -> Result(a, e),
+) -> Result(a, pog.TransactionError(e)) {
+  pog.transaction(context.conn, fn(conn) { then(Context(..context, conn:)) })
+}
+
 pub fn list_boxes(context: Context) {
   data.list_boxes(context.conn, context.organisation)
 }
@@ -39,4 +47,32 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
     previous,
     root,
   )
+}
+
+pub fn rename_box(context: Context, box_id, name, previous) {
+  data.rename_box(context.conn, context.organisation, box_id, name, previous)
+}
+
+pub fn box_registry_version(context: Context) {
+  data.box_registry_version(context.conn, context.organisation)
+}
+
+pub fn box_names(context: Context) {
+  data.box_names(context.conn, context.organisation)
+}
+
+pub fn get_box_at(context: Context, box_id, seq) {
+  data.get_box_at(context.conn, context.organisation, box_id, seq)
+}
+
+pub fn set_secret(context: Context, name, value) {
+  data.set_secret(context.conn, context.organisation, name, value)
+}
+
+pub fn delete_secret(context: Context, name) {
+  data.delete_secret(context.conn, context.organisation, name)
+}
+
+pub fn secrets(context: Context) {
+  data.secrets(context.conn, context.organisation)
 }

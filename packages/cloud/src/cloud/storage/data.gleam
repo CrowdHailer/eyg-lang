@@ -13,6 +13,8 @@ import youid/uuid
 pub type Event {
   BoxRenamed(box_id: String, name: String)
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
+  SecretSet(name: String, value: String)
+  SecretDeleted(name: String)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 }
@@ -34,6 +36,18 @@ fn to_row(
       box_id,
       "filesystem_updated",
       json.object([#("root", json.string(v1.to_string(root)))]),
+    )
+    SecretSet(name:, value:) -> #(
+      "secrets",
+      organisation,
+      "set",
+      json.object([#("name", json.string(name)), #("value", json.string(value))]),
+    )
+    SecretDeleted(name:) -> #(
+      "secrets",
+      organisation,
+      "delete",
+      json.object([#("name", json.string(name))]),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -125,6 +139,7 @@ fn row_decoder() -> decode.Decoder(Row) {
 }
 
 /// Append a trusted event to its entity stream at the given version.
+/// It conflicts if another event already follows `previous`, see `is_conflict`.
 pub fn append_event(conn, organisation, event, previous) {
   insert_event(event, previous, organisation)
   |> pog.execute(conn)
@@ -249,4 +264,125 @@ pub fn update_filesystem(conn, organisation, box_id, previous, new) {
     BoxFilesystemUpdated(box_id:, root: new),
     previous,
   )
+}
+
+/// Record the event after the latest event of its entity, whichever it is.
+/// It conflicts if another writer records an event of the entity at the same time.
+pub fn append_after_latest(conn, organisation, event) {
+  let row = to_row(event, organisation, None)
+  "INSERT INTO organisation_events (organisation, entity_type, entity_id, kind, previous_seq, payload)
+  SELECT $1, $2, $3, $4,
+    (SELECT max(seq) FROM organisation_events WHERE organisation = $1 AND entity_type = $2 AND entity_id = $3),
+    $5::jsonb
+  RETURNING organisation, entity_type, entity_id, kind, seq, previous_seq, payload::TEXT"
+  |> pog.query()
+  |> pog.parameter(pog.text(row.organisation))
+  |> pog.parameter(pog.text(row.entity))
+  |> pog.parameter(pog.text(row.entity_id))
+  |> pog.parameter(pog.text(row.kind))
+  |> pog.parameter(pog.text(json.to_string(row.payload)))
+  |> pog.returning(row_decoder())
+  |> pog.execute(conn)
+  |> result.try(expected)
+}
+
+/// Whether a query failed because another writer extended the same version of an entity first.
+pub fn is_conflict(error: pog.QueryError) -> Bool {
+  case error {
+    pog.ConstraintViolated(constraint: "entity_version_conflict", ..) -> True
+    _ -> False
+  }
+}
+
+// The sequence of the latest event of an entity, an entity with no events has none.
+fn version(conn, organisation, entity_type, entity_id) {
+  "SELECT max(seq) FROM organisation_events
+WHERE organisation = $1 AND entity_type = $2 AND entity_id = $3"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(entity_type))
+  |> pog.parameter(pog.text(entity_id))
+  |> pog.returning(decode.field(0, decode.optional(decode.int), decode.success))
+  |> pog.execute(conn)
+  |> result.try(expected)
+}
+
+/// Name an existing box, such as a box that is a clone, see `create_box`.
+pub fn rename_box(conn, organisation, box_id, name, previous) {
+  let event = BoxRenamed(box_id:, name:)
+  append_event(conn, organisation, event, previous)
+}
+
+/// The sequence of the latest event of the organisation's box registry, the `previous` a new name is added after.
+pub fn box_registry_version(conn, organisation) {
+  version(conn, organisation, "box_registry", organisation)
+}
+
+/// Every name ever given to a box of the organisation.
+pub fn box_names(conn, organisation) {
+  "SELECT DISTINCT payload->>'name' FROM organisation_events
+WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1 AND kind = 'rename'"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning(decode.field(0, decode.string, decode.success))
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The box as it was after its file system event `seq`.
+pub fn get_box_at(conn, organisation, box_id, seq) {
+  "SELECT e.organisation, e.entity_id, b.name, e.seq, e.payload->>'root'
+FROM organisation_events e
+LEFT JOIN current_boxes b ON b.organisation = e.organisation AND b.id = e.entity_id
+WHERE e.organisation = $1
+AND e.entity_type = 'box'
+AND e.entity_id = $2
+AND e.seq = $3"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.parameter(pog.int(seq))
+  |> pog.returning(box_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+/// Add a secret to the organisation, or replace the secret with the same name.
+/// A value stays in the event that set it, deleting a secret only stops it being read.
+pub fn set_secret(conn, organisation, name, value) {
+  append_after_latest(conn, organisation, SecretSet(name:, value:))
+}
+
+pub fn delete_secret(conn, organisation, name) {
+  append_after_latest(conn, organisation, SecretDeleted(name:))
+}
+
+/// Every secret of the organisation with its value, in order of name.
+pub fn secrets(conn, organisation) {
+  "SELECT name, value FROM (
+  SELECT DISTINCT ON (payload->>'name') payload->>'name' AS name, kind, payload->>'value' AS value
+  FROM organisation_events
+  WHERE organisation = $1 AND entity_type = 'secrets' AND entity_id = $1
+  ORDER BY payload->>'name', seq DESC
+) latest
+WHERE kind = 'set'
+ORDER BY name"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning({
+    use name <- decode.field(0, decode.string)
+    use value <- decode.field(1, decode.string)
+    decode.success(#(name, value))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The box that a `rename` event names, such as the row `create_box` returns.
+pub fn renamed_box(row: Row) -> Result(String, Nil) {
+  use payload <- result.try(
+    decode.run(row.payload, decode.string) |> result.replace_error(Nil),
+  )
+  json.parse(payload, decode.field("box", decode.string, decode.success))
+  |> result.replace_error(Nil)
 }
