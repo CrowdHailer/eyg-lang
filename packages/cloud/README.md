@@ -76,6 +76,21 @@ A terminal keeps the variables of its submissions until it is cleared, and runs 
 Its journal records each segment of code, enough to resume it, see `cloud/compute/terminal.gleam`.
 After a restart the variables are found again by running the submissions with their recorded answers.
 
+## Terminal interface
+
+The `cloud_client` package is a terminal interface that runs in the browser, built with etui and lustre,
+and served by the service at `/`. It only uses the API, the token is kept in the browser.
+
+- Sign in, or make an account and its organisation.
+- The boxes of the organisation: `n` makes a box, `c` clones one, `t` starts a terminal in a new unnamed box,
+  `r` lists recent terminals and chats, `s` the organisation's secrets and `o` signs out.
+- In a box: `t` starts a terminal, `a` a chat, `f` shows the files and `c` clones the box.
+- Files: `↑↓` or `j k` move, `enter`, `→` or `l` opens, `←` or `h` goes up, `g` and `G` go to the top and bottom,
+  a letter jumps to the next entry starting with it and `~` returns to the root. A web page is shown beside the files.
+- A terminal: `enter` runs the draft, `shift+enter` starts a new line, `↑` with nothing written recalls earlier code,
+  `tab` switches to the structural editor, `ctrl+l` clears the variables and `ctrl+x` halts what is running.
+- A chat: `enter` sends, a message sent while the chat is replying is added to that reply, `ctrl+x` cancels.
+
 ## Configuration
 
 ```sh

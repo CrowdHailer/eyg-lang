@@ -7,6 +7,7 @@ import cloud/apex/api
 import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/chats
+import cloud/apex/client
 import cloud/apex/terminals
 import cloud/service.{type System}
 import gleam/http
@@ -29,6 +30,8 @@ pub fn controller(system: System) -> controller.Controller {
 
 pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
   case request.path_segments(ctx.request), ctx.request.method {
+    [], http.Get -> client.page()
+    ["client", ..path], http.Get -> client.asset(path)
     ["artifacts", box, root, ..path], http.Get ->
       artifacts.read(box, root, string.join(path, "/"), system)
     ["access", "sign_up"], http.Post -> access_api.sign_up(ctx, system)

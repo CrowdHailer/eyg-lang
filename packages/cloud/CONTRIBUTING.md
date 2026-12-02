@@ -43,6 +43,17 @@ Tests read and write blocks in the local S3.
 (set -a; source .env.local; set +a; gleam test)
 ```
 
+### Terminal interface
+
+The terminal interface is the `cloud_client` package, compiled to JavaScript and served from `priv/client`.
+Build it after changing it:
+
+```sh
+(cd ../cloud_client && gleam build) && rm -rf priv/client && cp -r ../cloud_client/build/dev/javascript priv/client
+```
+
+Chats need an llm, `OLLAMA_ORIGIN` and `OLLAMA_MODEL` point the service at an Ollama, such as one running locally.
+
 ### S3 storage
 
 S3 from railway.com is the backend for the content addressible storage (CAS).
