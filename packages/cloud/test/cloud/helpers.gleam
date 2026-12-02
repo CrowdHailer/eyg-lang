@@ -1,3 +1,5 @@
+import cloud/assistance/context as assistance
+import cloud/assistance/live
 import cloud/compute
 import cloud/compute/execute
 import cloud/config
@@ -54,19 +56,29 @@ pub fn running(context: storage.Context) -> compute.Context {
   service.compute(system(), context.organisation)
 }
 
+/// Assistance in a new organisation of a new system, everything a member of the organisation reaches.
+pub fn member() -> assistance.Context {
+  service.assistance(system(), organisation("org"))
+}
+
 /// The system the tests run, each with processes of its own.
 pub fn system() -> System {
   let assert Ok(policy) = simplifile.read("policy.eyg")
   let assert Ok(boxes) = serial.start()
   let assert Ok(terminals) = serial.start()
+  let assert Ok(chats) = serial.start()
+  let assert Ok(live) = live.start()
   System(
     conn: conn(),
     bucket: bucket(),
     boxes: boxes.data,
     terminals: terminals.data,
+    chats: chats.data,
     origin: origin.https("eyg.test"),
     cache: cache.ready(),
     policy:,
+    llms: dict.new(),
+    live:,
   )
 }
 

@@ -24,6 +24,7 @@ A name lives only in the registry, not in the box's events, so renaming would be
 
 Some entities have ids made from what they belong to, so their first event conflicts if the entity exists.
 A box's schedule is one entity per name, claiming a run appends the event that moves its next run, the claim and the history are one write.
+A chat's tool call has one terminal, its id is made from the chat and the call.
 
 A sequence is the table-wide `seq`, not a count per entity, so a box's sequence only orders its own events.
 

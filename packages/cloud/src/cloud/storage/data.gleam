@@ -1,3 +1,4 @@
+import cloud/assistance/event as chat_event
 import cloud/compute/event as terminal_event
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/members
@@ -16,8 +17,14 @@ pub type Event {
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
   SecretSet(name: String, value: String)
   SecretDeleted(name: String)
-  /// A terminal runs code in the box, for a schedule if it has one.
-  TerminalStarted(terminal_id: String, box_id: String, schedule: Option(String))
+  /// A terminal runs code in the box, for a schedule, a chat or a tool call if it has one.
+  TerminalStarted(
+    terminal_id: String,
+    box_id: String,
+    schedule: Option(String),
+    chat: Option(String),
+    call: Option(String),
+  )
   TerminalRecorded(terminal_id: String, entry: terminal_event.Entry)
   ScheduleAdded(
     box_id: String,
@@ -34,6 +41,8 @@ pub type Event {
     terminal_id: String,
     next_run: Int,
   )
+  ChatStarted(chat_id: String, box_id: String, llm: String)
+  ChatRecorded(chat_id: String, entry: chat_event.Entry)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 }
@@ -68,13 +77,17 @@ fn to_row(
       "delete",
       json.object([#("name", json.string(name))]),
     )
-    TerminalStarted(terminal_id:, box_id:, schedule:) -> #(
+    TerminalStarted(terminal_id:, box_id:, schedule:, chat:, call:) -> #(
       "terminal",
       terminal_id,
       "start",
       json.object([
         #("box", json.string(box_id)),
-        ..optional([#("schedule", schedule)])
+        ..optional([
+          #("schedule", schedule),
+          #("chat", chat),
+          #("call", call),
+        ])
       ]),
     )
     TerminalRecorded(terminal_id:, entry:) -> #(
@@ -94,6 +107,18 @@ fn to_row(
       schedule_id(box_id, name),
       "claim",
       schedule(cron, terminal_id, next_run),
+    )
+    ChatStarted(chat_id:, box_id:, llm:) -> #(
+      "chat",
+      chat_id,
+      "start",
+      json.object([#("box", json.string(box_id)), #("llm", json.string(llm))]),
+    )
+    ChatRecorded(chat_id:, entry:) -> #(
+      "chat",
+      chat_id,
+      chat_event.kind(entry),
+      chat_event.encode(entry),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -473,16 +498,37 @@ WHERE t.organisation = $1 AND t.entity_type = 'terminal' AND t.entity_id = $2 AN
   |> result.try(single)
 }
 
-/// The terminals of the box, oldest first.
+/// The terminals of the box, oldest first, those made for a chat are listed with it instead.
 pub fn list_terminals(conn, organisation, box_id) {
   { "SELECT " <> started_terminal <> " FROM organisation_events t
 WHERE t.organisation = $1 AND t.entity_type = 'terminal' AND t.kind = 'start'
-  AND t.payload->>'box' = $2
+  AND t.payload->>'box' = $2 AND NOT t.payload ? 'chat'
 ORDER BY t.seq" }
   |> pog.query
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(box_id))
   |> pog.returning(terminal_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The terminals of a chat, with the tool call each runs if it runs one.
+pub fn chat_terminals(conn, organisation, chat_id) {
+  {
+    "SELECT "
+    <> started_terminal
+    <> ", t.payload->>'call' FROM organisation_events t
+WHERE t.organisation = $1 AND t.entity_type = 'terminal' AND t.kind = 'start' AND t.payload->>'chat' = $2
+ORDER BY t.seq"
+  }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(chat_id))
+  |> pog.returning({
+    use terminal <- decode.then(terminal_decoder())
+    use call <- decode.field(3, decode.optional(decode.string))
+    decode.success(#(terminal, call))
+  })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
 }
@@ -494,20 +540,22 @@ pub type ListedTerminal {
     /// The name of its box, an unnamed box has none.
     box: Option(String),
     schedule: Option(String),
+    chat: Option(String),
+    call: Option(String),
     /// When it was made, in microseconds since the Unix epoch.
     at: Int,
   )
 }
 
-/// The most recent terminals in the boxes of the organisation.
+/// The most recent terminals in the boxes of the organisation, terminals made for a chat are listed with it instead.
 /// Terminals in unnamed boxes are left out unless `unnamed` is true.
 pub fn recent_terminals(conn, organisation, limit, unnamed) {
   { "SELECT " <> started_terminal <> ", b.name,
-  t.payload->>'schedule',
+  t.payload->>'schedule', t.payload->>'chat', t.payload->>'call',
   (EXTRACT(EPOCH FROM t.recorded_at) * 1000000)::BIGINT
 FROM organisation_events t
 LEFT JOIN current_boxes b ON b.organisation = t.organisation AND b.id = t.payload->>'box'
-WHERE t.organisation = $3 AND t.entity_type = 'terminal' AND t.kind = 'start'
+WHERE t.organisation = $3 AND t.entity_type = 'terminal' AND t.kind = 'start' AND NOT t.payload ? 'chat'
   AND ($2 OR b.name IS NOT NULL)
 ORDER BY t.seq DESC
 LIMIT $1" }
@@ -519,8 +567,10 @@ LIMIT $1" }
     use terminal <- decode.then(terminal_decoder())
     use box <- decode.field(3, decode.optional(decode.string))
     use schedule <- decode.field(4, decode.optional(decode.string))
-    use at <- decode.field(5, decode.int)
-    decode.success(ListedTerminal(terminal:, box:, schedule:, at:))
+    use chat <- decode.field(5, decode.optional(decode.string))
+    use call <- decode.field(6, decode.optional(decode.string))
+    use at <- decode.field(7, decode.int)
+    decode.success(ListedTerminal(terminal:, box:, schedule:, chat:, call:, at:))
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
@@ -604,6 +654,102 @@ ORDER BY seq DESC LIMIT 1"
   })
   |> pog.execute(conn)
   |> result.try(single)
+}
+
+/// A chat is a conversation with an llm about a box. Its first event, `start`, is the box and the llm,
+/// the events after it are its journal.
+pub type Chat {
+  Chat(organisation: String, id: String, box: String, llm: String)
+}
+
+// The chat started by the event `c`, as the columns `chat_decoder` reads.
+const started_chat =
+  "c.organisation, c.entity_id, c.payload->>'box', c.payload->>'llm'"
+
+fn chat_decoder() -> decode.Decoder(Chat) {
+  use organisation <- decode.field(0, decode.string)
+  use id <- decode.field(1, decode.string)
+  use box <- decode.field(2, decode.string)
+  use llm <- decode.field(3, decode.string)
+  decode.success(Chat(organisation:, id:, box:, llm:))
+}
+
+pub fn get_chat(conn, organisation, chat_id) {
+  { "SELECT " <> started_chat <> " FROM organisation_events c
+WHERE c.organisation = $1 AND c.entity_type = 'chat' AND c.entity_id = $2 AND c.kind = 'start'" }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(chat_id))
+  |> pog.returning(chat_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+/// The chats of the box, oldest first.
+pub fn list_chats(conn, organisation, box_id) {
+  { "SELECT " <> started_chat <> " FROM organisation_events c
+WHERE c.organisation = $1 AND c.entity_type = 'chat' AND c.kind = 'start' AND c.payload->>'box' = $2
+ORDER BY c.seq" }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(chat_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// A chat as it is listed.
+pub type ListedChat {
+  ListedChat(
+    chat: Chat,
+    /// The name of its box, an unnamed box has none.
+    box: Option(String),
+    /// When it was made, in microseconds since the Unix epoch.
+    at: Int,
+  )
+}
+
+/// The most recent chats in the boxes of the organisation.
+/// Chats in unnamed boxes are left out unless `unnamed` is true.
+pub fn recent_chats(conn, organisation, limit, unnamed) {
+  { "SELECT " <> started_chat <> ", b.name,
+  (EXTRACT(EPOCH FROM c.recorded_at) * 1000000)::BIGINT
+FROM organisation_events c
+LEFT JOIN current_boxes b ON b.organisation = c.organisation AND b.id = c.payload->>'box'
+WHERE c.organisation = $3 AND c.entity_type = 'chat' AND c.kind = 'start'
+  AND ($2 OR b.name IS NOT NULL)
+ORDER BY c.seq DESC
+LIMIT $1" }
+  |> pog.query
+  |> pog.parameter(pog.int(limit))
+  |> pog.parameter(pog.bool(unnamed))
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning({
+    use chat <- decode.then(chat_decoder())
+    use box <- decode.field(4, decode.optional(decode.string))
+    use at <- decode.field(5, decode.int)
+    decode.success(ListedChat(chat:, box:, at:))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// Every entry of the chat's journal, in order, with when it was recorded in microseconds since the Unix epoch.
+pub fn chat_entries(conn, organisation, chat_id) {
+  "SELECT (EXTRACT(EPOCH FROM recorded_at) * 1000000)::BIGINT, payload::TEXT
+FROM organisation_events
+WHERE organisation = $1 AND entity_type = 'chat' AND entity_id = $2 AND kind <> 'start'
+ORDER BY seq"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(chat_id))
+  |> pog.returning({
+    use at <- decode.field(0, decode.int)
+    use entry <- decode.field(1, decode.string)
+    decode.success(#(at, entry))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
 }
 
 /// The box that a `rename` event names, such as the row `create_box` returns.

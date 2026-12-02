@@ -71,7 +71,7 @@ import cloud/storage/data
 import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import multiformats/cid/v1
@@ -368,6 +368,45 @@ pub fn fork_terminal(
 ) -> Result(Terminal, Reason) {
   use found <- result.try(get_terminal(context, id))
   terminal.fork(context, found)
+}
+
+/// What a terminal runs code for, a person or schedule, or a chat's tool call or code sent to it.
+pub type For =
+  terminal.For
+
+/// Run code as the only submission of a terminal made for it, such as for an agent's tool call.
+/// A chat's call has one terminal, so a call that already ran is finished in it rather than run again.
+pub fn run_once(
+  context: Context,
+  box_id: String,
+  for: For,
+  code: String,
+) -> Result(#(Terminal, Outcome), Reason) {
+  use made <- result.try(
+    case terminal.create(context.storage, box_id, for), for {
+      Ok(made), _ -> Ok(made)
+      // The call already has its terminal.
+      Error(_), terminal.Call(Some(chat), call) ->
+        terminal.for_call(context.storage, chat, call)
+      Error(reason), _ -> Error(reason)
+    },
+  )
+  use outcome <- result.map(terminal.once(context, made, code))
+  #(made, outcome)
+}
+
+/// The terminals made for a chat, with the tool call each ran if it ran one.
+pub fn chat_terminals(
+  context: storage.Context,
+  chat: String,
+) -> Result(List(#(Terminal, Option(String))), Reason) {
+  storage.chat_terminals(context, chat)
+  |> box.stored
+}
+
+/// Halt a terminal made for a chat, see `halt_terminal`.
+pub fn halt(context: Context, made: Terminal) -> Result(Nil, Reason) {
+  terminal.halt(context, made)
 }
 
 // The box at a revision.

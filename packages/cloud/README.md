@@ -8,6 +8,7 @@ The service is split into bounded contexts, each with a module that is its publi
   boxes, terminals that run code in them, schedules and the secrets of an organisation.
 - **Identity**, `cloud/identity.gleam`, users with an email and password, and the tokens of their sessions.
 - **Access**, `cloud/access.gleam`, the members of an organisation and their roles.
+- **Assistance**, `cloud/assistance.gleam`, chats with an llm about a box, the llm's tool calls run in terminals.
 
 Everything they store is an event of the organisation in one Postgres table, `organisation_events`, see `cloud/storage/data.gleam`.
 

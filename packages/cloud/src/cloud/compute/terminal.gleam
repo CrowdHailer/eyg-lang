@@ -13,6 +13,8 @@
 //// A request whose response was not recorded is sent again if it is GET or HEAD,
 //// any other request is answered with a network error as it might have been received.
 ////
+//// A terminal made for a tool call or for code sent to a chat runs that code as its only turn, see `once`.
+////
 //// Each turn records the policy it runs with and the module each package reference resolved to,
 //// so a replay runs the same code after the policy changes or a package is released.
 //// Code reads the secrets of its box. Secrets are never recorded, a fingerprint of each secret read is recorded instead.
@@ -99,6 +101,11 @@ pub type For {
   Anyone
   /// The schedule with this name in the box, each run is a turn.
   Scheduled(name: String)
+  /// A tool call, its code is the terminal's only turn.
+  /// A call made by a chat's llm has the chat, a call sent through the API has none.
+  Call(chat: Option(String), call: String)
+  /// Code sent to a chat, such as a fenced block in a Discord message, it is the terminal's only turn.
+  Sent(chat: String)
 }
 
 /// A new terminal in the box, for a person or a schedule.
@@ -110,21 +117,45 @@ pub fn start(
 }
 
 /// A new terminal in the box, `for` is what it runs code for.
+/// A chat's tool call has one terminal, its id is made from the chat and the call,
+/// so it conflicts if the call already has one, see `for_call`.
 pub fn create(
   context: storage.Context,
   box: String,
   for: For,
 ) -> Result(Terminal, box.Reason) {
   use _ <- result.try(box.latest(context, box))
-  let schedule = case for {
-    Anyone -> None
-    Scheduled(name) -> Some(name)
+  let #(id, schedule, chat, call) = case for {
+    Anyone -> #(None, None, None, None)
+    Scheduled(name) -> #(None, Some(name), None, None)
+    Call(Some(chat), call) -> #(
+      Some(call_id(chat, call)),
+      None,
+      Some(chat),
+      Some(call),
+    )
+    Call(None, call) -> #(None, None, None, Some(call))
+    Sent(chat) -> #(None, None, Some(chat), None)
   }
-  let id = box.new_id()
-  let started = data.TerminalStarted(terminal_id: id, box_id: box, schedule:)
+  let id = option.lazy_unwrap(id, box.new_id)
+  let started =
+    data.TerminalStarted(terminal_id: id, box_id: box, schedule:, chat:, call:)
   storage.append_event(context, started, None)
   |> stored
   |> result.replace(Terminal(organisation: context.organisation, id:, box:))
+}
+
+fn call_id(chat, call) {
+  "call:" <> chat <> ":" <> call
+}
+
+/// The terminal of a chat's tool call.
+pub fn for_call(
+  context: storage.Context,
+  chat: String,
+  call: String,
+) -> Result(Terminal, box.Reason) {
+  find(context, call_id(chat, call))
 }
 
 pub fn find(
@@ -176,10 +207,14 @@ pub type Creator {
   Person
   /// The schedule with this name in the terminal's box.
   Schedule(String)
+  /// The chat with this id, for one of its llm's tool calls or code sent to it.
+  Chat(String)
+  /// A tool call sent through the API.
+  Tool
 }
 
 /// The most recent terminals in the boxes of the organisation, with the name of the box if it has one.
-/// Terminals in unnamed boxes are left out unless `unnamed` is true.
+/// Terminals made for a chat are listed with it, terminals in unnamed boxes are left out unless `unnamed` is true.
 pub fn recent(
   context: storage.Context,
   limit: Int,
@@ -189,10 +224,13 @@ pub fn recent(
   |> stored
   |> result.map(
     list.map(_, fn(listed) {
-      let data.ListedTerminal(terminal:, box:, schedule:, at:) = listed
-      let by = case schedule {
-        Some(name) -> Schedule(name)
-        None -> Person
+      let data.ListedTerminal(terminal:, box:, schedule:, chat:, call:, at:) =
+        listed
+      let by = case schedule, chat, call {
+        Some(name), _, _ -> Schedule(name)
+        None, Some(chat), _ -> Chat(chat)
+        None, None, Some(_) -> Tool
+        None, None, None -> Person
       }
       Listed(terminal:, box:, by:, at:)
     }),
@@ -234,6 +272,47 @@ fn finished(ran: Result(Ended, box.Reason), scope) {
     Ok(#(Error(reason), output)) -> #(scope, Ok(#(Error(reason), output)))
     Error(reason) -> #(scope, Error(reason))
   }
+}
+
+/// Run the code as the only turn of a terminal made for it, such as for a tool call.
+/// A turn that already started is finished rather than started again, so the code runs once
+/// however many times this is called, and each call has what it came to.
+pub fn once(
+  context: Context,
+  terminal: Terminal,
+  code: String,
+) -> Result(Outcome, box.Reason) {
+  use scope <- in_process(context, terminal)
+  let ran = {
+    use recorded <- result.try(entries(context.storage, terminal))
+    case recorded {
+      [] ->
+        run(context, terminal, scope, Code(code))
+        |> finished(scope)
+        |> pair.second
+      _ -> {
+        use state <- result.try(in_box(context))
+        use _ <- result.try(recover(context, state, terminal))
+        use recorded <- result.try(entries(context.storage, terminal))
+        Ok(ended(recorded))
+      }
+    }
+  }
+  #(scope, ran)
+}
+
+// What the last turn in the entries came to, it has finished or was cancelled.
+fn ended(entries: List(Entry)) -> Outcome {
+  list.fold(entries, #(Error("the turn did not finish"), []), fn(ended, entry) {
+    case entry {
+      event.Output(stop: event.Finished(_, output) as stop, change:, ..) -> #(
+        outcome(stop, change),
+        output,
+      )
+      event.Input(event.Halted, ..) -> #(Error("halted"), [])
+      _ -> ended
+    }
+  })
 }
 
 /// Finish the last turn if it is unfinished, after a turn that is running finishes.

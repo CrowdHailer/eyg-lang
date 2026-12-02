@@ -1,4 +1,7 @@
 //// The cloud adapter for Overlay's completion and tool loop.
+////
+//// `box_context` is what a chat's llm is told about the box, a chat runs the loop itself, see `cloud/assistance/chat`.
+//// `inner_loop` performs each completion as it is reached, for channels that keep their history in memory.
 
 import cloud/compute/execute
 import cloud/system
@@ -29,22 +32,41 @@ pub type Session {
 }
 
 pub fn setup(hub: origin.Origin, llm: provider.Llm) -> Session {
-  let effects =
-    computer.effects()
-    |> policy.match_rules(execute.rules)
-    |> list.map(fn(rule) { rule.0 })
   let provider_context =
-    provider.Context(
-      system_prompt: agent.system_prompt(
-        hub,
-        effects,
-        "context is an empty record. The working directory is /. Files belong to this conversation and are shared with direct code execution. Relative imports load modules from these files. Env reads configured workspace secrets and returns Some(value) or None({}) when missing. Respond using the chat platform's Markdown formatting.",
-      ),
-      tools: agent.tools(),
+    context(
+      hub,
+      "context is an empty record. The working directory is /. Files belong to this conversation and are shared with direct code execution. Relative imports load modules from these files. Env reads configured workspace secrets and returns Some(value) or None({}) when missing. Respond using the chat platform's Markdown formatting.",
     )
   Session(llm:, provider_context:, fetch: fn(request) {
     system.fetch(request)(fn(x) { x })
   })
+}
+
+fn context(hub, readme) {
+  let effects =
+    computer.effects()
+    |> policy.match_rules(execute.rules)
+    |> list.map(fn(rule) { rule.0 })
+  provider.Context(
+    system_prompt: agent.system_prompt(hub, effects, readme),
+    tools: agent.tools(),
+  )
+}
+
+/// The context of a chat in a box.
+pub fn box_context(hub: origin.Origin) -> provider.Context {
+  context(
+    hub,
+    "context is an empty record. The working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files.
+A web page or image you write, such as /report.html, is shown beside the chat. Pages run in a sandbox, they can link to files beside them but cannot call this service.
+To run code on a schedule add a field to the schedules record of /_box/config.eyg, each field is a schedule with a cron expression in UTC and a run function called with an empty record, such as {schedules: {daily: {cron: \"0 8 * * *\", run: import \"../daily.eyg\"}}}.
+
+## Skills
+
+Skills are instructions for tasks in this box. Each skill is a directory in /skills with a SKILL.md file, such as /skills/greet/SKILL.md.
+SKILL.md starts with frontmatter giving the skill's name and a description of when to use it.
+At the start of a task list /skills with the ReadDirectory effect, read the frontmatter of each SKILL.md and follow every skill that applies to the task.",
+  )
 }
 
 /// History is newest-first, matching the CLI loop. Keep completed tool results

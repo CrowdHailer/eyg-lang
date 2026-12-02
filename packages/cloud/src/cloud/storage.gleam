@@ -93,6 +93,10 @@ pub fn list_terminals(context: Context, box_id) {
   data.list_terminals(context.conn, context.organisation, box_id)
 }
 
+pub fn chat_terminals(context: Context, chat_id) {
+  data.chat_terminals(context.conn, context.organisation, chat_id)
+}
+
 pub fn recent_terminals(context: Context, limit, unnamed) {
   data.recent_terminals(context.conn, context.organisation, limit, unnamed)
 }
@@ -107,6 +111,22 @@ pub fn terminal_entries(context: Context, terminal_id) {
 
 pub fn get_schedule(context: Context, box_id, name) {
   data.get_schedule(context.conn, context.organisation, box_id, name)
+}
+
+pub fn get_chat(context: Context, chat_id) {
+  data.get_chat(context.conn, context.organisation, chat_id)
+}
+
+pub fn list_chats(context: Context, box_id) {
+  data.list_chats(context.conn, context.organisation, box_id)
+}
+
+pub fn recent_chats(context: Context, limit, unnamed) {
+  data.recent_chats(context.conn, context.organisation, limit, unnamed)
+}
+
+pub fn chat_entries(context: Context, chat_id) {
+  data.chat_entries(context.conn, context.organisation, chat_id)
 }
 
 /// The named boxes of every organisation, with the organisation each is in.
