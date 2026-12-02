@@ -1,23 +1,23 @@
-import cloud/apex/context
+//// One app serves every request, see `router` for the routes.
+
 import cloud/apex/router
+import cloud/service.{type System}
 import howdy
+import howdy/health
+import howdy/logger
 
-pub fn start(config, conn) {
-  build(config, conn)
-  |> howdy.start
-}
-
-pub fn supervised(config, conn) {
-  build(config, conn)
+/// The server accepts connections from anywhere.
+/// `/health` says the service is running, for the host's health checks.
+pub fn supervised(system: System, port: Int) {
+  app(system)
+  |> howdy.bind(to: "0.0.0.0")
+  |> howdy.listening(on: port)
   |> howdy.supervised
 }
 
-fn build(config, conn) {
-  // let Config(secret_key_base:, ..) = config
-  let context = context.from_config(config, conn)
-
+pub fn app(system: System) -> howdy.App {
   howdy.new()
-  |> howdy.bind(to: "0.0.0.0")
-  |> howdy.controller(router.route(context))
+  |> howdy.health_check(health.new() |> health.at(path: "/health"))
+  |> howdy.middleware(logger.log)
+  |> howdy.controller(router.controller(system))
 }
-/// The server module is where we start a process and move from functional core to describing OTP trees

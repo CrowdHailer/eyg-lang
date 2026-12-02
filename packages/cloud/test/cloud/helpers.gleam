@@ -1,8 +1,11 @@
+import cloud/access
+import cloud/apex/server
 import cloud/assistance/context as assistance
 import cloud/assistance/live
 import cloud/compute
 import cloud/compute/execute
 import cloud/config
+import cloud/identity
 import cloud/serial
 import cloud/service.{type System, System}
 import cloud/storage
@@ -12,7 +15,9 @@ import eyg/hub/cache
 import gleam/dict
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
+import gleam/http/request
 import gleam/int
+import howdy/testing
 import ogre/origin
 import pog
 import simplifile
@@ -34,6 +39,12 @@ pub fn start_db() {
   // let assert Ok(_) = migrations.apply_all(started.data)
   Nil
 }
+
+@external(erlang, "cloud_test_ffi", "put")
+fn put(key: String, value: String) -> a
+
+@external(erlang, "cloud_test_ffi", "get")
+fn get(key: String) -> Result(String, Nil)
 
 /// The pool of the tests' database.
 pub fn conn() -> pog.Connection {
@@ -113,8 +124,56 @@ pub fn state() {
   )
 }
 
+/// Send a request to the API as a member of the context's organisation, to a service with the member's processes.
+/// The path is in the organisation, a member is added to it the first time a request is sent for it.
+pub fn dispatch(request: request.Request(_), member: assistance.Context) {
+  let organisation = member.compute.storage.organisation
+  request.Request(
+    ..request,
+    path: "/organisations/" <> organisation <> request.path,
+  )
+  |> request.set_header("authorization", "Bearer " <> token(organisation))
+  |> send(member)
+}
+
+/// Send a request to the API, to a service with the member's processes.
+pub fn send(request, member: assistance.Context) {
+  let assistance.Context(compute:, chats:, llms:, live:) = member
+  let system =
+    System(
+      conn: conn(),
+      bucket: bucket(),
+      boxes: compute.boxes,
+      terminals: compute.terminals,
+      chats:,
+      origin: compute.origin,
+      cache: compute.cache,
+      policy: compute.policy,
+      llms:,
+      live:,
+    )
+  testing.send(request, server.app(system))
+}
+
 fn is_local(host: String) -> Bool {
   host == "127.0.0.1" || host == "localhost"
+}
+
+/// The token of a member of the organisation, the member is a new user signed up with an email no other test uses.
+fn token(organisation) {
+  case get(organisation) {
+    Ok(token) -> token
+    Error(Nil) -> {
+      let context = storage.new(conn(), organisation, bucket())
+      let email = unique("member") <> "@example.test"
+      let password = "Tests-of-the-cloud-1"
+      let assert Ok(user) = identity.sign_up(context, email, password)
+      let assert Ok(Nil) = access.create_organisation(context, user)
+      let assert Ok(session) = identity.sign_in(context, email, password)
+      put(organisation, session.session_token)
+      session.session_token
+    }
+  }
 }
 
 /// Wait for the check to pass, checking every 10ms.

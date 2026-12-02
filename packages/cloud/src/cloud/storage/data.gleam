@@ -298,6 +298,12 @@ pub fn create_auth_session(conn, user_id, verified_hash, token_hash) {
   |> result.try(single)
 }
 
+pub fn auth_session_user(conn, token_hash) {
+  auth_sessions.user(token_hash)
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
 pub fn revoke_auth_session(conn, token_hash) {
   auth_sessions.delete(token_hash)
   |> pog.execute(conn)

@@ -10,6 +10,7 @@ pub fn main() -> Nil {
 pub fn start(mode) {
   io.println("Starting in " <> mode <> " mode.")
   let assert Ok(config) = config.from_env()
-  let assert Ok(_) = app.start(config)
+  let #(state, llm) = app.setup(config.bucket)
+  let _system = app.start(config, state, llm)
   process.sleep_forever()
 }

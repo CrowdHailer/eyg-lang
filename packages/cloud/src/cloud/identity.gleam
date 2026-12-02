@@ -7,7 +7,7 @@ import cloud/storage/data/users
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import pog
@@ -101,6 +101,14 @@ pub fn sign_out(
   session_token: String,
 ) -> Result(Nil, pog.QueryError) {
   data.revoke_auth_session(context.conn, token_hash(session_token))
+}
+
+/// The user signed in with the token, if its session has not ended or expired.
+pub fn authenticate(
+  context: storage.Context,
+  session_token: String,
+) -> Result(Option(String), pog.QueryError) {
+  data.auth_session_user(context.conn, token_hash(session_token))
 }
 
 fn issue_session(context: storage.Context, user_id, verified_hash) {

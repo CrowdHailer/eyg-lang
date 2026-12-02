@@ -10,6 +10,7 @@ The service is split into bounded contexts, each with a module that is its publi
 - **Access**, `cloud/access.gleam`, the members of an organisation and their roles.
 - **Assistance**, `cloud/assistance.gleam`, chats with an llm about a box, the llm's tool calls run in terminals.
 
+The other contexts act in the organisation they are given, the API gives them the organisation in the path once its user is a member.
 Everything they store is an event of the organisation in one Postgres table, `organisation_events`, see `cloud/storage/data.gleam`.
 
 ## Local development
@@ -17,6 +18,43 @@ Everything they store is an event of the organisation in one Postgres table, `or
 Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
 running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
 storage checks, and resetting local data.
+
+## API
+
+The API comes first, a client does everything through it.
+It is served by one howdy app, routed by matching on the path and method in `cloud/apex/router.gleam`.
+Every request except signing up and in needs a token, as `Authorization: Bearer <token>`.
+A user signs up with an organisation of their own, its id is the user's id.
+
+| Request | |
+| --- | --- |
+| `POST /access/sign_up` | Make a user and their organisation from `{"email", "password"}`, the response has the `token`, `user` and `organisation`. |
+| `POST /access/sign_in` | Sign in with `{"email", "password"}`, the response has the `token`, `user` and `organisation`. |
+| `POST /access/sign_out` | End the token's session. |
+| `GET /access/me` | The `user` of the token. |
+
+## Configuration
+
+```sh
+SECRET_KEY_BASE=
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_PASSWORD=postgres
+# the bucket blocks are kept in, such as Railway's blob storage or any S3 compatible store
+S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+S3_REGION=eu-west-1
+S3_BUCKET=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+# optional, the llm chats are with is Ollama's cloud with a key, or an Ollama at an origin
+OLLAMA_API_KEY=
+OLLAMA_ORIGIN=
+OLLAMA_MODEL=
+# optional, default to 8080
+PORT=8080
+```
+
+Migrations are applied when the service starts.
 
 ## Schedules
 

@@ -19,6 +19,14 @@ pub fn create(
   |> pog.returning(decode.field(0, decode.string, decode.success))
 }
 
+/// The user of the session with the token, if it has not expired.
+pub fn user(token_hash: BitArray) -> pog.Query(String) {
+  "SELECT user_id FROM auth_sessions WHERE token_hash = $1 AND expires_at > NOW()"
+  |> pog.query
+  |> pog.parameter(pog.bytea(token_hash))
+  |> pog.returning(decode.field(0, decode.string, decode.success))
+}
+
 /// TODO this doesn't give full audit log over user events.
 /// Not needed right now but should be supported.
 pub fn delete(token_hash: BitArray) -> pog.Query(Nil) {
