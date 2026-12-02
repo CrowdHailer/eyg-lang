@@ -8,6 +8,8 @@ import cloud/db/migrations
 import cloud/db/pool
 import cloud/discord/api/client as discord
 import cloud/old
+import cloud/railway/api/client as railway
+import cloud/railway/api/schema as railway_schema
 import cloud/schedule
 import cloud/schedules
 import cloud/session
@@ -22,6 +24,7 @@ import gleam/int
 import gleam/io
 import gleam/json
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import multiformats/cid/v1
@@ -188,11 +191,91 @@ fn do_main(args) {
         Error(reason) -> io.println_error(string.inspect(reason))
       }
     }
+    ["railway", ..rest] -> railway_task(rest)
     _ ->
       io.println(
-        "Usage: gleam dev db query <sql> | gleam dev blobs check | gleam dev blobs list | gleam dev blobs get <cid> | gleam dev cron <name> | gleam dev slack | gleam dev slack channels | gleam dev slack messages <channel-id> | gleam dev discord | gleam dev discord channels | gleam dev discord messages <channel-id>",
+        "Usage: gleam dev db query <sql> | gleam dev blobs check | gleam dev blobs list | gleam dev blobs get <cid> | gleam dev cron <name> | gleam dev slack | gleam dev slack channels | gleam dev slack messages <channel-id> | gleam dev discord | gleam dev discord channels | gleam dev discord messages <channel-id> | gleam dev railway | gleam dev railway projects [workspace-id] | gleam dev railway project <project-id> | gleam dev railway deployments <project-id>",
       )
   }
+}
+
+fn railway_task(args) {
+  case args {
+    // check that railway access is available from the env variables.
+    [] ->
+      case railway.me(railway_context())(identity) {
+        Ok(railway_schema.Identity(name:, email:, workspaces:, ..)) -> {
+          io.println(
+            "access as: " <> option.unwrap(name, email) <> " <" <> email <> ">",
+          )
+          list.each(workspaces, fn(workspace) {
+            io.println("workspace " <> workspace.id <> " - " <> workspace.name)
+          })
+        }
+        Error(reason) -> io.println_error(string.inspect(reason))
+      }
+    ["projects", ..workspace] -> {
+      let workspace = case workspace {
+        [workspace] -> Some(workspace)
+        _ -> None
+      }
+      case railway.projects(railway_context(), workspace)(identity) {
+        Ok(projects) -> list.each(projects, print_railway_project)
+        Error(reason) -> io.println_error(string.inspect(reason))
+      }
+    }
+    ["project", project] ->
+      case railway.project(railway_context(), project)(identity) {
+        Ok(project) -> print_railway_project(project)
+        Error(reason) -> io.println_error(string.inspect(reason))
+      }
+    ["deployments", project] ->
+      case railway.deployments(railway_context(), project)(identity) {
+        Ok(deployments) ->
+          list.each(deployments, fn(deployment) {
+            let railway_schema.Deployment(
+              id:,
+              status:,
+              created_at:,
+              service_id:,
+              static_url:,
+              ..,
+            ) = deployment
+            io.println(
+              id
+              <> " "
+              <> string.pad_end(status, 10, " ")
+              <> " "
+              <> created_at
+              <> " service: "
+              <> option.unwrap(service_id, "-")
+              <> " url: "
+              <> option.unwrap(static_url, "-"),
+            )
+          })
+        Error(reason) -> io.println_error(string.inspect(reason))
+      }
+    _ -> io.println("unknown railway action")
+  }
+}
+
+/// `RAILWAY_API_TOKEN` is an account or workspace token, not a project token.
+fn railway_context() {
+  let assert Ok(token) = envoy.get("RAILWAY_API_TOKEN")
+  railway.Context(token, system.fetch)
+}
+
+fn print_railway_project(project: railway_schema.Project) {
+  io.println("project " <> project.id <> " - " <> project.name)
+  print_railway_resources("environment", project.environments)
+  print_railway_resources("service", project.services)
+  print_railway_resources("volume", project.volumes)
+}
+
+fn print_railway_resources(kind, resources) {
+  list.each(resources, fn(resource: railway_schema.Resource) {
+    io.println("  " <> kind <> " " <> resource.id <> " - " <> resource.name)
+  })
 }
 
 fn identity(x) {

@@ -17,6 +17,24 @@ sessions are scoped to a workspace/channel and Discord sessions to a guild/chann
 The sessions process loads `policy.eyg` from the working directory at startup.
 Direct code, agent tools, and triggers use this policy.
 
+## Railway API
+
+`cloud/railway/api` is a client for Railway's public GraphQL API, `https://backboard.railway.com/graphql/v2`.
+Create an account or workspace token at https://railway.com/account/tokens, project tokens use a different header and are not supported.
+Set it as `RAILWAY_API_TOKEN` in the local, gitignored `.env.prod` file and list the resources it can see with the dev tasks.
+
+```sh
+(set -a; source .env.prod; set +a; gleam dev railway)
+(set -a; source .env.prod; set +a; gleam dev railway projects)
+(set -a; source .env.prod; set +a; gleam dev railway projects <workspace-id>)
+(set -a; source .env.prod; set +a; gleam dev railway project <project-id>)
+(set -a; source .env.prod; set +a; gleam dev railway deployments <project-id>)
+```
+
+`gleam dev railway` shows the account and the ids of its workspaces, it fails for a workspace token as that has no user.
+Projects are listed with their environments, services and volumes.
+GraphQL failures, including authorization, are returned as an `errors` list, often with HTTP 200.
+
 ## Secrets
 
 Secrets are per whole workspace.
