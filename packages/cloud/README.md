@@ -43,10 +43,26 @@ An organisation the user is not a member of is not found.
 | `GET /secrets` | The names of the organisation's secrets. |
 | `PUT /secrets/:name` | Set a secret to the request body. |
 | `DELETE /secrets/:name` | Remove a secret. |
+| `POST /terminals` | Start a terminal in a new unnamed box. |
+| `GET /terminals` | The most recent terminals, `?unnamed=true` includes those in unnamed boxes. |
+| `POST /boxes/:id/terminals` | Start a terminal in the box. |
+| `GET /boxes/:id/terminals` | The terminals of the box. |
+| `GET /terminals/:id` | The terminal and each submission with what it came to. |
+| `POST /terminals/:id/submissions` | Run `{"code": "1"}`, or a program as DAG-JSON with `{"program": program}`, and respond with what it came to. |
+| `POST /terminals/:id/halt` | Stop the work the terminal is doing, it is not restarted. |
+| `POST /terminals/:id/clear` | Forget the variables of earlier submissions. |
+| `POST /terminals/:id/fork` | Start a terminal with the same history, each continues from it on its own. |
+| `GET /terminals/:id/events` | Every entry of the terminal's journal as JSON lines. |
+| `GET /terminals/:id/stream` | Every entry of the journal as a server-sent event, then each new entry as it is recorded. |
+| `GET /terminals/:id/trace` | OpenTelemetry spans for the terminal, each submission and request, as OTLP JSON. |
 
 A box only moves to a root where every `.eyg` file type checks, a change that does not is rejected with status 422.
 Status 409 is returned when a name is taken in the organisation, or a file changed by something else first.
 A new box starts with no files.
+
+A terminal keeps the variables of its submissions until it is cleared, and runs one submission at a time.
+Its journal records each segment of code, enough to resume it, see `cloud/compute/terminal.gleam`.
+After a restart the variables are found again by running the submissions with their recorded answers.
 
 ## Configuration
 

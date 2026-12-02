@@ -5,6 +5,7 @@
 import cloud/apex/access as access_api
 import cloud/apex/api
 import cloud/apex/boxes
+import cloud/apex/terminals
 import cloud/service.{type System}
 import gleam/http
 import gleam/http/request
@@ -49,9 +50,23 @@ pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
               |> response.set_header("allow", "GET, PUT, DELETE")
           }
         }
+        ["boxes", id, "terminals"], http.Get -> terminals.list(id, storage)
+        ["boxes", id, "terminals"], http.Post -> terminals.create(id, storage)
         ["secrets"], http.Get -> boxes.secrets(storage)
         ["secrets", name], http.Put -> boxes.set_secret(ctx, name, storage)
         ["secrets", name], http.Delete -> boxes.delete_secret(name, storage)
+        ["terminals"], http.Get -> terminals.recent(ctx, storage)
+        ["terminals"], http.Post -> terminals.start(storage)
+        ["terminals", id], http.Get -> terminals.get(id, storage)
+        ["terminals", id, "submissions"], http.Post ->
+          terminals.submit(ctx, id, context)
+        ["terminals", id, "halt"], http.Post -> terminals.halt(id, context)
+        ["terminals", id, "clear"], http.Post -> terminals.clear(id, context)
+        ["terminals", id, "fork"], http.Post -> terminals.fork(id, storage)
+        ["terminals", id, "events"], http.Get -> terminals.export(id, storage)
+        ["terminals", id, "stream"], http.Get ->
+          terminals.subscribe(ctx, id, storage)
+        ["terminals", id, "trace"], http.Get -> terminals.trace(id, storage)
         _, _ -> api.status(404)
       }
     }
