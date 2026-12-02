@@ -63,6 +63,8 @@
 
 import cloud/compute/box
 import cloud/compute/context as compute_context
+import cloud/compute/event
+import cloud/compute/terminal
 import cloud/file_system
 import cloud/storage
 import cloud/storage/data
@@ -97,6 +99,20 @@ pub type Pointer {
 
 pub type Reason =
   box.Reason
+
+pub type Terminal =
+  data.Terminal
+
+/// What is sent to a terminal, code or a program built in a structural editor.
+pub type Input =
+  terminal.Input
+
+/// What a submission came to and everything it printed.
+pub type Outcome =
+  terminal.Outcome
+
+pub type Entry =
+  event.Entry
 
 pub fn list_boxes(context: storage.Context) {
   storage.list_boxes(context)
@@ -258,6 +274,100 @@ pub fn delete_secret(
   name: String,
 ) -> Result(Nil, Reason) {
   box.delete_secret(context, name)
+}
+
+/// Start an unbounded terminal.
+/// Every terminal belongs to exactly one box. Starting a terminal without selecting a box creates an unnamed box.
+/// POST /terminals
+pub fn start_terminal(context: storage.Context) -> Result(Terminal, Reason) {
+  use root <- result.try(box.files(context, file_system.empty()))
+  use created <- result.try(
+    create_unnamed_box(context, root)
+    |> result.map_error(fn(reason) {
+      case reason {
+        FilesystemError(reason) -> box.Failed(reason)
+        DatabaseError(reason) -> box.query_failed(reason)
+      }
+    }),
+  )
+  terminal.start(context, created.entity_id)
+}
+
+/// Start a terminal on a box
+/// POST /box_/:box_id/terminals
+pub fn start_terminal_in_box(
+  context: storage.Context,
+  box_id: String,
+) -> Result(Terminal, Reason) {
+  terminal.start(context, box_id)
+}
+
+/// The terminals of a box, oldest first, terminals made for a chat are not listed.
+pub fn terminals(
+  context: storage.Context,
+  box_id: String,
+) -> Result(List(Terminal), Reason) {
+  use _ <- result.try(box.latest(context, box_id))
+  storage.list_terminals(context, box_id)
+  |> box.stored
+}
+
+/// The most recent terminals of the organisation's boxes, terminals in unnamed boxes are listed if `unnamed` is true.
+pub fn recent_terminals(
+  context: storage.Context,
+  limit: Int,
+  unnamed: Bool,
+) -> Result(List(terminal.Listed), Reason) {
+  terminal.recent(context, limit, unnamed)
+}
+
+pub fn get_terminal(
+  context: storage.Context,
+  id: String,
+) -> Result(Terminal, Reason) {
+  terminal.find(context, id)
+}
+
+/// Every entry in the terminal's journal, with the time it was recorded in microseconds.
+pub fn history(
+  context: storage.Context,
+  id: String,
+) -> Result(List(#(Int, Entry)), Reason) {
+  use found <- result.try(get_terminal(context, id))
+  terminal.history(context, found)
+}
+
+/// Run code in the terminal, it has the variables of the earlier submissions until the terminal is cleared.
+/// A terminal processes one submission at a time.
+pub fn submit(
+  context: Context,
+  id: String,
+  input: Input,
+) -> Result(Outcome, Reason) {
+  use found <- result.try(get_terminal(context.storage, id))
+  terminal.send(context, found, input)
+}
+
+/// Stop any work a terminal is currently doing.
+/// This commits an event into the terminal history so it is not restarted
+pub fn halt_terminal(context: Context, id: String) -> Result(Nil, Reason) {
+  use found <- result.try(get_terminal(context.storage, id))
+  terminal.halt(context, found)
+}
+
+/// Forget the variables of the submissions so far.
+pub fn clear_terminal(context: Context, id: String) -> Result(Nil, Reason) {
+  use found <- result.try(get_terminal(context.storage, id))
+  terminal.clear(context, found)
+}
+
+/// A new terminal in the same box with a copy of the history, both continue from it independently.
+pub fn fork_terminal(
+  context: storage.Context,
+  id: String,
+) -> Result(Terminal, Reason) {
+  use found <- result.try(get_terminal(context, id))
+  terminal.fork(context, found)
 }
 
 // The box at a revision.

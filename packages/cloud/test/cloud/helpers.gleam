@@ -13,6 +13,7 @@ import gleam/erlang/process.{type Name}
 import gleam/int
 import ogre/origin
 import pog
+import simplifile
 
 @external(erlang, "cloud_ffi", "identity")
 fn unsafe_global_name(atom: Atom) -> Name(a)
@@ -55,13 +56,17 @@ pub fn running(context: storage.Context) -> compute.Context {
 
 /// The system the tests run, each with processes of its own.
 pub fn system() -> System {
+  let assert Ok(policy) = simplifile.read("policy.eyg")
   let assert Ok(boxes) = serial.start()
+  let assert Ok(terminals) = serial.start()
   System(
     conn: conn(),
     bucket: bucket(),
     boxes: boxes.data,
+    terminals: terminals.data,
     origin: origin.https("eyg.test"),
     cache: cache.ready(),
+    policy:,
   )
 }
 
@@ -98,4 +103,16 @@ pub fn state() {
 
 fn is_local(host: String) -> Bool {
   host == "127.0.0.1" || host == "localhost"
+}
+
+/// Wait for the check to pass, checking every 10ms.
+pub fn wait_until(check: fn() -> Bool, attempts: Int) -> Nil {
+  case check(), attempts {
+    True, _ -> Nil
+    False, 0 -> panic as "timed out waiting"
+    False, _ -> {
+      process.sleep(10)
+      wait_until(check, attempts - 1)
+    }
+  }
 }

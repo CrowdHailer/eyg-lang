@@ -17,9 +17,14 @@ pub type Context {
     storage: storage.Context,
     // The process for each box, all changes to a box are made by it.
     boxes: serial.Registry(Revision),
+    // The process for each terminal, it runs one turn at a time and keeps the variables of its turns,
+    // they are found again when the process starts.
+    terminals: serial.Registry(Option(execute.Scope)),
     // The hub that package references are resolved by, and the packages fetched from it.
     origin: origin.Origin,
     cache: cache.Cache(source.Location),
+    // The source of the policy for code run in terminals, each turn records the policy it ran with.
+    policy: String,
   )
 }
 

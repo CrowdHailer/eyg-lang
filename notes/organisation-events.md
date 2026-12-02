@@ -10,10 +10,10 @@ Users and their sessions are kept by Identity in tables of their own, they are n
 The members of an organisation are events of the organisation, its id is the organisation's.
 
 Queries go through `cloud/storage`, its `Context` is one organisation's events and blocks, every query names its organisation, so tenants cannot see each other.
-A function of Compute that only reads and writes them takes that `storage.Context`, Compute's own `Context` adds the process of each box.
+A function of Compute that only reads and writes them takes that `storage.Context`, Compute's own `Context` adds the processes of its boxes and terminals.
 
 Each event extends the previous event of its entity and one event can extend an event, enforced by `entity_version_conflict`.
-A writer that is the only one, such as the process of a box, extends the event it last read, so a stale writer fails.
+A writer that is the only one, such as the process of a box or a terminal, extends the event it last read, so a stale writer fails.
 Entities with several writers, such as an organisation's secrets, extend whatever is latest and append again on a conflict.
 
 Unique names are kept in a registry, an entity whose id is the organisation, such as the names of boxes.

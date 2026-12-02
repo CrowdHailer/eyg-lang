@@ -1,3 +1,4 @@
+import cloud/compute/event as terminal_event
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/members
 import cloud/storage/data/users
@@ -15,6 +16,9 @@ pub type Event {
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
   SecretSet(name: String, value: String)
   SecretDeleted(name: String)
+  /// A terminal runs code in the box.
+  TerminalStarted(terminal_id: String, box_id: String)
+  TerminalRecorded(terminal_id: String, entry: terminal_event.Entry)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 }
@@ -48,6 +52,18 @@ fn to_row(
       organisation,
       "delete",
       json.object([#("name", json.string(name))]),
+    )
+    TerminalStarted(terminal_id:, box_id:) -> #(
+      "terminal",
+      terminal_id,
+      "start",
+      json.object([#("box", json.string(box_id))]),
+    )
+    TerminalRecorded(terminal_id:, entry:) -> #(
+      "terminal",
+      terminal_id,
+      terminal_event.kind(entry),
+      terminal_event.stored(entry),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -373,6 +389,125 @@ ORDER BY name"
     use name <- decode.field(0, decode.string)
     use value <- decode.field(1, decode.string)
     decode.success(#(name, value))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// A terminal runs code in a box. Its first event, `start`, is the box and what it runs code for,
+/// the events after it are its journal.
+pub type Terminal {
+  Terminal(organisation: String, id: String, box: String)
+}
+
+// The terminal started by the event `t`, as the columns `terminal_decoder` reads.
+const started_terminal = "t.organisation, t.entity_id, t.payload->>'box'"
+
+fn terminal_decoder() -> decode.Decoder(Terminal) {
+  use organisation <- decode.field(0, decode.string)
+  use id <- decode.field(1, decode.string)
+  use box <- decode.field(2, decode.string)
+  decode.success(Terminal(organisation:, id:, box:))
+}
+
+pub fn get_terminal(conn, organisation, terminal_id) {
+  { "SELECT " <> started_terminal <> " FROM organisation_events t
+WHERE t.organisation = $1 AND t.entity_type = 'terminal' AND t.entity_id = $2 AND t.kind = 'start'" }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(terminal_id))
+  |> pog.returning(terminal_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+/// The terminals of the box, oldest first.
+pub fn list_terminals(conn, organisation, box_id) {
+  { "SELECT " <> started_terminal <> " FROM organisation_events t
+WHERE t.organisation = $1 AND t.entity_type = 'terminal' AND t.kind = 'start'
+  AND t.payload->>'box' = $2
+ORDER BY t.seq" }
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(terminal_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// A terminal as it is listed, with what started it.
+pub type ListedTerminal {
+  ListedTerminal(
+    terminal: Terminal,
+    /// The name of its box, an unnamed box has none.
+    box: Option(String),
+    /// When it was made, in microseconds since the Unix epoch.
+    at: Int,
+  )
+}
+
+/// The most recent terminals in the boxes of the organisation.
+/// Terminals in unnamed boxes are left out unless `unnamed` is true.
+pub fn recent_terminals(conn, organisation, limit, unnamed) {
+  { "SELECT " <> started_terminal <> ", b.name,
+  (EXTRACT(EPOCH FROM t.recorded_at) * 1000000)::BIGINT
+FROM organisation_events t
+LEFT JOIN current_boxes b ON b.organisation = t.organisation AND b.id = t.payload->>'box'
+WHERE t.organisation = $3 AND t.entity_type = 'terminal' AND t.kind = 'start'
+  AND ($2 OR b.name IS NOT NULL)
+ORDER BY t.seq DESC
+LIMIT $1" }
+  |> pog.query
+  |> pog.parameter(pog.int(limit))
+  |> pog.parameter(pog.bool(unnamed))
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning({
+    use terminal <- decode.then(terminal_decoder())
+    use box <- decode.field(3, decode.optional(decode.string))
+    use at <- decode.field(4, decode.int)
+    decode.success(ListedTerminal(terminal:, box:, at:))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The sequence of the terminal's latest event, the event its journal continues from.
+pub fn terminal_version(conn, organisation, terminal_id) {
+  version(conn, organisation, "terminal", terminal_id)
+}
+
+/// An entry of a terminal's journal as it was recorded.
+/// An input has the box event its code starts from, and the root of the box there.
+/// A box with no file system events has no root, its files are empty.
+pub type JournalEntry {
+  JournalEntry(
+    /// When it was recorded, in microseconds since the Unix epoch.
+    at: Int,
+    start: Option(Int),
+    root: Option(String),
+    entry: String,
+  )
+}
+
+/// Every entry of the terminal's journal, in order.
+pub fn terminal_entries(conn, organisation, terminal_id) {
+  "SELECT (EXTRACT(EPOCH FROM j.recorded_at) * 1000000)::BIGINT,
+  (j.payload->>'start')::BIGINT,
+  (SELECT b.payload->>'root' FROM organisation_events b
+    WHERE b.organisation = j.organisation AND b.seq = (j.payload->>'start')::BIGINT),
+  j.payload::TEXT
+FROM organisation_events j
+WHERE j.organisation = $1 AND j.entity_type = 'terminal' AND j.entity_id = $2 AND j.kind <> 'start'
+ORDER BY j.seq"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(terminal_id))
+  |> pog.returning({
+    use at <- decode.field(0, decode.int)
+    use start <- decode.field(1, decode.optional(decode.int))
+    use root <- decode.field(2, decode.optional(decode.string))
+    use entry <- decode.field(3, decode.string)
+    decode.success(JournalEntry(at:, start:, root:, entry:))
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })

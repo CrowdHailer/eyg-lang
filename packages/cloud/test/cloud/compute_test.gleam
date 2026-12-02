@@ -2,6 +2,8 @@
 
 import cloud/compute.{Directory, File, Pointer}
 import cloud/compute/box
+import cloud/compute/event
+import cloud/compute/terminal
 import cloud/file_system
 import cloud/helpers
 import cloud/storage
@@ -234,4 +236,175 @@ pub fn secrets_are_per_organisation_test() {
   let assert Ok(Nil) = compute.delete_secret(context, "TOKEN")
   assert Ok(["A_KEY"]) == compute.secret_names(context)
 }
+
 // Terminals
+
+fn submit(running, terminal: compute.Terminal, code) {
+  compute.submit(running, terminal.id, terminal.Code(code))
+}
+
+fn write_code(path, contents) {
+  "perform WriteFile({path: \""
+  <> path
+  <> "\", contents: !string_to_binary(\""
+  <> contents
+  <> "\")})"
+}
+
+pub fn terminals_belong_to_a_box_test() {
+  let context = helpers.context()
+  let home = helpers.box(context, "home")
+  let other = helpers.box(context, "other")
+  let assert Ok(first) = compute.start_terminal_in_box(context, home.pointer.id)
+  let assert Ok(second) =
+    compute.start_terminal_in_box(context, home.pointer.id)
+  assert Ok([first, second]) == compute.terminals(context, home.pointer.id)
+  assert Ok([]) == compute.terminals(context, other.pointer.id)
+  assert Error(box.Missing) == compute.start_terminal_in_box(context, "gone")
+  // Terminals are only found in their organisation.
+  assert Ok(first) == compute.get_terminal(context, first.id)
+  assert Error(box.Missing) == compute.get_terminal(helpers.context(), first.id)
+}
+
+pub fn a_terminal_without_a_box_is_in_a_new_unnamed_box_test() {
+  let context = helpers.context()
+  let assert Ok(started) = compute.start_terminal(context)
+  let assert Ok(made) = compute.get_box(context, started.box)
+  assert None == made.name
+  let assert Ok([listed]) = compute.list_boxes(context)
+  assert None == listed.name
+  let assert Ok([]) = compute.recent_terminals(context, 10, False)
+  let assert Ok([listed]) = compute.recent_terminals(context, 10, True)
+  assert listed.terminal == started
+}
+
+pub fn submissions_are_recorded_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  assert Ok(#(Ok("1"), ["hi"]))
+    == submit(running, started, "let _ = perform StandardOut(\"hi\")\n1")
+  let assert Ok(#(Error(_), [])) =
+    submit(running, started, "!int_add(1, \"two\")")
+  let assert Ok(history) = compute.history(context, started.id)
+  let assert [
+    #(_, event.Input(event.Started(..), ..)),
+    #(_, event.Output(stop: event.Finished(Ok(_), ["hi"]), ..)),
+    #(_, event.Input(event.Started(..), ..)),
+    #(_, event.Output(stop: event.Finished(Error(_), []), ..)),
+  ] = history
+}
+
+pub fn variables_are_kept_until_cleared_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  let assert Ok(#(Ok(_), [])) = submit(running, started, "let x = 5")
+  assert Ok(#(Ok("6"), [])) == submit(running, started, "!int_add(x, 1)")
+  let assert Ok(Nil) = compute.clear_terminal(running, started.id)
+  let assert Ok(#(Error(_), [])) = submit(running, started, "x")
+}
+
+pub fn halt_a_terminal_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  let done = process.new_subject()
+  process.spawn(fn() {
+    process.send(done, submit(running, started, "perform Sleep(60000)"))
+  })
+  helpers.wait_until(
+    fn() {
+      let assert Ok(history) = compute.history(context, started.id)
+      list.length(history) == 2
+    },
+    200,
+  )
+  let assert Ok(Nil) = compute.halt_terminal(running, started.id)
+  // The submission that was running is answered that it stopped.
+  assert Ok(Error(box.Stopped)) == process.receive(done, 5000)
+  // The terminal recorded that its code is sleeping, then that it was halted.
+  let assert Ok([
+    _,
+    #(_, event.Output(stop: event.Slept(_), ..)),
+    #(_, event.Input(event.Halted, ..)),
+  ]) = compute.history(context, started.id)
+  // The halted code is not run again, the terminal takes the next submission.
+  assert Ok(#(Ok("1"), [])) == submit(running, started, "1")
+  assert Error(box.Missing) == compute.halt_terminal(running, "gone")
+}
+
+pub fn file_changes_are_shared_through_the_box_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let home = helpers.box(context, "home")
+  let assert Ok(first) = compute.start_terminal_in_box(context, home.pointer.id)
+  let assert Ok(second) =
+    compute.start_terminal_in_box(context, home.pointer.id)
+  let assert Ok(#(Ok(_), [])) =
+    submit(running, first, write_code("/a.txt", "a"))
+  let assert Ok(changed) = compute.get_box(context, home.pointer.id)
+  assert File(<<"a">>) == read(context, changed, "/a.txt")
+  let assert Ok(#(Ok(value), [])) =
+    submit(
+      running,
+      second,
+      "perform ReadFile({path: \"/a.txt\", offset: 0, limit: 10})",
+    )
+  assert string.starts_with(value, "Ok(")
+}
+
+pub fn code_imports_the_modules_of_its_box_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  let assert Ok(box) = compute.get_box(context, started.box)
+  let assert Ok(box) = write(running, box, "/lib/one.eyg", "1")
+  let assert Ok(_) =
+    write(
+      running,
+      box,
+      "/lib/two.eyg",
+      "(x) -> { !int_add(x, import \"./one.eyg\") }",
+    )
+  // Imports in the code that is run are relative to the root.
+  assert Ok(#(Ok("3"), []))
+    == submit(running, started, "let two = import \"lib/two.eyg\"\ntwo(2)")
+  let assert Ok(#(Error(_), [])) =
+    submit(running, started, "import \"/lib/gone.eyg\"")
+}
+
+pub fn a_rejected_or_failed_submission_changes_nothing_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  let assert Ok(before) = compute.get_box(context, started.box)
+  let assert Ok(#(Error(reason), [])) =
+    submit(running, started, write_code("/bad.eyg", "let x ="))
+  assert string.contains(reason, "/bad.eyg")
+  let assert Ok(#(Error(_), [])) =
+    submit(
+      running,
+      started,
+      write_code("/a.txt", "a") <> "\n!int_add(1, \"two\")",
+    )
+  assert Ok(before) == compute.get_box(context, started.box)
+  // The same write is accepted when the file is not an EYG module.
+  let assert Ok(#(Ok(_), [])) =
+    submit(running, started, write_code("/bad.txt", "let x ="))
+  let assert Ok(after) = compute.get_box(context, started.box)
+  assert after.root != before.root
+}
+
+pub fn fork_a_terminal_test() {
+  let context = helpers.context()
+  let running = helpers.running(context)
+  let assert Ok(started) = compute.start_terminal(context)
+  let assert Ok(_) = submit(running, started, "let x = 1")
+  let assert Ok(fork) = compute.fork_terminal(context, started.id)
+  assert fork.box == started.box
+  // Both continue from the same variables on their own.
+  let assert Ok(_) = submit(running, fork, "let x = 2")
+  assert Ok(#(Ok("1"), [])) == submit(running, started, "x")
+  assert Ok(#(Ok("2"), [])) == submit(running, fork, "x")
+}

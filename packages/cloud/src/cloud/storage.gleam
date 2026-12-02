@@ -49,6 +49,14 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
   )
 }
 
+pub fn append_event(context: Context, event, previous) {
+  data.append_event(context.conn, context.organisation, event, previous)
+}
+
+pub fn append_after_latest(context: Context, event) {
+  data.append_after_latest(context.conn, context.organisation, event)
+}
+
 pub fn rename_box(context: Context, box_id, name, previous) {
   data.rename_box(context.conn, context.organisation, box_id, name, previous)
 }
@@ -75,4 +83,24 @@ pub fn delete_secret(context: Context, name) {
 
 pub fn secrets(context: Context) {
   data.secrets(context.conn, context.organisation)
+}
+
+pub fn get_terminal(context: Context, terminal_id) {
+  data.get_terminal(context.conn, context.organisation, terminal_id)
+}
+
+pub fn list_terminals(context: Context, box_id) {
+  data.list_terminals(context.conn, context.organisation, box_id)
+}
+
+pub fn recent_terminals(context: Context, limit, unnamed) {
+  data.recent_terminals(context.conn, context.organisation, limit, unnamed)
+}
+
+pub fn terminal_version(context: Context, terminal_id) {
+  data.terminal_version(context.conn, context.organisation, terminal_id)
+}
+
+pub fn terminal_entries(context: Context, terminal_id) {
+  data.terminal_entries(context.conn, context.organisation, terminal_id)
 }
