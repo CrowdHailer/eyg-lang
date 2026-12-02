@@ -4,6 +4,7 @@
 
 import cloud/apex/access as access_api
 import cloud/apex/api
+import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/terminals
 import cloud/service.{type System}
@@ -27,6 +28,8 @@ pub fn controller(system: System) -> controller.Controller {
 
 pub fn route(ctx: controller.Context, system: System) -> Response(Content) {
   case request.path_segments(ctx.request), ctx.request.method {
+    ["artifacts", box, root, ..path], http.Get ->
+      artifacts.read(box, root, string.join(path, "/"), system)
     ["access", "sign_up"], http.Post -> access_api.sign_up(ctx, system)
     ["access", "sign_in"], http.Post -> access_api.sign_in(ctx, system)
     ["access", "sign_out"], http.Post -> access_api.sign_out(ctx, system)

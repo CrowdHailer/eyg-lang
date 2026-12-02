@@ -55,6 +55,7 @@ An organisation the user is not a member of is not found.
 | `GET /terminals/:id/events` | Every entry of the terminal's journal as JSON lines. |
 | `GET /terminals/:id/stream` | Every entry of the journal as a server-sent event, then each new entry as it is recorded. |
 | `GET /terminals/:id/trace` | OpenTelemetry spans for the terminal, each submission and request, as OTLP JSON. |
+| `GET /artifacts/:box/:root/*path` | A file of a box by the root of its files, served in a sandbox with its own origin. |
 
 A box only moves to a root where every `.eyg` file type checks, a change that does not is rejected with status 422.
 Status 409 is returned when a name is taken in the organisation, or a file changed by something else first.

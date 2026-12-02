@@ -446,6 +446,16 @@ WHERE name IS NOT NULL"
   |> result.map(fn(returned) { returned.rows })
 }
 
+/// The organisation of a box, for a box known by its id alone, such as a box set in the configuration.
+pub fn box_organisation(conn, box_id) {
+  "SELECT organisation FROM current_boxes WHERE id = $1"
+  |> pog.query
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(decode.field(0, decode.string, decode.success))
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
 /// Add a secret to the organisation, or replace the secret with the same name.
 /// A value stays in the event that set it, deleting a secret only stops it being read.
 pub fn set_secret(conn, organisation, name, value) {

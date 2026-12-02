@@ -133,3 +133,8 @@ pub fn chat_entries(context: Context, chat_id) {
 pub fn all_named_boxes(conn: pog.Connection) {
   data.all_named_boxes(conn)
 }
+
+/// The organisation a box is in, found from the box's id alone.
+pub fn box_organisation(conn: pog.Connection, box_id) {
+  data.box_organisation(conn, box_id)
+}

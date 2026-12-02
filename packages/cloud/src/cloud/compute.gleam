@@ -409,6 +409,18 @@ pub fn halt(context: Context, made: Terminal) -> Result(Nil, Reason) {
   terminal.halt(context, made)
 }
 
+/// The organisation a box is in, found from the box's id alone, such as for an artifact or a box set in the configuration.
+pub fn box_organisation(
+  conn: pog.Connection,
+  box_id: String,
+) -> Result(String, Reason) {
+  case box.stored(storage.box_organisation(conn, box_id)) {
+    Ok(Some(organisation)) -> Ok(organisation)
+    Ok(None) -> Error(box.Missing)
+    Error(reason) -> Error(reason)
+  }
+}
+
 // The box at a revision.
 fn at(context: storage.Context, ref: Pointer) {
   box.at(context, ref.id, ref.sequence)

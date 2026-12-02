@@ -11,7 +11,8 @@ The members of an organisation are events of the organisation, its id is the org
 
 Queries go through `cloud/storage`, its `Context` is one organisation's events and blocks, every query names its organisation, so tenants cannot see each other.
 A function of Compute that only reads and writes them takes that `storage.Context`, Compute's own `Context` adds the processes of its boxes and terminals.
-Only the `System` in `cloud/service.gleam` works across organisations, for the schedules of every named box.
+Only the `System` in `cloud/service.gleam` works across organisations: the schedules of every named box,
+and the box of an artifact, which is named by the box's id, its organisation is looked up from it.
 
 Each event extends the previous event of its entity and one event can extend an event, enforced by `entity_version_conflict`.
 A writer that is the only one, such as the process of a box or a terminal, extends the event it last read, so a stale writer fails.
