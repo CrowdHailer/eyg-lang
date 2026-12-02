@@ -11,6 +11,7 @@ The members of an organisation are events of the organisation, its id is the org
 
 Queries go through `cloud/storage`, its `Context` is one organisation's events and blocks, every query names its organisation, so tenants cannot see each other.
 A function of Compute that only reads and writes them takes that `storage.Context`, Compute's own `Context` adds the processes of its boxes and terminals.
+Only the `System` in `cloud/service.gleam` works across organisations, for the schedules of every named box.
 
 Each event extends the previous event of its entity and one event can extend an event, enforced by `entity_version_conflict`.
 A writer that is the only one, such as the process of a box or a terminal, extends the event it last read, so a stale writer fails.
@@ -20,6 +21,9 @@ Unique names are kept in a registry, an entity whose id is the organisation, suc
 A box is named after the version of the registry its caller read, from `names_version`,
 so a name added since makes the new name `Outdated`, and the caller reads the names again.
 A name lives only in the registry, not in the box's events, so renaming would be one registry event.
+
+Some entities have ids made from what they belong to, so their first event conflicts if the entity exists.
+A box's schedule is one entity per name, claiming a run appends the event that moves its next run, the claim and the history are one write.
 
 A sequence is the table-wide `seq`, not a count per entity, so a box's sequence only orders its own events.
 

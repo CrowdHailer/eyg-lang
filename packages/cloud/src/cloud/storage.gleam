@@ -104,3 +104,12 @@ pub fn terminal_version(context: Context, terminal_id) {
 pub fn terminal_entries(context: Context, terminal_id) {
   data.terminal_entries(context.conn, context.organisation, terminal_id)
 }
+
+pub fn get_schedule(context: Context, box_id, name) {
+  data.get_schedule(context.conn, context.organisation, box_id, name)
+}
+
+/// The named boxes of every organisation, with the organisation each is in.
+pub fn all_named_boxes(conn: pog.Connection) {
+  data.all_named_boxes(conn)
+}

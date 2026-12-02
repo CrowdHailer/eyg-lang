@@ -17,6 +17,21 @@ Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
 running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
 storage checks, and resetting local data.
 
+## Schedules
+
+A named box runs code on a schedule from its configuration, the `/_box/config.eyg` module,
+so schedules are made and changed by writing that file and the box only accepts them if they type check.
+Each field of `schedules` is a schedule, with a `cron` expression in UTC and a `run` function called with an empty record.
+
+```eyg
+{schedules: {hacker_news: {cron: "7 8 * * *", run: import "../hn.eyg"}}}
+```
+
+A new box has no configuration, so no schedules, until the file is written.
+Each schedule runs as a submission in its own terminal in the box, so its runs are in that terminal's history.
+A schedule first runs the next time its cron expression matches, a run missed while the service was stopped runs once when it starts again.
+Unnamed boxes have no schedules. See `cloud/compute/schedule.gleam`.
+
 ## Sessions
 
 A session is a shell session and/or agent session with persistent state and file system.

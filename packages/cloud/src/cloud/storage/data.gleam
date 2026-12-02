@@ -16,9 +16,24 @@ pub type Event {
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
   SecretSet(name: String, value: String)
   SecretDeleted(name: String)
-  /// A terminal runs code in the box.
-  TerminalStarted(terminal_id: String, box_id: String)
+  /// A terminal runs code in the box, for a schedule if it has one.
+  TerminalStarted(terminal_id: String, box_id: String, schedule: Option(String))
   TerminalRecorded(terminal_id: String, entry: terminal_event.Entry)
+  ScheduleAdded(
+    box_id: String,
+    name: String,
+    cron: String,
+    terminal_id: String,
+    next_run: Int,
+  )
+  /// A run of the schedule is claimed by moving its next run forward.
+  ScheduleClaimed(
+    box_id: String,
+    name: String,
+    cron: String,
+    terminal_id: String,
+    next_run: Int,
+  )
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 }
@@ -53,17 +68,32 @@ fn to_row(
       "delete",
       json.object([#("name", json.string(name))]),
     )
-    TerminalStarted(terminal_id:, box_id:) -> #(
+    TerminalStarted(terminal_id:, box_id:, schedule:) -> #(
       "terminal",
       terminal_id,
       "start",
-      json.object([#("box", json.string(box_id))]),
+      json.object([
+        #("box", json.string(box_id)),
+        ..optional([#("schedule", schedule)])
+      ]),
     )
     TerminalRecorded(terminal_id:, entry:) -> #(
       "terminal",
       terminal_id,
       terminal_event.kind(entry),
       terminal_event.stored(entry),
+    )
+    ScheduleAdded(box_id:, name:, cron:, terminal_id:, next_run:) -> #(
+      "schedule",
+      schedule_id(box_id, name),
+      "add",
+      schedule(cron, terminal_id, next_run),
+    )
+    ScheduleClaimed(box_id:, name:, cron:, terminal_id:, next_run:) -> #(
+      "schedule",
+      schedule_id(box_id, name),
+      "claim",
+      schedule(cron, terminal_id, next_run),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -282,6 +312,17 @@ pub fn update_filesystem(conn, organisation, box_id, previous, new) {
   )
 }
 
+fn optional(fields) {
+  case fields {
+    [] -> []
+    [#(key, Some(value)), ..rest] -> [
+      #(key, json.string(value)),
+      ..optional(rest)
+    ]
+    [#(_, None), ..rest] -> optional(rest)
+  }
+}
+
 /// Record the event after the latest event of its entity, whichever it is.
 /// It conflicts if another writer records an event of the entity at the same time.
 pub fn append_after_latest(conn, organisation, event) {
@@ -363,6 +404,17 @@ AND e.seq = $3"
   |> result.try(single)
 }
 
+/// The named boxes of every organisation.
+pub fn all_named_boxes(conn) {
+  "SELECT organisation, id, name, seq, root
+FROM current_boxes
+WHERE name IS NOT NULL"
+  |> pog.query
+  |> pog.returning(box_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
 /// Add a secret to the organisation, or replace the secret with the same name.
 /// A value stays in the event that set it, deleting a secret only stops it being read.
 pub fn set_secret(conn, organisation, name, value) {
@@ -441,6 +493,7 @@ pub type ListedTerminal {
     terminal: Terminal,
     /// The name of its box, an unnamed box has none.
     box: Option(String),
+    schedule: Option(String),
     /// When it was made, in microseconds since the Unix epoch.
     at: Int,
   )
@@ -450,6 +503,7 @@ pub type ListedTerminal {
 /// Terminals in unnamed boxes are left out unless `unnamed` is true.
 pub fn recent_terminals(conn, organisation, limit, unnamed) {
   { "SELECT " <> started_terminal <> ", b.name,
+  t.payload->>'schedule',
   (EXTRACT(EPOCH FROM t.recorded_at) * 1000000)::BIGINT
 FROM organisation_events t
 LEFT JOIN current_boxes b ON b.organisation = t.organisation AND b.id = t.payload->>'box'
@@ -464,8 +518,9 @@ LIMIT $1" }
   |> pog.returning({
     use terminal <- decode.then(terminal_decoder())
     use box <- decode.field(3, decode.optional(decode.string))
-    use at <- decode.field(4, decode.int)
-    decode.success(ListedTerminal(terminal:, box:, at:))
+    use schedule <- decode.field(4, decode.optional(decode.string))
+    use at <- decode.field(5, decode.int)
+    decode.success(ListedTerminal(terminal:, box:, schedule:, at:))
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
@@ -511,6 +566,44 @@ ORDER BY j.seq"
   })
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+/// A schedule of a box is an entity of its own, its id is the box and the schedule's name.
+/// Its events say when it runs next and the terminal it runs in.
+pub fn schedule_id(box_id: String, name: String) -> String {
+  box_id <> "/" <> name
+}
+
+fn schedule(cron, terminal_id, next_run) {
+  json.object([
+    #("cron", json.string(cron)),
+    #("terminal", json.string(terminal_id)),
+    #("next_run", json.int(next_run)),
+  ])
+}
+
+pub type Schedule {
+  /// A schedule after its event `seq`, the next run is in seconds since the Unix epoch.
+  Schedule(cron: String, terminal: String, next_run: Int, seq: Int)
+}
+
+pub fn get_schedule(conn, organisation, box_id, name) {
+  "SELECT payload->>'cron', payload->>'terminal', (payload->>'next_run')::BIGINT, seq
+FROM organisation_events
+WHERE organisation = $1 AND entity_type = 'schedule' AND entity_id = $2
+ORDER BY seq DESC LIMIT 1"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(schedule_id(box_id, name)))
+  |> pog.returning({
+    use cron <- decode.field(0, decode.string)
+    use terminal <- decode.field(1, decode.string)
+    use next_run <- decode.field(2, decode.int)
+    use seq <- decode.field(3, decode.int)
+    decode.success(Schedule(cron:, terminal:, next_run:, seq:))
+  })
+  |> pog.execute(conn)
+  |> result.try(single)
 }
 
 /// The box that a `rename` event names, such as the row `create_box` returns.

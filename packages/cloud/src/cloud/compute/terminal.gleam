@@ -93,14 +93,35 @@ pub type Input {
   Program(ir.Node(Nil))
 }
 
-/// A new terminal in the box.
+/// What a terminal runs code for.
+pub type For {
+  /// A person, who can send it any number of turns.
+  Anyone
+  /// The schedule with this name in the box, each run is a turn.
+  Scheduled(name: String)
+}
+
+/// A new terminal in the box, for a person or a schedule.
 pub fn start(
   context: storage.Context,
   box: String,
 ) -> Result(Terminal, box.Reason) {
+  create(context, box, Anyone)
+}
+
+/// A new terminal in the box, `for` is what it runs code for.
+pub fn create(
+  context: storage.Context,
+  box: String,
+  for: For,
+) -> Result(Terminal, box.Reason) {
   use _ <- result.try(box.latest(context, box))
+  let schedule = case for {
+    Anyone -> None
+    Scheduled(name) -> Some(name)
+  }
   let id = box.new_id()
-  let started = data.TerminalStarted(terminal_id: id, box_id: box)
+  let started = data.TerminalStarted(terminal_id: id, box_id: box, schedule:)
   storage.append_event(context, started, None)
   |> stored
   |> result.replace(Terminal(organisation: context.organisation, id:, box:))
@@ -123,7 +144,7 @@ pub fn fork(
   terminal: Terminal,
 ) -> Result(Terminal, box.Reason) {
   transaction(context, fn(context) {
-    use forked <- result.try(start(context, terminal.box))
+    use forked <- result.try(create(context, terminal.box, Anyone))
     use entries <- result.try(entries(context, terminal))
     use _ <- result.map(
       list.try_each(entries, fn(entry) {
@@ -142,9 +163,19 @@ pub type Listed {
     terminal: Terminal,
     /// The name of its box, an unnamed box has none.
     box: Option(String),
+    /// What made it.
+    by: Creator,
     /// When it was made, in microseconds since the Unix epoch.
     at: Int,
   )
+}
+
+/// What made a terminal.
+pub type Creator {
+  /// A person, from the web interface or the API.
+  Person
+  /// The schedule with this name in the terminal's box.
+  Schedule(String)
 }
 
 /// The most recent terminals in the boxes of the organisation, with the name of the box if it has one.
@@ -158,8 +189,12 @@ pub fn recent(
   |> stored
   |> result.map(
     list.map(_, fn(listed) {
-      let data.ListedTerminal(terminal:, box:, at:) = listed
-      Listed(terminal:, box:, at:)
+      let data.ListedTerminal(terminal:, box:, schedule:, at:) = listed
+      let by = case schedule {
+        Some(name) -> Schedule(name)
+        None -> Person
+      }
+      Listed(terminal:, box:, by:, at:)
     }),
   )
 }
