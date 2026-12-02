@@ -34,6 +34,8 @@ A turn resolves a package once, later releases are seen by the next turn.
 The finished output records the value and output of a turn although replay could compute them,
 so turns can be listed without running any code.
 
+Entries are recorded at the time they are inserted, not when their transaction started, so a trace shows them in order.
+
 The changes made by code that fails are not kept.
 A change that is rejected when it is merged is discarded and the rejection is the answer to the stop that merged it, code fails with it.
 
