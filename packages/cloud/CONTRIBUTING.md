@@ -14,6 +14,7 @@ To run Gleam with the same configuration:
 
 ```sh
 (set -a; source .env.local; set +a; gleam run)
+(set -a; source .env.local; set +a; gleam test)
 ```
 
 ### Database
@@ -27,6 +28,8 @@ Run a SQL query against the configured database using the dev task:
 Run the migrations using application dev scripts
 
 ```sh
+# Make sure the `priv` and `priv/migrations` directories exist
+(set -a; source .env.local; set +a; gleam run -m cigogne new --name NAME)
 (set -a; source .env.local; set +a; gleam dev migrate)
 (set -a; source .env.local; set +a; gleam dev migrate 1)
 (set -a; source .env.local; set +a; gleam dev rollback 1)

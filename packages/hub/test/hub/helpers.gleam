@@ -30,6 +30,13 @@ fn test_pool_name() -> Name(pog.Message) {
   unsafe_global_name(atom.create("server_test_postgres_pool"))
 }
 
+/// Note that this helper cannot be used if code also executes a transaction.
+/// Postgres does not support nested transactions.
+/// 
+/// Solutions:
+/// - use savepoints in application code
+/// - use disposable database/schema for testing. <- this is my prefered approach
+/// Note the cloud package doesn't use transactions.
 pub fn with_transaction(then) {
   let conn = pog.named_connection(test_pool_name())
 

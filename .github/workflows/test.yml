@@ -23,7 +23,6 @@ jobs:
         otp: ["28.4"]
         rebar3: ["3.25"]
         package: [
-          "cloud",
           "gleam_analysis",
           # "gleam_cli",
           # "gleam_compiler",
@@ -71,6 +70,10 @@ jobs:
         gleam: ["1.19.2"]
         otp: ["28.4"]
         rebar3: ["3.25"]
+        package: [
+          "hub",
+          "cloud"
+        ]
     services:
       postgres:
         image: postgres:17
@@ -91,15 +94,15 @@ jobs:
           gleam-version: ${{matrix.gleam}}
           rebar3-version: ${{matrix.rebar3}}
       - run: gleam build --warnings-as-errors
-        working-directory: packages/hub  
+        working-directory: packages/${{matrix.package}}  
       - run: gleam dev migrate
-        working-directory: packages/hub  
+        working-directory: packages/${{matrix.package}}  
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
           SECRET_KEY_BASE: ${{ env.SECRET_KEY_BASE }}
       - run: gleam test
-        working-directory: packages/hub  
+        working-directory: packages/${{matrix.package}}  
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
