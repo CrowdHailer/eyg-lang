@@ -1,0 +1,152 @@
+import gleam/dynamic
+import gleam/dynamic/decode
+import gleam/json
+import gleam/option.{type Option}
+import gleam/result
+import multiformats/cid/v1
+import pog
+import youid/uuid
+
+pub type Event {
+  BoxRenamed(box_id: String, name: String)
+  BoxFilesystemUpdated(box_id: String, root: v1.Cid)
+}
+
+fn to_row(
+  event: Event,
+  organisation: String,
+  previous_seq: Option(Int),
+) -> InsertEvent {
+  let #(entity, entity_id, kind, payload) = case event {
+    BoxRenamed(box_id:, name:) -> #(
+      "box_registry",
+      organisation,
+      "rename",
+      json.object([#("box", json.string(box_id)), #("name", json.string(name))]),
+    )
+    BoxFilesystemUpdated(box_id:, root:) -> #(
+      "box",
+      box_id,
+      "filesystem_updated",
+      json.object([#("root", json.string(v1.to_string(root)))]),
+    )
+  }
+  InsertEvent(
+    organisation:,
+    entity:,
+    entity_id:,
+    kind:,
+    payload:,
+    previous_seq:,
+  )
+}
+
+pub type InsertEvent {
+  InsertEvent(
+    organisation: String,
+    entity: String,
+    entity_id: String,
+    kind: String,
+    payload: json.Json,
+    previous_seq: Option(Int),
+  )
+}
+
+pub type Row {
+  Row(
+    organisation: String,
+    entity: String,
+    entity_id: String,
+    kind: String,
+    seq: Int,
+    previous: Option(Int),
+    payload: dynamic.Dynamic,
+  )
+}
+
+fn insert_event(
+  event: Event,
+  previous: Option(Int),
+  organisation: String,
+) -> pog.Query(Row) {
+  let row = to_row(event, organisation, previous)
+  {
+    "INSERT INTO organisation_events (organisation, entity_type, entity_id, kind, previous_seq, payload)
+  VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+  RETURNING organisation, entity_type, entity_id, kind, seq, previous_seq, payload::TEXT, (EXTRACT(EPOCH FROM recorded_at) * 1000000)::BIGINT"
+  }
+  |> pog.query()
+  |> pog.parameter(pog.text(row.organisation))
+  |> pog.parameter(pog.text(row.entity))
+  |> pog.parameter(pog.text(row.entity_id))
+  |> pog.parameter(pog.text(row.kind))
+  |> pog.parameter(pog.nullable(pog.int, row.previous_seq))
+  |> pog.parameter(pog.text(json.to_string(row.payload)))
+  |> pog.returning(row_decoder())
+}
+
+fn row_decoder() -> decode.Decoder(Row) {
+  use organisation <- decode.field(0, decode.string)
+  use entity <- decode.field(1, decode.string)
+  use entity_id <- decode.field(2, decode.string)
+  use kind <- decode.field(3, decode.string)
+  use seq <- decode.field(4, decode.int)
+  use previous <- decode.field(5, decode.optional(decode.int))
+  use payload <- decode.field(6, decode.dynamic)
+  decode.success(Row(
+    organisation:,
+    entity:,
+    entity_id:,
+    kind:,
+    seq:,
+    previous:,
+    payload:,
+  ))
+}
+
+/// Create a box with an empty file system root.
+pub fn create_box(conn, organisation, name, previous) {
+  let box_id = uuid.to_string(uuid.v4())
+  let event = BoxRenamed(box_id:, name:)
+  let query = insert_event(event, previous, organisation)
+  result.try(pog.execute(query, conn), single)
+}
+
+pub type Box {
+  Box(
+    organisation: String,
+    id: String,
+    name: Option(String),
+    // If a box is named but with no file system events it will have a NULL seq
+    seq: Option(Int),
+    root: Option(String),
+  )
+}
+
+fn box_decoder() -> decode.Decoder(Box) {
+  use organisation <- decode.field(0, decode.string)
+  use id <- decode.field(1, decode.string)
+  use name <- decode.field(2, decode.optional(decode.string))
+  use seq <- decode.field(3, decode.optional(decode.int))
+  use root <- decode.field(4, decode.optional(decode.string))
+  decode.success(Box(organisation:, id:, name:, seq:, root:))
+}
+
+pub fn list_boxes(conn, organisation) {
+  "SELECT organisation, id, name, seq, root
+FROM current_boxes 
+WHERE organisation = $1
+ORDER BY latest_event_seq DESC"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning(box_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+fn single(returned: pog.Returned(_)) {
+  case returned.rows {
+    [item] -> Ok(item)
+    _ -> Error(pog.UnexpectedResultType([]))
+  }
+}

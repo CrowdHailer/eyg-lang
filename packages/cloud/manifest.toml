@@ -76,6 +76,7 @@ packages = [
   { name = "wisp", version = "2.2.2", build_tools = ["gleam"], requirements = ["directories", "exception", "filepath", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_stdlib", "houdini", "logging", "marceau", "mist", "simplifile"], otp_app = "wisp", source = "hex", outer_checksum = "5FF5F1E288C3437252ABB93D8F9CF42FF652CE7AD54480CFE736038DC09C4F22" },
   { name = "xmb", version = "1.4.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "xmb", source = "hex", outer_checksum = "1C4B67ACBFE703122414691A63DC3591AE6FCACF7DC13A78A1C1E96D7B56B757" },
   { name = "xmlm", version = "1.0.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "xmlm", source = "hex", outer_checksum = "F23155B6F0B22CB8E09DAD41BB6B1CD036725FD0A80EE25B1D1B14138683A81D" },
+  { name = "youid", version = "1.6.1", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "gleam_time"], otp_app = "youid", source = "hex", outer_checksum = "B7C1F06FF2D06300077DBBF50ECE8FF12FFEB2FF70E2D6279330B00679163BD7" },
 ]
 
 [requirements]
@@ -111,3 +112,4 @@ simplifile = { version = ">= 2.7.0 and < 3.0.0" }
 touch_grass = { path = "../touch_grass" }
 unixfs = { path = "../unixfs" }
 wisp = { version = ">= 2.2.2 and < 3.0.0" }
+youid = { version = ">= 1.6.1 and < 2.0.0" }

@@ -1,7 +1,9 @@
+import cloud/compute
 import cloud/config
 import cloud/db/pool
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
+import gleam/int
 import pog
 
 @external(erlang, "cloud_ffi", "identity")
@@ -20,6 +22,14 @@ pub fn start_db() {
   Nil
 }
 
-pub fn conn() {
+fn conn() {
   pog.named_connection(test_pool_name())
+}
+
+fn organisation(prefix) {
+  prefix <> "-" <> int.to_string(int.random(1_000_000_000))
+}
+
+pub fn context() {
+  compute.Context(conn: conn(), organisation: organisation("org"))
 }

@@ -61,7 +61,13 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/storage/data
 import gleam/option.{type Option}
+import pog
+
+pub type Context {
+  Context(conn: pog.Connection, organisation: String)
+}
 
 pub type Box {
   Box(name: Option(String), pointer: Pointer)
@@ -72,14 +78,13 @@ pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
 
-pub fn list_boxes(_workspace_id: String) {
-  // SELECT all named boxes within a workspace
-  panic as "unimplemented"
+pub fn list_boxes(context: Context) {
+  data.list_boxes(context.conn, context.organisation)
 }
 
-/// Create a new named box, takes 
-pub fn create_box(_workspace_id: String, _name: String, _source: Option(Box)) {
-  panic as "unimplemented"
+/// Create a new named box
+pub fn create_box(context: Context, name: String, previous: Option(Int)) {
+  data.create_box(context.conn, context.organisation, name, previous)
 }
 
 pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {
@@ -89,7 +94,7 @@ pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {
 /// Start an unbounded terminal.
 /// Every terminal belongs to exactly one box. Starting a terminal without selecting a box creates an unnamed box.
 /// POST /terminals
-pub fn start_terminal(_workspace_id: String) {
+pub fn start_terminal(_organisation: String) {
   panic as "unimplemented"
 }
 

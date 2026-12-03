@@ -12,7 +12,6 @@ CREATE TABLE organisation_events (
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
 
-  -- Event kinds are formatted `entity.event` i.e. `box.revise`, `box_registry.rename`
   kind TEXT NOT NULL,
   
   -- Table-wide monotonic cursor for lock-free incremental pulls (not per-org gapless).
@@ -38,8 +37,38 @@ CREATE TABLE organisation_events (
 );
 
 
+CREATE VIEW current_boxes AS
+WITH roots AS (
+  SELECT DISTINCT ON (organisation, entity_id)
+    organisation,
+    entity_id AS id,
+    seq,
+    payload->>'root' AS root
+  FROM organisation_events
+  WHERE entity_type = 'box'
+  ORDER BY organisation, entity_id, seq DESC
+),
+names AS (
+  SELECT DISTINCT ON (organisation, payload->>'box')
+    organisation,
+    payload->>'box' AS id,
+    seq,
+    payload->>'name' AS name
+  FROM organisation_events
+  WHERE entity_type = 'box_registry'
+    AND entity_id = organisation
+    AND kind = 'rename'
+  ORDER BY organisation, payload->>'box', seq DESC
+)
+SELECT organisation, id, names.name, roots.seq, roots.root,
+       GREATEST(roots.seq, names.seq) AS latest_event_seq
+FROM roots
+FULL JOIN names USING (organisation, id)
+ORDER BY latest_event_seq DESC;
+
 --- migration:down
 
+DROP VIEW current_boxes;
 DROP TABLE organisation_events;
 
 --- migration:end
