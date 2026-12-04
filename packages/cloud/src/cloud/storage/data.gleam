@@ -1,7 +1,7 @@
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
 import pog
@@ -109,7 +109,7 @@ pub fn create_box(conn, organisation, name, previous) {
   let box_id = uuid.to_string(uuid.v4())
   let event = BoxRenamed(box_id:, name:)
   let query = insert_event(event, previous, organisation)
-  result.try(pog.execute(query, conn), single)
+  result.try(pog.execute(query, conn), expected)
 }
 
 pub type Box {
@@ -144,9 +144,38 @@ ORDER BY latest_event_seq DESC"
   |> result.map(fn(returned) { returned.rows })
 }
 
-fn single(returned: pog.Returned(_)) {
+pub fn get_box(conn, organisation, box_id) {
+  "SELECT organisation, id, name, seq, root
+FROM current_boxes
+WHERE organisation = $1
+AND id = $2
+ORDER BY latest_event_seq DESC"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(box_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+fn expected(returned: pog.Returned(_)) {
   case returned.rows {
     [item] -> Ok(item)
     _ -> Error(pog.UnexpectedResultType([]))
   }
+}
+
+fn single(returned: pog.Returned(_)) {
+  case returned.rows {
+    [] -> Ok(None)
+    [item] -> Ok(Some(item))
+    _ -> Error(pog.UnexpectedResultType([]))
+  }
+}
+
+/// previous is optional so a new unnamed box can be created by updating the file system.
+pub fn update_filesystem(conn, organisation, box_id, previous, new) {
+  let event = BoxFilesystemUpdated(box_id:, root: new)
+  let query = insert_event(event, previous, organisation)
+  result.try(pog.execute(query, conn), expected)
 }

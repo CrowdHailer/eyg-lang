@@ -62,8 +62,10 @@
 //// Secrets are stored per organisation.
 
 import cloud/storage/data
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
+import multiformats/cid/v1
 import pog
+import youid/uuid
 
 pub type Context {
   Context(conn: pog.Connection, organisation: String)
@@ -83,8 +85,21 @@ pub fn list_boxes(context: Context) {
 }
 
 /// Create a new named box
-pub fn create_box(context: Context, name: String, previous: Option(Int)) {
+/// 
+/// The previous value is the previous sequence of the last update to the organisations name registry
+/// The box will b e created with an empty filesystem
+pub fn create_named_box(context: Context, name: String, previous: Option(Int)) {
   data.create_box(context.conn, context.organisation, name, previous)
+}
+
+pub fn create_unnamed_box(context: Context, root: v1.Cid) {
+  data.update_filesystem(
+    context.conn,
+    context.organisation,
+    uuid.to_string(uuid.v4()),
+    None,
+    root,
+  )
 }
 
 pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {
