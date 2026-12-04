@@ -1,6 +1,8 @@
 import argus
 import cloud/helpers
 import cloud/identity
+import gleam/bit_array
+import gleam/crypto
 import gleam/dynamic/decode
 import gleam/string
 import pog
@@ -39,4 +41,70 @@ pub fn sign_up_reserves_email_case_insensitively_test() {
     identity.sign_up(context, " " <> string.uppercase(email) <> " ", password)
   assert identity.sign_up(context, email, password)
     == Error(identity.EmailTaken)
+}
+
+pub fn sign_in_creates_a_session_for_an_existing_user_test() {
+  let context = helpers.context()
+  let email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let assert Ok(user_id) = identity.sign_up(context, email, password)
+  assert session_count(context.conn, user_id) == 0
+
+  let assert Ok(session) =
+    identity.sign_in(context, " " <> string.uppercase(email) <> " ", password)
+  assert session.user_id == user_id
+  assert has_session(context.conn, session)
+}
+
+pub fn sign_in_rejects_wrong_passwords_and_unknown_emails_test() {
+  let context = helpers.context()
+  let email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let unknown_email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let assert Ok(user_id) = identity.sign_up(context, email, password)
+
+  assert identity.sign_in(context, email, "an incorrect password")
+    == Error(identity.InvalidCredentials)
+  assert identity.sign_in(context, unknown_email, password)
+    == Error(identity.InvalidCredentials)
+  assert session_count(context.conn, user_id) == 0
+}
+
+pub fn sign_out_revokes_only_the_supplied_session_test() {
+  let context = helpers.context()
+  let email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let assert Ok(_) = identity.sign_up(context, email, password)
+  let assert Ok(current_session) = identity.sign_in(context, email, password)
+  let assert Ok(other_session) = identity.sign_in(context, email, password)
+
+  assert identity.sign_out(context, "unrecognised-token") == Ok(Nil)
+  assert has_session(context.conn, current_session)
+  assert identity.sign_out(context, current_session.session_token) == Ok(Nil)
+  assert !has_session(context.conn, current_session)
+  assert has_session(context.conn, other_session)
+  assert identity.sign_out(context, current_session.session_token) == Ok(Nil)
+}
+
+fn session_count(conn, user_id) -> Int {
+  let assert Ok(pog.Returned(rows: [count], ..)) =
+    "SELECT COUNT(*) FROM auth_sessions WHERE user_id = $1"
+    |> pog.query
+    |> pog.parameter(pog.text(user_id))
+    |> pog.returning(decode.field(0, decode.int, decode.success))
+    |> pog.execute(conn)
+  count
+}
+
+fn has_session(conn, session: identity.Session) -> Bool {
+  let hash =
+    crypto.hash(crypto.Sha256, bit_array.from_string(session.session_token))
+  let assert Ok(pog.Returned(rows: [exists], ..)) =
+    "SELECT EXISTS (
+      SELECT 1 FROM auth_sessions
+      WHERE user_id = $1 AND token_hash = $2 AND expires_at > NOW()
+    )"
+    |> pog.query
+    |> pog.parameter(pog.text(session.user_id))
+    |> pog.parameter(pog.bytea(hash))
+    |> pog.returning(decode.field(0, decode.bool, decode.success))
+    |> pog.execute(conn)
+  exists
 }

@@ -1,3 +1,4 @@
+import cloud/storage/data/auth_sessions
 import cloud/storage/data/members
 import cloud/storage/data/users
 import gleam/dynamic
@@ -197,6 +198,24 @@ pub fn sign_up_user(conn, email, encoded_hash) {
   users.create_with_password(user_id, email, encoded_hash)
   |> pog.execute(conn)
   |> result.try(expected)
+}
+
+pub fn password_credential(conn, email) {
+  users.password_credential(email)
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+pub fn create_auth_session(conn, user_id, verified_hash, token_hash) {
+  auth_sessions.create(user_id, verified_hash, token_hash)
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+pub fn revoke_auth_session(conn, token_hash) {
+  auth_sessions.delete(token_hash)
+  |> pog.execute(conn)
+  |> result.map(fn(_) { Nil })
 }
 
 fn expected(returned: pog.Returned(_)) {
