@@ -3,8 +3,6 @@
 //// The `beam` modules are where continuation based code, which is pure, is turned into idiomatic BEAM code.
 //// Functions here perform their effects directly, they block, make requests and call other processes.
 
-import bucket/get_object
-import bucket/put_object
 import cloud/blobs/blobs
 import cloud/config
 import cloud/file_system
@@ -68,6 +66,7 @@ pub type State {
     cache: cache.Cache(source.Location),
     secrets: Dict(String, String),
     bucket: config.S3Bucket,
+    organisation: String,
   )
 }
 
@@ -343,35 +342,7 @@ fn read(effect, state, root, encode) {
 /// Storage failures stop execution without resuming the effect. The completed
 /// value may independently contain a filesystem operation error.
 pub fn files(effect: mfs.Effect(a), state: State) -> Result(a, String) {
-  case effect {
-    mfs.Done(value) -> Ok(value)
-    mfs.Get(cid, resume) -> {
-      use found <- result.try(
-        blobs.get(state.bucket, cid)
-        |> result.map_error(blobs.describe_reason),
-      )
-      case found {
-        get_object.Found(bytes) -> {
-          use entry <- result.try(
-            mfs.decode(cid, bytes)
-            |> result.replace_error(
-              "Invalid file system block " <> v1.to_string(cid),
-            ),
-          )
-          files(resume(entry), state)
-        }
-        get_object.NotFound -> Error("not found")
-      }
-    }
-    mfs.Put(entry, resume) -> {
-      let stored = mfs.identify(entry)
-      use put_object.PutObjectResult(_etag) <- result.try(
-        blobs.put(state.bucket, stored.cid, mfs.encode(entry))
-        |> result.map_error(blobs.describe_reason),
-      )
-      files(resume(stored), state)
-    }
-  }
+  blobs.run(effect, state.bucket, state.organisation)
 }
 
 pub fn lookup(

@@ -64,6 +64,12 @@ jobs:
         working-directory: packages/${{matrix.package}}
   test-db:
     runs-on: ubuntu-latest
+    env:
+      S3_ENDPOINT: http://127.0.0.1:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: integration-tests
+      S3_ACCESS_KEY_ID: test-access-key
+      S3_SECRET_ACCESS_KEY: test-secret-key
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +92,21 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      s3:
+        image: chrislusf/seaweedfs:4.55
+        ports:
+          - 127.0.0.1:8333:8333
+        env:
+          AWS_ACCESS_KEY_ID: ${{ env.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ env.S3_REGION }}
+          S3_BUCKET: ${{ env.S3_BUCKET }}
+        options: >-
+          --health-cmd "curl -fsSI --aws-sigv4 aws:amz:$AWS_DEFAULT_REGION:s3
+          -u $AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY http://127.0.0.1:8333/$S3_BUCKET"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1

@@ -1,11 +1,11 @@
 import cloud/compute
+import cloud/file_system
 import cloud/helpers
 import cloud/storage/data
 import gleam/int
 import gleam/option.{None, Some}
 import multiformats/cid/v1
 import unixfs/mfs
-import unixfs/mfs/in_memory
 
 pub fn create_box_test() {
   let context = helpers.context()
@@ -19,17 +19,31 @@ pub fn create_box_test() {
 }
 
 pub fn read_box_filesystem_test() {
-  let effect = mfs.write(Some(mfs.Directory([])), ["hello.txt"], <<"world">>)
-  let assert #(Ok(Ok(entry)), _) = in_memory.run(effect, [])
-  let stored = mfs.identify(entry)
-
   let context = helpers.context()
+  let assert Ok(empty) = compute.files(context, file_system.empty())
+  let assert Ok(Ok(root)) =
+    compute.files(context, file_system.write(empty, "/hello.txt", <<"world">>))
 
-  let assert Ok(row) = compute.create_unnamed_box(context, stored.cid)
+  let assert Ok(row) = compute.create_unnamed_box(context, root)
 
   let assert Ok(Some(box)) =
     data.get_box(context.conn, context.organisation, row.entity_id)
-  assert Some(v1.to_string(stored.cid)) == box.root
+  let assert Some(key) = box.root
+  let assert Ok(#(stored, _)) = v1.from_string(key)
+  assert stored == root
+  assert compute.files(context, file_system.read(stored, "/hello.txt"))
+    == Ok(Ok(<<"world">>))
+
+  let other = helpers.context()
+  assert compute.create_unnamed_box(other, root)
+    == Error(compute.FilesystemError("not found"))
+  // Even copying the root block must not grant access to the owner's file.
+  let assert Ok(directory) = compute.files(context, mfs.Get(root, mfs.Done))
+  let assert Ok(_) = compute.files(other, mfs.Put(directory, mfs.Done))
+  assert compute.create_unnamed_box(other, root)
+    == Error(compute.FilesystemError("not found"))
+  assert compute.list_boxes(other) == Ok([])
 }
 // TODO test that creating a box with an unknown cid is not possible
+// TODO test that it needs a dir root
 // TODO error for inserting the same name

@@ -61,14 +61,20 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/blobs/blobs
+import cloud/config
 import cloud/storage/data
+import gleam/bool
 import gleam/option.{type Option, None}
+import gleam/result
 import multiformats/cid/v1
 import pog
+import unixfs
+import unixfs/mfs
 import youid/uuid
 
 pub type Context {
-  Context(conn: pog.Connection, organisation: String)
+  Context(conn: pog.Connection, organisation: String, bucket: config.S3Bucket)
 }
 
 pub type Box {
@@ -92,7 +98,25 @@ pub fn create_named_box(context: Context, name: String, previous: Option(Int)) {
   data.create_box(context.conn, context.organisation, name, previous)
 }
 
+/// TODO remove, just use blobs.run directly
+pub fn files(context: Context, effect: mfs.Effect(a)) -> Result(a, String) {
+  blobs.run(effect, context.bucket, context.organisation)
+}
+
+pub type CreateBoxError {
+  FilesystemError(String)
+  DatabaseError(pog.QueryError)
+}
+
 pub fn create_unnamed_box(context: Context, root: v1.Cid) {
+  use <- bool.guard(
+    root.content_type != unixfs.dag_pb_code,
+    Error(FilesystemError("Expected a directory root")),
+  )
+  // A persisted root alone is insufficient: its links must resolve in this organisation too.
+  use _ <- result.try(
+    files(context, mfs.files(root)) |> result.map_error(FilesystemError),
+  )
   data.update_filesystem(
     context.conn,
     context.organisation,
@@ -100,6 +124,7 @@ pub fn create_unnamed_box(context: Context, root: v1.Cid) {
     None,
     root,
   )
+  |> result.map_error(DatabaseError)
 }
 
 pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {

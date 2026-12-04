@@ -24,7 +24,6 @@ import gleam/json
 import gleam/list
 import gleam/result
 import gleam/string
-import multiformats/cid/v1
 import pog
 
 pub fn main() {
@@ -78,15 +77,11 @@ fn do_main(args) {
           }
         }
         ["get", key] -> {
-          case v1.from_string(key) {
-            Ok(#(key, _)) ->
-              case blobs.get(config, key) {
-                Ok(get_object.Found(content)) ->
-                  io.println(int.to_string(bit_array.byte_size(content)))
-                Error(reason) -> io.println_error(string.inspect(reason))
-                Ok(get_object.NotFound) -> io.println_error("not found")
-              }
-            Error(_) -> io.println_error("invalid key")
+          case blobs.get(config, key) {
+            Ok(get_object.Found(content)) ->
+              io.println(int.to_string(bit_array.byte_size(content)))
+            Error(reason) -> io.println_error(string.inspect(reason))
+            Ok(get_object.NotFound) -> io.println_error("not found")
           }
         }
         _ -> io.println("unknown bucket action")
