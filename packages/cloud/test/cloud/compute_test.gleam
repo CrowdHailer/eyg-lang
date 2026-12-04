@@ -1,7 +1,7 @@
 import cloud/compute
 import cloud/file_system
 import cloud/helpers
-import cloud/storage/data
+import cloud/storage
 import gleam/int
 import gleam/option.{None, Some}
 import multiformats/cid/v1
@@ -26,8 +26,7 @@ pub fn read_box_filesystem_test() {
 
   let assert Ok(row) = compute.create_unnamed_box(context, root)
 
-  let assert Ok(Some(box)) =
-    data.get_box(context.conn, context.organisation, row.entity_id)
+  let assert Ok(Some(box)) = storage.get_box(context, row.entity_id)
   let assert Some(key) = box.root
   let assert Ok(#(stored, _)) = v1.from_string(key)
   assert stored == root
@@ -35,6 +34,7 @@ pub fn read_box_filesystem_test() {
     == Ok(Ok(<<"world">>))
 
   let other = helpers.context()
+  assert storage.get_box(other, row.entity_id) == Ok(None)
   assert compute.create_unnamed_box(other, root)
     == Error(compute.FilesystemError("not found"))
   // Even copying the root block must not grant access to the owner's file.

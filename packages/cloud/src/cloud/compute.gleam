@@ -61,9 +61,7 @@
 //// 
 //// Secrets are stored per organisation.
 
-import cloud/blobs/blobs
-import cloud/config
-import cloud/storage/data
+import cloud/storage
 import gleam/bool
 import gleam/option.{type Option, None}
 import gleam/result
@@ -72,10 +70,6 @@ import pog
 import unixfs
 import unixfs/mfs
 import youid/uuid
-
-pub type Context {
-  Context(conn: pog.Connection, organisation: String, bucket: config.S3Bucket)
-}
 
 pub type Box {
   Box(name: Option(String), pointer: Pointer)
@@ -86,21 +80,27 @@ pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
 
-pub fn list_boxes(context: Context) {
-  data.list_boxes(context.conn, context.organisation)
+pub fn list_boxes(context: storage.Context) {
+  storage.list_boxes(context)
 }
 
 /// Create a new named box
 /// 
 /// The previous value is the previous sequence of the last update to the organisations name registry
 /// The box will b e created with an empty filesystem
-pub fn create_named_box(context: Context, name: String, previous: Option(Int)) {
-  data.create_box(context.conn, context.organisation, name, previous)
+pub fn create_named_box(
+  context: storage.Context,
+  name: String,
+  previous: Option(Int),
+) {
+  storage.create_box(context, name, previous)
 }
 
-/// TODO remove, just use blobs.run directly
-pub fn files(context: Context, effect: mfs.Effect(a)) -> Result(a, String) {
-  blobs.run(effect, context.bucket, context.organisation)
+pub fn files(
+  context: storage.Context,
+  effect: mfs.Effect(a),
+) -> Result(a, String) {
+  storage.run(context, effect)
 }
 
 pub type CreateBoxError {
@@ -108,7 +108,7 @@ pub type CreateBoxError {
   DatabaseError(pog.QueryError)
 }
 
-pub fn create_unnamed_box(context: Context, root: v1.Cid) {
+pub fn create_unnamed_box(context: storage.Context, root: v1.Cid) {
   use <- bool.guard(
     root.content_type != unixfs.dag_pb_code,
     Error(FilesystemError("Expected a directory root")),
@@ -117,13 +117,7 @@ pub fn create_unnamed_box(context: Context, root: v1.Cid) {
   use _ <- result.try(
     files(context, mfs.files(root)) |> result.map_error(FilesystemError),
   )
-  data.update_filesystem(
-    context.conn,
-    context.organisation,
-    uuid.to_string(uuid.v4()),
-    None,
-    root,
-  )
+  storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
   |> result.map_error(DatabaseError)
 }
 

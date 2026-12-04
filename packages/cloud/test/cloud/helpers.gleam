@@ -1,6 +1,6 @@
-import cloud/compute
 import cloud/config
-import cloud/db/pool
+import cloud/storage
+import cloud/storage/db/pool
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
 import gleam/int
@@ -36,7 +36,7 @@ pub fn context() {
   let assert Ok(bucket) = config.bucket()
   let assert True = is_local(bucket.credentials.host)
     as "Cloud tests require the local S3 service (.env.local)"
-  compute.Context(conn: conn(), organisation: organisation("org"), bucket:)
+  storage.new(conn(), organisation("org"), bucket)
 }
 
 fn is_local(host: String) -> Bool {

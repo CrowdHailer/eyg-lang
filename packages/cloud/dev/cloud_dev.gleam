@@ -2,10 +2,7 @@ import argv
 import bucket/get_object
 import bucket/list_objects
 import cigogne
-import cloud/blobs/blobs
 import cloud/config
-import cloud/db/migrations
-import cloud/db/pool
 import cloud/discord/api/client as discord
 import cloud/old
 import cloud/schedule
@@ -13,6 +10,9 @@ import cloud/schedules
 import cloud/session
 import cloud/slack/api/client
 import cloud/slack/api/schema
+import cloud/storage/blobs/s3
+import cloud/storage/db/migrations
+import cloud/storage/db/pool
 import cloud/system
 import envoy
 import gleam/bit_array
@@ -61,7 +61,7 @@ fn do_main(args) {
       let assert Ok(config) = config.bucket()
       case rest {
         ["list"] -> {
-          case blobs.list(config) {
+          case s3.list(config) {
             Ok(list_objects.ListObjectsResult(contents:, ..)) -> {
               list.each(contents, fn(object) {
                 io.println(
@@ -77,7 +77,7 @@ fn do_main(args) {
           }
         }
         ["get", key] -> {
-          case blobs.get(config, key) {
+          case s3.get(config, key) {
             Ok(get_object.Found(content)) ->
               io.println(int.to_string(bit_array.byte_size(content)))
             Error(reason) -> io.println_error(string.inspect(reason))
@@ -93,7 +93,7 @@ fn do_main(args) {
       let assert Ok(#(schedules, state)) = schedules.load(state)
       let assert Ok(runtime) = schedule.runtime(state)
       let assert Ok(sessions) =
-        session.start(state.origin, llm, state.secrets, config)
+        session.start(state.origin, llm, state.secrets, state.blobs)
       let #(outcome, _) =
         schedule.trigger_named(schedules, name, sessions.data, runtime)
       case outcome {

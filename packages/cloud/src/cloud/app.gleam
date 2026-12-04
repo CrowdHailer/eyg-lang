@@ -1,6 +1,6 @@
 import cloud/apex/server
 import cloud/config
-import cloud/db/pool
+import cloud/storage/db/pool
 import gleam/erlang/process
 import gleam/otp/static_supervisor as supervisor
 import pog

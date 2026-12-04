@@ -4,6 +4,7 @@ import cloud/schedule
 import cloud/schedules
 import cloud/session
 import cloud/slack/slack
+import cloud/storage/blobs
 import cloud/trigger
 import envoy
 import eyg/hub/cache
@@ -48,8 +49,7 @@ pub fn setup(bucket) {
       origin: hub,
       cache: cache.ready(),
       secrets:,
-      bucket:,
-      organisation: "legacy",
+      blobs: blobs.new(bucket, "legacy"),
     )
   #(state, llm)
 }
@@ -66,7 +66,7 @@ pub fn main(bucket) -> Nil {
   let assert Ok(#(slack_triggers, state)) =
     trigger.prepare([#("Right on", code)], slack.trigger_type(), state)
   let assert Ok(sessions) =
-    session.start(state.origin, llm, state.secrets, bucket)
+    session.start(state.origin, llm, state.secrets, state.blobs)
   let assert Ok(runtime) = schedule.runtime(state)
   let assert Ok(_) = schedule.start(schedules, sessions.data, runtime)
   case dict.get(state.secrets, "SLACK_BOT_TOKEN") {

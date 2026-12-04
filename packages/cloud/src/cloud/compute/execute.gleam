@@ -1,9 +1,8 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
-import cloud/blobs/blobs
-import cloud/config
 import cloud/file_system
+import cloud/storage/blobs
 import cloud/system
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug as type_debug
@@ -63,8 +62,7 @@ pub type State {
     origin: origin.Origin,
     cache: cache.Cache(source.Location),
     secrets: Dict(String, String),
-    bucket: config.S3Bucket,
-    organisation: String,
+    blobs: blobs.Store,
   )
 }
 
@@ -340,7 +338,7 @@ fn read(effect, state, root, encode) {
 /// Storage failures stop execution without resuming the effect. The completed
 /// value may independently contain a filesystem operation error.
 pub fn files(effect: mfs.Effect(a), state: State) -> Result(a, String) {
-  blobs.run(effect, state.bucket, state.organisation)
+  blobs.run(state.blobs, effect)
 }
 
 pub fn lookup(

@@ -1,9 +1,9 @@
 //// A single actor executes queued code and agent turns in each session.
 
 import cloud/compute/execute
-import cloud/config
 import cloud/file_system
 import cloud/overlay
+import cloud/storage/blobs
 import cloud/trigger
 import eyg/hub/cache
 import eyg/interpreter/state
@@ -48,16 +48,16 @@ pub fn start(
   hub: origin.Origin,
   llm: provider.Llm,
   secrets: Dict(String, String),
-  bucket: config.S3Bucket,
+  blobs: blobs.Store,
 ) -> actor.StartResult(Subject(Message)) {
-  start_with_session(hub, overlay.setup(hub, llm), secrets, bucket)
+  start_with_session(hub, overlay.setup(hub, llm), secrets, blobs)
 }
 
 pub fn start_with_session(
   hub: origin.Origin,
   agent_session: overlay.Session,
   secrets: Dict(String, String),
-  bucket,
+  blobs,
 ) -> actor.StartResult(Subject(Message)) {
   // policy.eyg could be moved to shared startup configuration later.
   let assert Ok(code) = simplifile.read("policy.eyg")
@@ -66,13 +66,7 @@ pub fn start_with_session(
     execute.load_policy(
       code,
       source.Host("policy.eyg"),
-      execute.State(
-        origin: hub,
-        cache: cache.ready(),
-        secrets:,
-        bucket:,
-        organisation: "legacy",
-      ),
+      execute.State(origin: hub, cache: cache.ready(), secrets:, blobs:),
       execute.template(),
     )
   let assert Ok(policy) = policy
