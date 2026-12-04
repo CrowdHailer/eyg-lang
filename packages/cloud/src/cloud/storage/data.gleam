@@ -1,3 +1,4 @@
+import cloud/storage/data/members
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
@@ -10,6 +11,8 @@ import youid/uuid
 pub type Event {
   BoxRenamed(box_id: String, name: String)
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
+  MemberRoleSet(user_id: String, role: members.Role)
+  MemberRemoved(user_id: String)
 }
 
 fn to_row(
@@ -29,6 +32,21 @@ fn to_row(
       box_id,
       "filesystem_updated",
       json.object([#("root", json.string(v1.to_string(root)))]),
+    )
+    MemberRoleSet(user_id:, role:) -> #(
+      "self",
+      organisation,
+      "member_role_set",
+      json.object([
+        #("user_id", json.string(user_id)),
+        #("role", json.string(members.role_to_string(role))),
+      ]),
+    )
+    MemberRemoved(user_id:) -> #(
+      "self",
+      organisation,
+      "member_removed",
+      json.object([#("user_id", json.string(user_id))]),
     )
   }
   InsertEvent(
@@ -104,12 +122,27 @@ fn row_decoder() -> decode.Decoder(Row) {
   ))
 }
 
+/// Append a trusted event to its entity stream at the given version.
+pub fn append_event(conn, organisation, event, previous) {
+  insert_event(event, previous, organisation)
+  |> pog.execute(conn)
+  |> result.try(expected)
+}
+
+pub fn member_role(
+  conn,
+  organisation,
+  user_id,
+) -> Result(Option(members.Role), pog.QueryError) {
+  members.role(organisation, user_id)
+  |> pog.execute(conn)
+  |> result.try(alread_optional)
+}
+
 /// Create a box with an empty file system root.
 pub fn create_box(conn, organisation, name, previous) {
   let box_id = uuid.to_string(uuid.v4())
-  let event = BoxRenamed(box_id:, name:)
-  let query = insert_event(event, previous, organisation)
-  result.try(pog.execute(query, conn), expected)
+  append_event(conn, organisation, BoxRenamed(box_id:, name:), previous)
 }
 
 pub type Box {
@@ -173,9 +206,20 @@ fn single(returned: pog.Returned(_)) {
   }
 }
 
+fn alread_optional(returned: pog.Returned(_)) {
+  case returned.rows {
+    [] -> Ok(None)
+    [item] -> Ok(item)
+    _ -> Error(pog.UnexpectedResultType([]))
+  }
+}
+
 /// previous is optional so a new unnamed box can be created by updating the file system.
 pub fn update_filesystem(conn, organisation, box_id, previous, new) {
-  let event = BoxFilesystemUpdated(box_id:, root: new)
-  let query = insert_event(event, previous, organisation)
-  result.try(pog.execute(query, conn), expected)
+  append_event(
+    conn,
+    organisation,
+    BoxFilesystemUpdated(box_id:, root: new),
+    previous,
+  )
 }

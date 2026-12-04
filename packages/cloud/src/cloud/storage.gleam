@@ -3,7 +3,7 @@ import cloud/storage/blobs
 import cloud/storage/data
 import pog
 
-pub opaque type Context {
+pub type Context {
   Context(conn: pog.Connection, organisation: String, blobs: blobs.Store)
 }
 
