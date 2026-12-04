@@ -1,4 +1,5 @@
 import cloud/storage/data/members
+import cloud/storage/data/users
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
@@ -189,6 +190,13 @@ ORDER BY latest_event_seq DESC"
   |> pog.returning(box_decoder())
   |> pog.execute(conn)
   |> result.try(single)
+}
+
+pub fn sign_up_user(conn, email, encoded_hash) {
+  let user_id = uuid.to_string(uuid.v4())
+  users.create_with_password(user_id, email, encoded_hash)
+  |> pog.execute(conn)
+  |> result.try(expected)
 }
 
 fn expected(returned: pog.Returned(_)) {
