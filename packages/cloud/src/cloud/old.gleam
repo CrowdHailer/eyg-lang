@@ -1,4 +1,4 @@
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/discord/discord
 import cloud/schedule
 import cloud/schedules

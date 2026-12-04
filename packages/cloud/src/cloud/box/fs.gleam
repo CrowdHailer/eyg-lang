@@ -1,6 +1,6 @@
 //// Check a UnixFS snapshot, loading published dependencies from the hub on demand.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug
 import eyg/parser

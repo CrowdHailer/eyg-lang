@@ -1,6 +1,6 @@
 //// Schedule registration shared by cloud startup and `gleam dev cron`.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/discord/client
 import cloud/schedule
 import gleam/dict

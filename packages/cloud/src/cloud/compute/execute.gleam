@@ -1,7 +1,5 @@
-//// This module is similar to loam/execute BUT it's not the beam plaform instead it's the cloud platform.
-////
-//// The `beam` modules are where continuation based code, which is pure, is turned into idiomatic BEAM code.
-//// Functions here perform their effects directly, they block, make requests and call other processes.
+//// Execute EYG code on the cloud platform. This module drives interpreter
+//// continuations and performs their effects directly on the BEAM.
 
 import cloud/blobs/blobs
 import cloud/config

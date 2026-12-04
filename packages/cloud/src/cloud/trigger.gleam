@@ -1,6 +1,6 @@
 //// Automations checked against a platform's event type at startup.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug
 import eyg/analysis/type_/isomorphic as t

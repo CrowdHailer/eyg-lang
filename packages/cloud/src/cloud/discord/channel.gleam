@@ -1,6 +1,6 @@
 //// One actor discovers guild channels and polls their histories serially.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/discord/api/client as api
 import cloud/discord/api/operations
 import cloud/discord/api/schema

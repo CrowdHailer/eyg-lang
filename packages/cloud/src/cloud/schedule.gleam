@@ -1,7 +1,7 @@
 //// UTC cron triggers. Execute a function, then send its result as a session message.
 
 import clockwork
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/file_system
 import cloud/schedule/message
 import cloud/session

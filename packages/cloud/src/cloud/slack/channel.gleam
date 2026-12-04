@@ -1,6 +1,6 @@
 //// One actor owns all cached channel histories and performs polling serially.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/session
 import cloud/slack/api/schema
 import cloud/slack/client

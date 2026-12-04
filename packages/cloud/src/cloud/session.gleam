@@ -1,6 +1,6 @@
 //// A single actor executes queued code and agent turns in each session.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/config
 import cloud/file_system
 import cloud/overlay

@@ -1,6 +1,6 @@
 //// The cloud adapter for Overlay's sequential completion/tool loop.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/system
 import gleam/http/request
 import gleam/http/response

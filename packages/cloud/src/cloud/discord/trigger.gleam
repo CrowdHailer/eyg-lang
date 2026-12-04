@@ -1,6 +1,6 @@
 //// Discord automations, checked and evaluated once at startup.
 
-import cloud/beam/execute
+import cloud/compute/execute
 import cloud/discord/event as discord
 import cloud/file_system
 import eyg/analysis/inference/levels_j/contextual as infer
