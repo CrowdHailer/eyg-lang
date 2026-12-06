@@ -5,6 +5,10 @@
 //// 
 //// A member is only identified by user_id in the access context.
 //// The only roles a member may have are member or owner.
+//// 
+//// Note: The commited choice for this domain is to build authorization, not rely on a service (i.e. clerk) or framework (e.g. howdy)
+//// This is to remaining sufficient control to integrate with signing in the hub.
+//// Authenticating with SSH is novel and something we intend to do.
 
 import cloud/storage
 import cloud/storage/data
