@@ -27,6 +27,37 @@ pub fn create_organisation(
   |> result.replace(Nil)
 }
 
+pub fn add_member(context: storage.Context, user_id) {
+  use previous <- result.try(data.organisation_sequence(
+    context.conn,
+    context.organisation,
+  ))
+
+  data.MemberRoleSet(user_id:, role: members.Member)
+  |> data.append_event(context.conn, context.organisation, _, previous)
+  |> result.replace(Nil)
+}
+
+pub fn remove_member(context: storage.Context, user_id) {
+  use previous <- result.try(data.organisation_sequence(
+    context.conn,
+    context.organisation,
+  ))
+
+  data.MemberRemoved(user_id:)
+  |> data.append_event(context.conn, context.organisation, _, previous)
+  |> result.replace(Nil)
+}
+
+/// The user's current organisations and roles, ordered by organisation.
+/// Users are outside organisations so this query spans all organisations.
+pub fn roles(
+  conn: pog.Connection,
+  user_id: String,
+) -> Result(List(#(String, members.Role)), pog.QueryError) {
+  data.member_roles(conn, user_id)
+}
+
 /// Owners also have member access.
 pub fn is_member(
   context: storage.Context,

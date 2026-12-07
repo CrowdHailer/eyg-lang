@@ -1,5 +1,6 @@
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/members
+import cloud/storage/data/organisations
 import cloud/storage/data/users
 import gleam/dynamic
 import gleam/dynamic/decode
@@ -131,6 +132,15 @@ pub fn append_event(conn, organisation, event, previous) {
   |> result.try(expected)
 }
 
+pub fn organisation_sequence(
+  conn: pog.Connection,
+  organisation: String,
+) -> Result(Option(Int), pog.QueryError) {
+  organisations.current_sequence(organisation)
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
 pub fn member_role(
   conn,
   organisation,
@@ -138,7 +148,14 @@ pub fn member_role(
 ) -> Result(Option(members.Role), pog.QueryError) {
   members.role(organisation, user_id)
   |> pog.execute(conn)
-  |> result.try(alread_optional)
+  |> result.try(single)
+}
+
+/// The user's current organisations and roles, across all organisations.
+pub fn member_roles(conn, user_id) {
+  members.roles(user_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
 }
 
 /// Create a box with an empty file system root.
@@ -229,14 +246,6 @@ fn single(returned: pog.Returned(_)) {
   case returned.rows {
     [] -> Ok(None)
     [item] -> Ok(Some(item))
-    _ -> Error(pog.UnexpectedResultType([]))
-  }
-}
-
-fn alread_optional(returned: pog.Returned(_)) {
-  case returned.rows {
-    [] -> Ok(None)
-    [item] -> Ok(item)
     _ -> Error(pog.UnexpectedResultType([]))
   }
 }

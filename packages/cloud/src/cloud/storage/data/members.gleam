@@ -1,5 +1,4 @@
 import gleam/dynamic/decode
-import gleam/option.{type Option, None, Some}
 import pog
 
 pub type Role {
@@ -14,25 +13,36 @@ pub fn role_to_string(role: Role) {
   }
 }
 
-/// Return the latest role for a member in an organisation.
-/// If the member has been removed then the role is `None`.
-pub fn role(organisation: String, user_id: String) -> pog.Query(Option(Role)) {
-  "SELECT CASE WHEN kind = 'member_role_set' THEN payload->>'role' END
-  FROM organisation_events
-  WHERE organisation = $1 AND entity_type = 'self' AND entity_id = $1
-    AND kind IN ('member_role_set', 'member_removed')
-    AND payload->>'user_id' = $2
-  ORDER BY seq DESC
-  LIMIT 1"
+/// Return the current role for a member in an organisation.
+/// Absent or removed members have no row.
+pub fn role(organisation: String, user_id: String) -> pog.Query(Role) {
+  "SELECT role FROM members_view
+  WHERE organisation = $1 AND user_id = $2"
   |> pog.query
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(user_id))
+  |> pog.returning(decode.field(0, role_decoder(), decode.success))
+}
+
+/// The user's current organisations and roles, ordered by organisation.
+pub fn roles(user_id: String) -> pog.Query(#(String, Role)) {
+  "SELECT organisation, role FROM members_view
+  WHERE user_id = $1
+  ORDER BY organisation"
+  |> pog.query
+  |> pog.parameter(pog.text(user_id))
   |> pog.returning({
-    use role <- decode.field(0, decode.optional(decode.string))
-    case role {
-      Some("member") -> decode.success(Some(Member))
-      Some("owner") -> decode.success(Some(Owner))
-      _ -> decode.failure(None, "role")
-    }
+    use organisation <- decode.field(0, decode.string)
+    use role <- decode.field(1, role_decoder())
+    decode.success(#(organisation, role))
   })
+}
+
+fn role_decoder() -> decode.Decoder(Role) {
+  use role <- decode.then(decode.string)
+  case role {
+    "member" -> decode.success(Member)
+    "owner" -> decode.success(Owner)
+    _ -> decode.failure(Member, "role")
+  }
 }

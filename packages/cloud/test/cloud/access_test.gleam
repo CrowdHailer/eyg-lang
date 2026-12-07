@@ -1,20 +1,34 @@
 import cloud/access
 import cloud/helpers
+import cloud/storage/data/members
 import pog
 
 pub fn an_organisation_starts_with_its_owner_test() {
   let context = helpers.context()
   let owner = helpers.user(context)
-  assert access.is_member(context, owner) == Ok(False)
-
-  assert access.create_organisation(context, owner) == Ok(Nil)
-  assert access.is_member(context, owner) == Ok(True)
-  assert access.is_owner(context, owner) == Ok(True)
-
+  assert Ok(False) == access.is_member(context, owner)
+  assert Ok(Nil) == access.create_organisation(context, owner)
+  assert Ok(True) == access.is_member(context, owner)
+  assert Ok(True) == access.is_owner(context, owner)
   let other = helpers.user(context)
-  assert access.is_member(context, other) == Ok(False)
-
+  assert Ok(False) == access.is_member(context, other)
   // An organisation is started once.
   let assert Error(reason) = access.create_organisation(context, other)
   let assert pog.ConstraintViolated(..) = reason
+}
+
+pub fn user_has_no_role_when_removed_test() {
+  let context = helpers.context()
+  let owner = helpers.user(context)
+  assert Ok(Nil) == access.create_organisation(context, owner)
+
+  let member = helpers.user(context)
+  assert Ok(Nil) == access.add_member(context, member)
+  assert Ok(True) == access.is_member(context, member)
+  assert Ok([#(context.organisation, members.Member)])
+    == access.roles(context.conn, member)
+
+  assert Ok(Nil) == access.remove_member(context, member)
+  assert Ok(False) == access.is_member(context, member)
+  assert Ok([]) == access.roles(context.conn, member)
 }
