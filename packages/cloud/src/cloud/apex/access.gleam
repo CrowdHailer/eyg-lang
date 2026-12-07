@@ -7,6 +7,23 @@ import cloud/identity
 import gleam/string
 import howdy/body
 
+pub fn sign_in(request, context: context.Context) {
+  use schema.EmailAndPassword(email:, password:) <- body.json(
+    request,
+    schema.email_and_password_decoder(),
+  )
+
+  case identity.sign_in(context.conn, email, password) {
+    Ok(identity.Session(user_id:, session_token:)) ->
+      server.json(
+        schema.session_to_json(schema.Session(user_id:, token: session_token)),
+        200,
+      )
+    Error(identity.InvalidCredentials) -> server.unauthorized()
+    Error(reason) -> server.reason(500, string.inspect(reason))
+  }
+}
+
 pub fn sign_up(request, context: context.Context) {
   use schema.EmailAndPassword(email:, password:) <- body.json(
     request,
