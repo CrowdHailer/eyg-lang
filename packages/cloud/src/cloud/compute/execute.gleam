@@ -165,8 +165,8 @@ pub fn run(
             |> evaluation.map(result.map_error(_, describe_debug)),
           state,
           root,
-          fn(effect, label, state, root) {
-            perform_effect(effect, label, state, root, emit)
+          fn(effect, label, meta, state, root) {
+            perform_effect(effect, label, meta, policy, state, root, emit)
           },
           [],
         )
@@ -206,8 +206,8 @@ pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
         |> evaluation.map(result.map_error(_, describe_debug)),
       state,
       root,
-      fn(effect, label, state, root) {
-        perform_effect(effect, label, state, root, emit)
+      fn(effect, label, meta, state, root) {
+        perform_effect(effect, label, meta, policy, state, root, emit)
       },
       [],
     )
@@ -224,14 +224,14 @@ pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
 fn outer_loop(returned, state: State, context, perform, output) {
   case returned {
     evaluation.Done(outcome) -> #(outcome, state, context, output)
-    evaluation.Conclude(#(reason, _, env, k) as debug, resume) -> {
+    evaluation.Conclude(#(reason, meta, env, k) as debug, resume) -> {
       let #(outcome, state, context, output) = case reason {
         break.UnhandledEffect(label, input) -> {
           // In Loam there is a separate platform/computer module that implements computer.execute
           // That separation doesn't exist here so we can track output and state etc.
           let effect = interface.cast(effects(), label, input)
           let #(outcome, context) = case effect {
-            Ok(effect) -> perform(effect, label, state, context)
+            Ok(effect) -> perform(effect, label, meta, state, context)
             Error(break) -> #(Error(describe_reason(break)), context)
           }
           let output = case label, input, outcome {
@@ -273,7 +273,7 @@ pub fn pure(returned, state: State) {
       returned,
       state,
       Nil,
-      fn(_effect, label, _, _) {
+      fn(_effect, label, _, _, _) {
         #(Error(describe_reason(break.UnhandledEffect(label, v.unit()))), Nil)
       },
       [],
@@ -281,14 +281,70 @@ pub fn pure(returned, state: State) {
   #(outcome, state)
 }
 
-fn perform_effect(effect, label, state: State, root, emit) {
+fn perform_effect(effect, label, meta, policy, state: State, root, emit) {
   case effect {
-    RunWasm(input) ->
-      case wasm.run(state.blobs, root, input, wasm.default_limits) {
+    RunWasm(input) -> {
+      let check = check_file(policy, state, meta)
+      case wasm.run(state.blobs, root, input, wasm.default_limits, check) {
         Ok(#(outcome, root)) -> #(Ok(run_wasm.encode(outcome)), root)
         Error(reason) -> #(Error(reason), root)
       }
+    }
     Computer(effect) -> perform_computer(effect, label, state, root, emit)
+  }
+}
+
+/// Check a file effect of a WebAssembly module with the gate EYG code performing it would pass.
+/// A module cannot be given a mocked answer or a changed input, so both deny the effect.
+pub fn check_file(
+  policy: Policy,
+  state: State,
+  meta: source.Location,
+) -> wasm.Check {
+  fn(effect) {
+    let #(label, path, input) = file_effect(effect)
+    let decide = policy.decide(policy, label, input, meta)
+    let #(action, _state) = pure(evaluation.map(decide, Ok), state)
+    use action <- result.try(action)
+    let denied = label <> " " <> path <> " is denied by policy"
+    case action {
+      policy.Perform(_, passed) if passed == input -> Ok(Ok(Nil))
+      policy.Perform(_, _) -> Ok(Error(denied))
+      policy.Resume(v.Tagged("Error", v.String(reason))) -> Ok(Error(reason))
+      policy.Resume(_) -> Ok(Error(denied))
+      policy.Unavailable -> Ok(Error(label <> " is not available"))
+      policy.Failed(debug) -> Error(describe_debug(debug))
+    }
+  }
+}
+
+/// The label, path and input of a file effect, as EYG code would perform it.
+fn file_effect(effect: wasm.FileEffect) {
+  case effect {
+    wasm.ReadFile(path:, size:) -> #(
+      read_file.label,
+      path,
+      v.Record(
+        dict.from_list([
+          #("path", v.String(path)),
+          #("offset", v.Integer(0)),
+          #("limit", v.Integer(size)),
+        ]),
+      ),
+    )
+    wasm.WriteFile(path:, contents:) -> #(
+      write_file.label,
+      path,
+      v.Record(
+        dict.from_list([
+          #("path", v.String(path)),
+          #("contents", v.Binary(contents)),
+        ]),
+      ),
+    )
+    wasm.ReadDirectory(path) -> #(read_directory.label, path, v.String(path))
+    wasm.DeleteFile(path) -> #(delete_file.label, path, v.String(path))
+    wasm.MakeDirectory(path) -> #(make_directory.label, path, v.String(path))
   }
 }
 

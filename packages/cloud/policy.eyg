@@ -8,13 +8,6 @@ let writable = (path, input) -> {
 let write = (input) -> { writable(input.path, input) }
 let change_path = (path) -> { writable(path, path) }
 let pass = (input) -> { Pass(input) }
-// A module can change anything in the directory it is given, so it cannot be given the root.
-let run_wasm = (input) -> {
-  match !equal(input.directory, "/") {
-    True(_) -> { Mock(Error("Running WebAssembly in / is denied by policy")) }
-    False(_) -> { writable(input.directory, input) }
-  }
-}
 {
   append_file: write,
   cwd: pass,
@@ -27,7 +20,8 @@ let run_wasm = (input) -> {
   random: pass,
   read_directory: pass,
   read_file: pass,
-  run_wasm: run_wasm,
+  // Files a module reads and writes are checked by the gates above.
+  run_wasm: pass,
   sleep: pass,
   standard_error: pass,
   standard_out: pass,

@@ -1,8 +1,9 @@
 //! Frames to and from the host on stdin and stdout, each a 4 byte big endian length then a tag and body.
 //!
-//! From the host: `I` stdin, then `B` block or `N` not found, in answer to each `G`.
-//! To the host: `G` cid to get a block, `P` codec block to put a block, and once the module has run
-//! `D` the CID of the directory it left, `O` stdout, `E` stderr and `R` the outcome.
+//! From the host: `I` stdin, then `B` block or `N` not found, in answer to each `G`,
+//! and `A` allowed or `X` denied, in answer to each `C`.
+//! To the host: `G` cid to get a block, `P` codec block to put a block, `C` a read to check against the policy,
+//! and once the module has run `D` the CID of the directory it left, `O` stdout, `E` stderr and `R` the outcome.
 
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Write};
@@ -38,6 +39,16 @@ impl Channel {
         match frame.split_first() {
             Some((tag, body)) => Ok((*tag, body.to_vec())),
             None => bail!("empty frame from host"),
+        }
+    }
+
+    /// Ask the host if its policy allows a read.
+    pub fn check(&mut self, request: &[u8]) -> Result<bool> {
+        self.send(b'C', request)?;
+        match self.receive()? {
+            (b'A', _) => Ok(true),
+            (b'X', _) => Ok(false),
+            (tag, _) => bail!("unexpected frame {}", tag as char),
         }
     }
 

@@ -29,10 +29,20 @@ Fuel use per instruction can change with wasmtime versions, so a run near its li
 Failures of the host, a missing block or the runner not starting, fail the code and are not answers.
 A missing module is such a failure as it may be written later.
 
+## Same checks as EYG code
+
+A module's file access passes the same policy gates as the effects EYG code would perform to do the same.
+Reads are checked as they happen, a file as `ReadFile` of its whole contents, a directory as `ReadDirectory`.
+Writes are checked when the module exits, as the `WriteFile`, `DeleteFile` and `MakeDirectory` effects that turn
+the directory it was given into the one it left, so a gate sees final contents not partial writes.
+Files a module creates and removes during a run never reach the box and are not checked.
+A denied write discards the whole run, the module has already finished so it cannot be told.
+A module cannot be given a mocked answer or a changed input, so `Mock` and a changed `Pass` deny.
+Metadata, whether a path exists and its size, is not checked: EYG has no effect for it, so there is no gate to apply.
+
 ## Other trade-offs
 
 The module sees one box directory as `/`, and that directory is replaced by whatever the module leaves behind if it exits.
-The policy denies `/` so that policy protected paths such as `/skills` stay out of reach.
 
 The runner is a separate process, a NIF would avoid framing every block but can crash the BEAM.
 The host checks that the CID the runner reports was one it stored or sent, so a bug in the runner's encoding cannot reference missing blocks.

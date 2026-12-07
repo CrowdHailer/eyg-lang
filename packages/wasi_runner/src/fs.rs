@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 pub mod errno {
+    pub const ACCES: u16 = 2;
     pub const BADF: u16 = 8;
     pub const BUSY: u16 = 10;
     pub const EXIST: u16 = 20;

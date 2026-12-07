@@ -6,7 +6,7 @@
 
 use crate::fs::{self, Directory, Fail, File, FileSystem, Node, Outcome, Shared, errno};
 use anyhow::anyhow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use wasmtime::{Caller, Linker, StoreLimits};
 
 const MODULE: &str = "wasi_snapshot_preview1";
@@ -45,6 +45,7 @@ pub enum Fd {
         preopen: bool,
     },
     File {
+        path: Vec<String>,
         node: Shared<File>,
         at: u64,
         append: bool,
@@ -62,6 +63,8 @@ pub struct State {
     pub max_output: usize,
     pub random: u64,
     pub limits: StoreLimits,
+    /// Answers from the host's policy, it is pure so each read is checked once.
+    decisions: HashMap<Vec<u8>, bool>,
 }
 
 impl State {
@@ -96,6 +99,7 @@ impl State {
             max_output,
             random: 0x4559_4721,
             limits,
+            decisions: HashMap::new(),
         }
     }
 
@@ -124,6 +128,29 @@ impl State {
     fn path(&mut self, mem: &[u8], fd: i32, ptr: i32, len: i32) -> Outcome<Vec<String>> {
         let base = self.base(fd)?;
         FileSystem::resolve(&base, bytes(mem, ptr, len)?)
+    }
+
+    /// Check a read with the host's policy, as if EYG code had read the file or directory.
+    /// A file is checked as a read of its whole contents, `r` then its size, a directory is `d`.
+    fn check(&mut self, kind: u8, path: &[String], size: Option<u64>) -> Outcome<()> {
+        let mut request = vec![kind];
+        if let Some(size) = size {
+            request.extend_from_slice(&size.to_be_bytes());
+        }
+        request.extend_from_slice(path.join("/").as_bytes());
+        let allowed = match self.decisions.get(&request) {
+            Some(allowed) => *allowed,
+            None => {
+                let allowed = self.fs.channel().check(&request).map_err(Fail::Host)?;
+                self.decisions.insert(request, allowed);
+                allowed
+            }
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(errno::ACCES.into())
+        }
     }
 
     // splitmix64, any fixed sequence will do.
@@ -275,8 +302,10 @@ fn read(
             state.stdin_at = end;
             state.stdin[start..end].to_vec()
         }
-        (Fd::File { node, at, .. }, offset) => {
-            let (node, from) = (node.clone(), offset.unwrap_or(*at));
+        (Fd::File { path, node, at, .. }, offset) => {
+            let (path, node, from) = (path.clone(), node.clone(), offset.unwrap_or(*at));
+            let size = node.borrow().content_len();
+            state.check(b'r', &path, Some(size))?;
             let data = read_file(state, &node, from, wanted)?;
             if offset.is_none()
                 && let Fd::File { at, .. } = state.fd(fd)?
@@ -305,7 +334,12 @@ fn write_fd(
     match (state.fd(fd)?, offset) {
         (Fd::Stdout, None) => output(&mut state.stdout, max, &data),
         (Fd::Stderr, None) => output(&mut state.stderr, max, &data),
-        (Fd::File { node, at, append }, offset) => {
+        (
+            Fd::File {
+                node, at, append, ..
+            },
+            offset,
+        ) => {
             let node = node.clone();
             let position = match (offset, *append) {
                 (Some(offset), _) => Some(offset),
@@ -368,6 +402,7 @@ fn open(state: &mut State, path: Vec<String>, oflags: i32, fdflags: i32) -> Outc
                 state.fs.contents(&node)?.clear();
             }
             Fd::File {
+                path,
                 node,
                 at: 0,
                 append: fdflags & FD_APPEND != 0,
@@ -414,10 +449,11 @@ fn readdir(
     len: i32,
     cookie: u64,
 ) -> Outcome<usize> {
-    let directory = match state.fd(fd)? {
-        Fd::Directory { node, .. } => node.clone(),
+    let (path, directory) = match state.fd(fd)? {
+        Fd::Directory { path, node, .. } => (path.clone(), node.clone()),
         _ => return Err(errno::NOTDIR.into()),
     };
+    state.check(b'd', &path, None)?;
     let entries = state.fs.entries(&directory)?;
     let ino = directory.borrow().ino;
     let mut out = Vec::new();

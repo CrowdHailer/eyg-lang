@@ -14,6 +14,11 @@
 //// clocks read zero, randomness is seeded, inode numbers come from the order files are seen,
 //// and directories list in name order. Work is bounded by fuel rather than time.
 ////
+//// Files the module reads and writes have the same checks as files read and written by EYG code.
+//// Each file read or directory listed is checked as it happens, a denial is an error for the module.
+//// Changes are checked when the module exits as the writes, deletes and new directories
+//// that would turn the original directory into the one left behind, a denial discards them all.
+////
 //// The host must have `eyg-wasi-run` on the PATH, or set `EYG_WASI_RUN` to its path.
 
 import cloud/storage/blobs
@@ -49,6 +54,27 @@ pub const default_limits =
 /// Time the host waits for the runner, a failure of the host not an answer to the code.
 const host_timeout_ms = 600_000
 
+/// A file effect of a module, with an absolute path in the box.
+/// Each is checked as the effect EYG code would perform to do the same.
+pub type FileEffect {
+  /// A read of the whole file, `ReadFile` with offset 0 and the file's size as the limit.
+  ReadFile(path: String, size: Int)
+  ReadDirectory(path: String)
+  WriteFile(path: String, contents: BitArray)
+  DeleteFile(path: String)
+  MakeDirectory(path: String)
+}
+
+/// Decide if the module may have a file effect.
+/// `Ok(Error(reason))` denies the effect, an `Error` is a failure of the host.
+pub type Check =
+  fn(FileEffect) -> Result(Result(Nil, String), String)
+
+/// Allow every file effect.
+pub fn allow_all(_effect: FileEffect) -> Result(Result(Nil, String), String) {
+  Ok(Ok(Nil))
+}
+
 pub type Prepared {
   Prepared(module: v1.Cid, path: List(String), directory: v1.Cid)
 }
@@ -67,26 +93,161 @@ pub fn run(
   root: v1.Cid,
   input: run_wasm.Input,
   limits: Limits,
+  check: Check,
 ) -> Result(#(Result(run_wasm.Output, String), v1.Cid), String) {
   use prepared <- result.try(blobs.run(store, prepare(root, input)))
   case prepared {
     Error(reason) -> Ok(#(Error(reason), root))
     Ok(prepared) -> {
-      use ran <- result.try(execute(store, prepared, input, limits))
+      use ran <- result.try(execute(store, prepared, input, limits, check))
       case ran {
         Stopped(reason) -> Ok(#(Error(reason), root))
         Exited(output, directory) -> {
-          use committed <- result.try(blobs.run(
+          use effects <- result.try(blobs.run(
             store,
-            commit(root, prepared.path, directory),
+            changes(prepared, directory),
           ))
-          case committed {
-            Ok(root) -> Ok(#(Ok(output), root))
+          use checked <- result.try(check_all(effects, check))
+          case checked {
             Error(reason) -> Ok(#(Error(reason), root))
+            Ok(Nil) -> {
+              use committed <- result.try(blobs.run(
+                store,
+                commit(root, prepared.path, directory),
+              ))
+              case committed {
+                Ok(root) -> Ok(#(Ok(output), root))
+                Error(reason) -> Ok(#(Error(reason), root))
+              }
+            }
           }
         }
       }
     }
+  }
+}
+
+fn check_all(effects, check: Check) {
+  case effects {
+    [] -> Ok(Ok(Nil))
+    [effect, ..rest] ->
+      case check(effect) {
+        Ok(Ok(Nil)) -> check_all(rest, check)
+        other -> other
+      }
+  }
+}
+
+/// The file effects that would turn the directory the module was given into the one it left,
+/// in the order EYG code would perform them, with absolute paths in the box.
+/// Subtrees with the same CID are unchanged and are not read.
+pub fn changes(
+  prepared: Prepared,
+  directory: v1.Cid,
+) -> mfs.Effect(List(FileEffect)) {
+  let path = box_path(prepared.path)
+  use effects <- mfs.then(
+    change(path, Some(prepared.directory), Some(directory), []),
+  )
+  mfs.Done(list.reverse(effects))
+}
+
+fn change(
+  path: String,
+  old: Option(v1.Cid),
+  new: Option(v1.Cid),
+  effects: List(FileEffect),
+) -> mfs.Effect(List(FileEffect)) {
+  case old, new {
+    Some(old), Some(new) if old == new -> mfs.Done(effects)
+    None, None -> mfs.Done(effects)
+    Some(_), None -> mfs.Done([DeleteFile(path), ..effects])
+    _, Some(new) -> {
+      let #(old_directory, old_file) = case old {
+        Some(old) if old.content_type == unixfs.dag_pb_code -> #(
+          Some(old),
+          False,
+        )
+        Some(_) -> #(None, True)
+        None -> #(None, False)
+      }
+      use entry <- mfs.Get(new)
+      // Replacing a file with a directory, or the reverse, deletes it first.
+      case entry, old_directory {
+        mfs.File(contents), Some(_) ->
+          mfs.Done([write(path, contents), DeleteFile(path), ..effects])
+        mfs.File(contents), None -> mfs.Done([write(path, contents), ..effects])
+        mfs.Directory(links), Some(old) -> {
+          use old <- mfs.Get(old)
+          let old = case old {
+            mfs.Directory(links) -> links
+            mfs.File(_) -> []
+          }
+          children(path, old, links, effects)
+        }
+        mfs.Directory(links), None -> {
+          let effects = case old_file {
+            True -> [DeleteFile(path), ..effects]
+            False -> effects
+          }
+          children(path, [], links, [MakeDirectory(path), ..effects])
+        }
+      }
+    }
+  }
+}
+
+fn write(path, contents) {
+  WriteFile(path:, contents:)
+}
+
+fn children(path, old: List(unixfs.Link), new: List(unixfs.Link), effects) {
+  let names =
+    list.append(old, new)
+    |> list.map(fn(link) { link.name })
+    |> list.unique
+    |> list.sort(string.compare)
+  let find = fn(links, name) {
+    list.find(links, fn(link: unixfs.Link) { link.name == name })
+    |> result.map(fn(link) { link.cid })
+    |> option.from_result
+  }
+  list.fold(names, mfs.Done(effects), fn(effects, name) {
+    use effects <- mfs.then(effects)
+    change(join(path, name), find(old, name), find(new, name), effects)
+  })
+}
+
+fn join(path, name) {
+  case path {
+    "/" -> "/" <> name
+    _ -> path <> "/" <> name
+  }
+}
+
+fn box_path(parts: List(String)) {
+  "/" <> string.join(parts, "/")
+}
+
+/// A read the runner asks to check, with a path relative to the directory the module was given.
+fn access(prepared: Prepared, request: BitArray) {
+  let path = fn(path) {
+    bit_array.to_string(path)
+    |> result.map(fn(path) {
+      box_path(list.append(
+        prepared.path,
+        string.split(path, "/") |> list.filter(fn(p) { p != "" }),
+      ))
+    })
+    |> result.replace_error("eyg-wasi-run sent an invalid path")
+  }
+  case request {
+    <<"r", size:64, file:bits>> -> {
+      use path <- result.map(path(file))
+      ReadFile(path:, size:)
+    }
+    <<"d", directory:bits>> -> result.map(path(directory), ReadDirectory)
+    _ -> Error("eyg-wasi-run sent an invalid check")
   }
 }
 
@@ -215,6 +376,7 @@ pub fn execute(
   prepared: Prepared,
   input: run_wasm.Input,
   limits: Limits,
+  check: Check,
 ) -> Result(Ran, String) {
   use runner <- result.try(runner())
   let Limits(fuel:, max_memory:, max_output:, max_write:) = limits
@@ -251,7 +413,7 @@ pub fn execute(
       stdout: <<>>,
       stderr: <<>>,
     )
-  let outcome = serve(port, store, session)
+  let outcome = serve(port, store, prepared, check, session)
   close(port)
   outcome
 }
@@ -269,8 +431,11 @@ type Session {
 fn serve(
   port: Port,
   store: blobs.Store,
+  prepared: Prepared,
+  check: Check,
   session: Session,
 ) -> Result(Ran, String) {
+  let serve = fn(session) { serve(port, store, prepared, check, session) }
   case receive(port, host_timeout_ms) {
     TimedOut -> Error("eyg-wasi-run timed out")
     Stopping(status) ->
@@ -286,7 +451,7 @@ fn serve(
           )
           send(port, <<"B", mfs.encode(entry):bits>>)
           let known = set.insert(session.known, cid)
-          serve(port, store, Session(..session, known:))
+          serve(Session(..session, known:))
         }
         Error(reason) -> {
           send(port, <<"N">>)
@@ -305,7 +470,7 @@ fn serve(
       })
       use stored <- result.try(blobs.run(store, mfs.Put(entry, mfs.Done)))
       let known = set.insert(session.known, stored.cid)
-      serve(port, store, Session(..session, known:))
+      serve(Session(..session, known:))
     }
     Data(<<"D", cid:bits>>) -> {
       use cid <- result.try(parse_cid(cid))
@@ -314,12 +479,19 @@ fn serve(
         !set.contains(session.known, cid),
         "eyg-wasi-run left a directory the host did not store",
       )
-      serve(port, store, Session(..session, directory: Some(cid)))
+      serve(Session(..session, directory: Some(cid)))
     }
-    Data(<<"O", stdout:bits>>) ->
-      serve(port, store, Session(..session, stdout:))
-    Data(<<"E", stderr:bits>>) ->
-      serve(port, store, Session(..session, stderr:))
+    Data(<<"C", request:bits>>) -> {
+      use effect <- result.try(access(prepared, request))
+      use decision <- result.try(check(effect))
+      send(port, case decision {
+        Ok(Nil) -> <<"A">>
+        Error(_) -> <<"X">>
+      })
+      serve(session)
+    }
+    Data(<<"O", stdout:bits>>) -> serve(Session(..session, stdout:))
+    Data(<<"E", stderr:bits>>) -> serve(Session(..session, stderr:))
     Data(<<"R", line:bits>>) -> {
       // The runner exits after the outcome, take its exit so no message is left behind.
       let _ = receive(port, 5000)

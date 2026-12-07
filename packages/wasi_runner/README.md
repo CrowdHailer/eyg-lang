@@ -28,6 +28,12 @@ Inode numbers are given in the order files are seen, timestamps are zero, direct
 and there are no symlinks or hard links.
 Writes are held in memory up to `--max-write` bytes.
 
+Reading a file or listing a directory is checked with the host first, so the host can apply the same policy as for EYG code.
+A file is checked as a read of its whole contents, `r` then its size as a 64 bit big endian integer then its path,
+a directory as `d` then its path; paths are relative to `/` with segments joined by `/`.
+A denial is `EACCES` for the module. The policy is pure so each check is asked for once.
+Writes are not checked here, the host checks the changes when the module exits.
+
 When the module exits, only blocks the host does not already have are sent, then the CID of the new root.
 Unchanged subtrees keep their CIDs and are never sent.
 
@@ -40,6 +46,7 @@ Frames on stdin and stdout are prefixed with a 4 byte big endian length, the fir
 | host → runner | `I` | stdin for the module, sent first |
 | runner → host | `G` | a CID, the host answers `B` with the block or `N` if it is missing |
 | runner → host | `P` | a codec byte (`0x55` raw, `0x70` dag-pb) then a block to store |
+| runner → host | `C` | a read to check, the host answers `A` allowed or `X` denied |
 | runner → host | `D` | the CID of the directory left behind, only after an exit |
 | runner → host | `O`, `E` | stdout and stderr |
 | runner → host | `R` | `exit <status>`, `out-of-fuel`, `trap <message>` or `invalid-module <message>` |
