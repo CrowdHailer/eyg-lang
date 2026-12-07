@@ -1,0 +1,8 @@
+{
+  "name": "eyg-railway",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "railway": "3.20.3"
+  }
+}

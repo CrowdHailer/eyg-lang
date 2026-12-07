@@ -1,6 +1,7 @@
 import cloud/apex/context
 import cloud/apex/router
 import howdy
+import howdy/health
 
 pub fn start(config, conn) {
   build(config, conn)
@@ -13,11 +14,12 @@ pub fn supervised(config, conn) {
 }
 
 fn build(config, conn) {
-  // let Config(secret_key_base:, ..) = config
   let context = context.from_config(config, conn)
 
   howdy.new()
   |> howdy.bind(to: "0.0.0.0")
+  |> howdy.listening(on: config.port)
+  |> howdy.health_check(health.new() |> health.at(path: "/health"))
   |> howdy.controller(router.route(context))
 }
 /// The server module is where we start a process and move from functional core to describing OTP trees
