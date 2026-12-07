@@ -6,6 +6,7 @@ Create `.env.prod` for connecting to prod services, based on `.env.local`.
 
 ```sh
 docker compose --env-file .env.local up -d --wait
+docker compose --env-file .env.local down --volumes
 ```
 
 Use `--env-file .env.local` for subsequent Compose commands too. Compose uses
