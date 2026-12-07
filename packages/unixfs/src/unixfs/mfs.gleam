@@ -196,6 +196,22 @@ pub fn delete(
   }
 }
 
+/// Replace an existing directory, and everything in it, with a new directory.
+/// The root can be replaced, parents must exist.
+pub fn replace_directory(
+  root: Option(Entry),
+  path: List(String),
+  links: List(unixfs.Link),
+) -> Effect(Result(Entry, FileError)) {
+  update(root, path, Reject, fn(entry) {
+    case entry {
+      Some(Directory(_)) -> Ok(Directory(links))
+      Some(File(_)) -> Error(simplifile.Enotdir)
+      None -> Error(simplifile.Enoent)
+    }
+  })
+}
+
 /// Read the contents of a directory.
 pub fn read_directory(
   root: v1.Cid,

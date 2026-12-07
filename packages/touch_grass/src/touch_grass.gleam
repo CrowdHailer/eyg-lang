@@ -26,6 +26,7 @@ import touch_grass/paste
 import touch_grass/print
 import touch_grass/prompt
 import touch_grass/random
+import touch_grass/run_wasm
 import touch_grass/sleep
 import touch_grass/standard_error
 import touch_grass/standard_in
@@ -145,6 +146,10 @@ pub fn prompt() -> Interface(String, a) {
 
 pub fn random() -> Interface(Int, a) {
   Interface(random.label, random.lift(), random.lower(), random.decode)
+}
+
+pub fn run_wasm() -> Interface(run_wasm.Input, a) {
+  Interface(run_wasm.label, run_wasm.lift(), run_wasm.lower(), run_wasm.decode)
 }
 
 pub fn read_directory() -> Interface(String, a) {

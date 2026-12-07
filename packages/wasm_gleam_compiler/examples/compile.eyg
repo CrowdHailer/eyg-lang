@@ -1,0 +1,46 @@
+// Format and compile the Gleam project in /hello using the Gleam compiler built for WASI.
+// The compiler is referenced by the hash of its bytes, so this script always uses exactly that build.
+let gleam = "bafkreic4v4hhffqunep3y3v63sazzselexcsrp27sxjfvvfknlfjycpozy"
+let project = "/hello"
+let print = (text) -> { perform StandardOut(text) }
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(_) -> { "<binary>" }
+  }
+}
+let gleam_run = (arguments) -> {
+  let result = perform RunWasm({
+    module: gleam,
+    arguments: arguments,
+    directory: project,
+    stdin: !string_to_binary("")
+  })
+  match result {
+    Ok(output) -> {
+      let _ = print(text(output.stderr))
+      output.exit
+    }
+    Error(reason) -> {
+      let _ = print(!string_append(reason, "\n"))
+      -1
+    }
+  }
+}
+let _ = gleam_run(["format"])
+let exit = gleam_run(["compile", "javascript"])
+let _ = print(!string_append("compile exited with ", !int_to_string(exit)))
+let _ = print("\n\n/hello/src/main.gleam\n")
+let _ = match perform ReadFile({path: "/hello/src/main.gleam", offset: 0, limit: 100000}) {
+  Ok(bytes) -> { print(text(bytes)) }
+  Error(reason) -> { print(reason) }
+}
+let _ = print("\n/hello/build/main.mjs\n")
+let _ = match perform ReadFile({path: "/hello/build/main.mjs", offset: 0, limit: 100000}) {
+  Ok(bytes) -> { print(text(bytes)) }
+  Error(reason) -> { print(reason) }
+}
+match perform ReadDirectory("/hello/build") {
+  Ok(entries) -> { !list_fold(entries, "", (entry, names) -> { !string_append(names, !string_append(entry.name, " ")) }) }
+  Error(reason) -> { reason }
+}

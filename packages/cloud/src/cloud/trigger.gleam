@@ -11,7 +11,6 @@ import eyg/ir/tree as ir
 import gleam/list
 import gleam/result
 import gleam/string
-import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
 import touch_grass/source
@@ -51,7 +50,7 @@ pub fn prepare_returning(
 fn prepare_function(code, event_type, return_type, state) {
   use source <- result.try(source.parse(code, source.Inline))
   let effects =
-    policy.match_rules(computer.effects(), execute.rules)
+    policy.match_rules(execute.effects(), execute.rules)
     |> list.map(fn(rule) { rule.0 })
     |> interface.types
   let base =

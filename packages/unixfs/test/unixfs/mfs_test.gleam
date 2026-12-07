@@ -119,3 +119,42 @@ pub fn unchanged_directories_are_not_read_test() {
   let blocks = list.filter(blocks, fn(block) { block.0 != same.cid })
   let assert #(Ok([["a.txt"]]), _) = run(mfs.diff(old, new), blocks)
 }
+
+pub fn replace_directory_test() {
+  let #(old, blocks) =
+    tree([#(["top.txt"], "t"), #(["project", "src", "a.txt"], "a")], [])
+  let #(replacement, blocks) = tree([#(["build", "b.txt"], "b")], blocks)
+  let effect = {
+    use root <- mfs.Get(old)
+    use links <- mfs.then(mfs.read_directory(replacement, []))
+    let assert Ok(links) = links
+    use root <- mfs.then(mfs.replace_directory(
+      option.Some(root),
+      ["project"],
+      links,
+    ))
+    use root <- mfs.try(root)
+    use stored <- mfs.Put(root)
+    use top <- mfs.then(mfs.read(stored.cid, ["top.txt"]))
+    use moved <- mfs.then(mfs.read(stored.cid, ["project", "build", "b.txt"]))
+    use gone <- mfs.then(mfs.read(stored.cid, ["project", "src", "a.txt"]))
+    mfs.Done(Ok(#(top, moved, gone)))
+  }
+  let assert #(Ok(Ok(#(top, moved, gone))), _) = run(effect, blocks)
+  assert top == Ok(<<"t">>)
+  assert moved == Ok(<<"b">>)
+  assert gone == Error(simplifile.Enoent)
+}
+
+pub fn replace_directory_requires_existing_directory_test() {
+  let #(old, blocks) = tree([#(["file.txt"], "f")], [])
+  let effect = fn(path) {
+    use root <- mfs.Get(old)
+    mfs.replace_directory(option.Some(root), path, [])
+  }
+  let assert #(Ok(Error(simplifile.Enotdir)), _) =
+    run(effect(["file.txt"]), blocks)
+  let assert #(Ok(Error(simplifile.Enoent)), _) =
+    run(effect(["missing"]), blocks)
+  let assert #(Ok(Ok(mfs.Directory([]))), _) = run(effect([]), blocks)
+}

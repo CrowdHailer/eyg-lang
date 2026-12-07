@@ -4,6 +4,7 @@
 import cloud/file_system
 import cloud/storage/blobs
 import cloud/system
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/binding/error
@@ -30,6 +31,7 @@ import multiformats/cid/v1
 import ogre/origin
 import overlay/agent
 import simplifile
+import touch_grass as tg
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
 import touch_grass/env
@@ -46,6 +48,7 @@ import touch_grass/interface
 import touch_grass/now
 import touch_grass/policy
 import touch_grass/random
+import touch_grass/run_wasm
 import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
@@ -66,8 +69,21 @@ pub type State {
   )
 }
 
+/// The effects of a cloud box: those of a computer and running WebAssembly modules.
+pub type Effect {
+  Computer(computer.Effect)
+  RunWasm(run_wasm.Input)
+}
+
+pub fn effects() -> interface.Harness(Effect, meta) {
+  [
+    tg.run_wasm() |> tg.map(RunWasm),
+    ..list.map(computer.effects(), tg.map(_, Computer))
+  ]
+}
+
 pub type Policy =
-  policy.Policy(computer.Effect, source.Location)
+  policy.Policy(Effect, source.Location)
 
 pub const rules = [
   #("AppendFile", policy.PolicyField("append_file")),
@@ -83,25 +99,22 @@ pub const rules = [
   #("Random", policy.PolicyField("random")),
   #("ReadDirectory", policy.PolicyField("read_directory")),
   #("ReadFile", policy.PolicyField("read_file")),
+  #("RunWasm", policy.PolicyField("run_wasm")),
   #("Sleep", policy.PolicyField("sleep")),
   #("StandardError", policy.PolicyField("standard_error")),
   #("StandardOut", policy.PolicyField("standard_out")),
   #("WriteFile", policy.PolicyField("write_file")),
 ]
 
-pub fn template() -> List(
-  #(interface.Interface(computer.Effect, a), policy.Rule),
-) {
-  policy.match_rules(computer.effects(), rules)
+pub fn template() -> List(#(interface.Interface(Effect, a), policy.Rule)) {
+  policy.match_rules(effects(), rules)
 }
 
 pub fn load_policy(
   code: String,
   origin: source.Origin,
   state: State,
-  template: List(
-    #(interface.Interface(computer.Effect, source.Location), policy.Rule),
-  ),
+  template: List(#(interface.Interface(Effect, source.Location), policy.Rule)),
 ) -> #(Result(Policy, String), State) {
   case source.parse(code, origin) {
     Error(reason) -> #(Error(reason), state)
@@ -216,7 +229,7 @@ fn outer_loop(returned, state: State, context, perform, output) {
         break.UnhandledEffect(label, input) -> {
           // In Loam there is a separate platform/computer module that implements computer.execute
           // That separation doesn't exist here so we can track output and state etc.
-          let effect = computer.cast(label, input)
+          let effect = interface.cast(effects(), label, input)
           let #(outcome, context) = case effect {
             Ok(effect) -> perform(effect, label, state, context)
             Error(break) -> #(Error(describe_reason(break)), context)
@@ -269,6 +282,17 @@ pub fn pure(returned, state: State) {
 }
 
 fn perform_effect(effect, label, state: State, root, emit) {
+  case effect {
+    RunWasm(input) ->
+      case wasm.run(state.blobs, root, input, wasm.default_limits) {
+        Ok(#(outcome, root)) -> #(Ok(run_wasm.encode(outcome)), root)
+        Error(reason) -> #(Error(reason), root)
+      }
+    Computer(effect) -> perform_computer(effect, label, state, root, emit)
+  }
+}
+
+fn perform_computer(effect, label, state: State, root, emit) {
   case effect {
     computer.StandardOut(text) -> {
       emit(StandardOut(text))

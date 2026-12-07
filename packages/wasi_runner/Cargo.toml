@@ -1,0 +1,11 @@
+[package]
+name = "eyg-wasi-run"
+version = "0.1.0"
+edition = "2024"
+description = "Run a WASI command deterministically against a content addressed file system, for the RunWasm effect of EYG cloud boxes."
+publish = false
+
+[dependencies]
+wasmtime = "40"
+anyhow = "1"
+sha2 = "0.10"

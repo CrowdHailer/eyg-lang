@@ -20,6 +20,16 @@ sessions are scoped to a workspace/channel and Discord sessions to a guild/chann
 The sessions process loads `policy.eyg` from the working directory at startup.
 Direct code, agent tools, and triggers use this policy.
 
+## WebAssembly
+
+Programs in a box can run WASI commands with the `RunWasm` effect.
+A module is referenced by the CID of its bytes; writing the module to any path in a box stores it and makes that CID usable.
+The module sees one box directory as `/`, if it exits the directory it leaves behind replaces the original.
+The runner implements WASI directly over the box's blocks, fetching only what the module reads, so nothing touches the host's disk.
+A run depends only on its inputs, so running a module is like reading a file and is run again on replay.
+The host needs [`eyg-wasi-run`](../wasi_runner/) on the `PATH`, or set `EYG_WASI_RUN`.
+See [wasm_gleam_compiler](../wasm_gleam_compiler/) for the Gleam compiler built this way.
+
 ## Secrets
 
 Secrets are per whole workspace.

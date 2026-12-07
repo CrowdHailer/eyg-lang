@@ -26,6 +26,14 @@ pub fn resolve_input(
         }
         _ -> Ok(input)
       }
+    "RunWasm", v.Record(fields) ->
+      case dict.get(fields, "directory") {
+        Ok(v.String(path)) -> {
+          use path <- result.map(resolve_path(base, path))
+          v.Record(dict.insert(fields, "directory", v.String(path)))
+        }
+        _ -> Ok(input)
+      }
     "DeleteFile", v.String(path)
     | "MakeDirectory", v.String(path)
     | "ReadDirectory", v.String(path)

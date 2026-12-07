@@ -17,6 +17,8 @@ To run Gleam with the same configuration:
 (set -a; source .env.local; set +a; gleam test)
 ```
 
+Tests for running WebAssembly need `eyg-wasi-run` on the `PATH`, build it with `cargo build --release` in [`packages/wasi_runner`](../wasi_runner/).
+
 ### Database
 
 Run a SQL query against the configured database using the dev task:

@@ -1,0 +1,5 @@
+# Pinned so that the module bytes, and so its hash, can be reproduced.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-wasip1"]
+profile = "minimal"
