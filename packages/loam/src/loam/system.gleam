@@ -13,6 +13,7 @@ import gleam/time/timestamp
 import input
 import kryptos/eddsa
 import loam/internal/crypto
+import loam/wasm
 import midas/effect
 import shellout
 import simplifile
@@ -52,6 +53,8 @@ pub type Effect(a) {
     fn(Result(List(String), simplifile.FileError)) -> Effect(a),
   )
   ReadFile(String, fn(Result(String, String)) -> Effect(a))
+  /// Run a WebAssembly command against an in-memory directory, it reads and writes nothing on the host.
+  RunWasm(wasm.Job, fn(Result(wasm.Finished, String)) -> Effect(a))
   ReadFileRange(
     path: String,
     offset: Int,
@@ -142,6 +145,10 @@ pub fn cwd() {
   Cwd(Done)
 }
 
+pub fn run_wasm(job) {
+  RunWasm(job, Done)
+}
+
 pub fn hash(algorithm, bytes) {
   Hash(algorithm, bytes, Done)
 }
@@ -216,6 +223,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       ReadDirectory(path, fn(response) { then(resume(response), func) })
     ReadFile(path, resume) ->
       ReadFile(path, fn(response) { then(resume(response), func) })
+    RunWasm(job, resume) ->
+      RunWasm(job, fn(response) { then(resume(response), func) })
     WriteFile(path, contents, resume) ->
       WriteFile(path, contents, fn(response) { then(resume(response), func) })
     SetPermissions(path, permissions, resume) ->
@@ -322,6 +331,10 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
     Hash(algorithm, bytes, resume) -> run(resume(do_hash(algorithm, bytes)))
     ReadDirectory(path, resume) -> run(resume(simplifile.read_directory(path)))
     ReadFile(path, resume) -> run(resume(do_read_file(path)))
+    RunWasm(job, resume) -> {
+      use response <- promise.await(wasm.run_in_worker(job))
+      run(resume(response))
+    }
     WriteFile(path, contents, resume) ->
       run(resume(do_write_file(path, contents)))
     SetPermissions(path, permissions, resume) ->

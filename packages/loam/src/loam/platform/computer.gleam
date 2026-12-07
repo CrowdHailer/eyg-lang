@@ -9,8 +9,10 @@ import gleam/list
 import gleam/result
 import gleam/string
 import kryptos/eddsa
+import loam/platform/run_wasm
 import loam/source as source_io
 import loam/system
+import loam/wasm
 import midas/effect as host_effect
 import simplifile
 import touch_grass/cryptography/create_key
@@ -32,6 +34,7 @@ import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/now
 import touch_grass/random
+import touch_grass/run_wasm as touch_grass_run_wasm
 import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
@@ -86,6 +89,11 @@ pub fn extrinsic(
       system.map(read_directory(origin, path), read_directory.encode)
     computer.ReadFile(input) ->
       system.map(read_file(origin, input), read_file.encode)
+    computer.RunWasm(input) ->
+      system.map(
+        run_wasm.run(origin, input, wasm.default_limits),
+        touch_grass_run_wasm.encode,
+      )
     computer.Sign(request) -> system.Done(sign(request) |> sign.encode)
     computer.Sleep(milliseconds) ->
       system.map(system.wait(milliseconds), sleep.encode)

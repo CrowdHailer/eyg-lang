@@ -3,6 +3,8 @@
 Runs a WASI (preview 1) command against a directory in a box's content addressed store,
 so its result depends only on its inputs.
 Cloud boxes use it for the `RunWasm` effect, see [`cloud/wasm`](../cloud/src/cloud/wasm.gleam).
+The CLI runs modules with a JavaScript port of the WASI imports, [`loam/wasm_ffi.mjs`](../loam/src/loam/wasm_ffi.mjs);
+change both together so a module sees the same machine in each.
 
 ```sh
 cargo build --release

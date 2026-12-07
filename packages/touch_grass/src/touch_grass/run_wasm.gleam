@@ -5,6 +5,7 @@
 //// The directory is mounted as `/` inside the module, it is the only file system the module can see.
 //// Files changed by the module are written back to the directory.
 //// The module has no network access and no environment variables.
+//// Cloud boxes and the CLI implement it, cloud boxes bound work with fuel and the CLI with a timeout.
 
 import eyg/analysis/type_/isomorphic as t
 import eyg/interpreter/cast

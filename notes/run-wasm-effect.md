@@ -4,7 +4,7 @@ description: Why cloud boxes run WebAssembly through a new, deterministic effect
 date: 2026-12-07
 ---
 
-`RunWasm` is a new effect, only cloud boxes implement it.
+`RunWasm` is a new effect, implemented by cloud boxes and the CLI.
 No existing effect can run code that is not EYG, and the effect is general: any WASI command
 (compilers, formatters, image tools, databases) becomes usable from EYG without adding an effect per tool.
 
@@ -46,3 +46,26 @@ The module sees one box directory as `/`, and that directory is replaced by what
 
 The runner is a separate process, a NIF would avoid framing every block but can crash the BEAM.
 The host checks that the CID the runner reports was one it stored or sent, so a bug in the runner's encoding cannot reference missing blocks.
+
+## On the CLI
+
+The CLI is a Bun binary, so it cannot ship wasmtime without also shipping a native runner per platform.
+`loam/wasm_ffi.mjs` ports the runner's WASI imports to JavaScript instead, with the same fixed answers.
+Bun's own `node:wasi` was not used: it reads the real disk, clocks and randomness, outside `system.Effect`.
+
+JavaScript engines cannot meter instructions, so there is no fuel.
+The run is in a Worker that is stopped after a timeout, so where a long run stops depends on the computer.
+A timeout is an error, the same as running out of fuel. Rewriting modules to count their own work was rejected:
+its counts would not match wasmtime's, so a run close to the limit could pass in one runtime and fail in the other.
+NaNs are not canonicalised and memory is checked only when the module calls WASI,
+so a module that inspects NaN bits or grows memory without calling WASI can behave differently.
+
+Modules are found in `<data dir>/eyg/wasm/<cid>`, added with `eyg wasm add`, and checked against their CID on each run.
+The hub only stores EYG source, and searching the disk for a module would be slow and depend on the machine.
+
+The directory is read into memory before the run, rather than file by file as it is used.
+That is simpler than serving reads to the Worker synchronously, but large directories cost memory.
+Changes are written back with the CLI's file effects; the CLI has no policy, so there are no checks,
+and writing back is not atomic.
+
+Overlay agents are not given `RunWasm`: its file access would not pass through their policy.

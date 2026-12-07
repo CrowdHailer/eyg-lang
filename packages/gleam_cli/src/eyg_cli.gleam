@@ -15,6 +15,7 @@ import eyg/cli/shell
 import eyg/cli/signatory
 import eyg/cli/tui
 import eyg/cli/version
+import eyg/cli/wasm
 import gleam/javascript/promise
 import gleam/javascript/promisex
 import gleam/result
@@ -77,6 +78,7 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
     args.Parse(input:) -> parse.execute(input, config) |> system.run()
     args.Share(input:) -> share.execute(input, config) |> system.run()
     args.Fetch(cid:) -> fetch.execute(cid, config) |> system.run()
+    args.WasmAdd(file:) -> wasm.add(file) |> system.run()
     args.Publish(package:, file:) ->
       publish.execute(package, file, config) |> system.run()
     args.SignatoryInitial(name:) ->

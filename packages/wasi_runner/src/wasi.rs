@@ -97,7 +97,7 @@ impl State {
             stdout: Vec::new(),
             stderr: Vec::new(),
             max_output,
-            random: 0x4559_4721,
+            random: RANDOM_SEED,
             limits,
             decisions: HashMap::new(),
         }
@@ -153,14 +153,21 @@ impl State {
         }
     }
 
-    // splitmix64, any fixed sequence will do.
     fn next_random(&mut self) -> u64 {
-        self.random = self.random.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.random;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
+        splitmix64(&mut self.random)
     }
+}
+
+/// The seed of the random bytes a module reads, the CLI's runner uses the same sequence.
+pub const RANDOM_SEED: u64 = 0x4559_4721;
+
+// splitmix64, any fixed sequence will do.
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
 }
 
 // --- Guest memory ---
@@ -912,4 +919,19 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
     unsupported!(linker, "sock_send", errno::NOSYS, (i32, i32, i32, i32, i32));
     unsupported!(linker, "sock_shutdown", errno::NOSYS, (i32, i32));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The same bytes are expected by `packages/loam/test/loam/wasm_test.gleam`.
+    #[test]
+    fn random_bytes_are_fixed() {
+        let mut state = RANDOM_SEED;
+        assert_eq!(
+            splitmix64(&mut state).to_le_bytes(),
+            [73, 86, 90, 98, 58, 142, 124, 218]
+        );
+    }
 }

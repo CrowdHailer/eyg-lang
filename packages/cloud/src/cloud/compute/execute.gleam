@@ -76,10 +76,15 @@ pub type Effect {
 }
 
 pub fn effects() -> interface.Harness(Effect, meta) {
-  [
-    tg.run_wasm() |> tg.map(RunWasm),
-    ..list.map(computer.effects(), tg.map(_, Computer))
-  ]
+  list.map(computer.effects(), tg.map(_, box_effect))
+}
+
+// Running WebAssembly is checked and committed against the box's file system, so it is handled apart.
+fn box_effect(effect: computer.Effect) -> Effect {
+  case effect {
+    computer.RunWasm(input) -> RunWasm(input)
+    effect -> Computer(effect)
+  }
 }
 
 pub type Policy =
@@ -387,6 +392,7 @@ fn perform_computer(effect, label, state: State, root, emit) {
     computer.CreateKey(_)
     | computer.Exit(_)
     | computer.EygParse(_)
+    | computer.RunWasm(_)
     | computer.Sign(_)
     | computer.StandardIn -> #(Error("Unhandled effect: " <> label), root)
   }

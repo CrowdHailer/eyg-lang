@@ -15,6 +15,7 @@ import touch_grass/file_system/append_file
 import touch_grass/file_system/read_file
 import touch_grass/file_system/write_file
 import touch_grass/interface
+import touch_grass/run_wasm
 
 /// The case effect requested before any processing.
 /// 
@@ -38,6 +39,7 @@ pub type Effect {
   Random(Int)
   ReadDirectory(path: String)
   ReadFile(read_file.Input)
+  RunWasm(run_wasm.Input)
   Sign(sign.Request)
   Sleep(Int)
   StandardError(String)
@@ -72,6 +74,7 @@ pub fn effects() -> interface.Harness(Effect, meta) {
     tg.random() |> tg.map(Random),
     tg.read_directory() |> tg.map(ReadDirectory),
     tg.read_file() |> tg.map(ReadFile),
+    tg.run_wasm() |> tg.map(RunWasm),
     tg.sign() |> tg.map(Sign),
     tg.sleep() |> tg.map(Sleep),
     tg.standard_error() |> tg.map(StandardError),

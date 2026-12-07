@@ -5,6 +5,7 @@
 ////   `stdout_text` and `stderr_text` preserve exact stream text and newlines.
 //// - Key generation uses real randomness, so generated keys vary between runs.
 //// - The clock defaults to Unix time zero; random results require explicit fixtures.
+//// - WebAssembly runs in this thread with no time limit.
 
 import filepath
 import gleam/dict.{type Dict}
@@ -16,6 +17,7 @@ import gleam/result
 import loam/internal/crypto.{generate_key} as _
 import loam/sandbox/fs
 import loam/system
+import loam/wasm
 import midas/effect
 import simplifile
 import touch_grass/file_system
@@ -282,6 +284,8 @@ pub fn run(
       |> resume()
       |> run(sandbox)
     }
+    // The module only sees the directory in the job, so it runs here as it would on a computer.
+    system.RunWasm(job, resume) -> run(resume(wasm.run_here(job)), sandbox)
     system.SetPermissions(path, permissions, resume) -> {
       let #(outcome, sandbox) =
         mutate_file_system(sandbox, path, fn(file_system, path) {
