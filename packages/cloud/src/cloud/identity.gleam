@@ -46,10 +46,10 @@ pub type Session {
 
 /// Register a user and return their ID.
 pub fn sign_up(
-  context: storage.Context,
+  conn: pog.Connection,
   email: String,
   password: String,
-) -> Result(String, SignUpError) {
+) -> Result(#(String, String), SignUpError) {
   let email = normalize_email(email)
   case valid_email(email), valid_password_length(password) {
     False, _ -> Error(InvalidEmail)
@@ -58,7 +58,8 @@ pub fn sign_up(
       use hash <- result.try(
         argus.hash(argus.hasher(), password) |> result.map_error(HashFailed),
       )
-      data.sign_up_user(context.conn, email, hash.encoded_hash)
+      data.sign_up_user(conn, email, hash.encoded_hash)
+      |> result.map(fn(id) { #(id, hash.encoded_hash) })
       |> result.map_error(fn(reason) {
         case reason {
           pog.UnexpectedResultType([]) -> EmailTaken
@@ -71,7 +72,7 @@ pub fn sign_up(
 
 /// Verify the password and issue a session for an existing user.
 pub fn sign_in(
-  context: storage.Context,
+  conn: pog.Connection,
   email: String,
   password: String,
 ) -> Result(Session, SignInError) {
@@ -80,7 +81,7 @@ pub fn sign_in(
     False -> Error(InvalidCredentials)
     True -> {
       use credential <- result.try(
-        data.password_credential(context.conn, email)
+        data.password_credential(conn, email)
         |> result.map_error(SignInDatabaseError),
       )
       case credential {
@@ -90,7 +91,7 @@ pub fn sign_in(
             |> result.map_error(PasswordCheckFailed),
           )
           case matches {
-            True -> issue_session(context, user_id, encoded_hash)
+            True -> issue_session(conn, user_id, encoded_hash)
             False -> Error(InvalidCredentials)
           }
         }
@@ -115,12 +116,12 @@ pub fn sign_out(
   data.revoke_auth_session(context.conn, token_hash(session_token))
 }
 
-fn issue_session(context: storage.Context, user_id, verified_hash) {
+pub fn issue_session(conn: pog.Connection, user_id, verified_hash) {
   let session_token =
     bit_array.base64_url_encode(crypto.strong_random_bytes(32), False)
   use stored <- result.try(
     data.create_auth_session(
-      context.conn,
+      conn,
       user_id,
       verified_hash,
       token_hash(session_token),

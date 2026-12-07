@@ -1,3 +1,5 @@
+import cloud/apex/context
+import cloud/apex/router
 import cloud/config
 import cloud/identity
 import cloud/storage
@@ -5,8 +7,16 @@ import cloud/storage/db/pool
 import gleam/crypto
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
+import gleam/http/request
+import gleam/http/response
 import gleam/int
+import gleam/option.{None}
+import howdy
+import howdy/context as http_context
+import howdy/testing
 import multiformats/base32
+import ogre/operation
+import ogre/origin
 import pog
 
 @external(erlang, "cloud_ffi", "identity")
@@ -38,20 +48,52 @@ pub fn context() {
   storage.new(conn(), organisation("org"), bucket)
 }
 
+pub fn apex_context() {
+  let assert Ok(bucket) = config.bucket()
+  let assert True = is_local(bucket.credentials.host)
+    as "Cloud tests require the local S3 service (.env.local)"
+  context.Context(
+    secret_key_base: int.to_string(int.random(1_000_000_000)),
+    conn: conn(),
+  )
+}
+
 fn is_local(host: String) -> Bool {
   host == "127.0.0.1" || host == "localhost"
+}
+
+pub fn dispatch(
+  operation: operation.Operation(BitArray),
+  context: context.Context,
+) -> response.Response(BitArray) {
+  let app =
+    howdy.new()
+    |> howdy.controller(router.route(context))
+
+  let req = operation.to_request(operation, origin.https("cloud.eyg.test"))
+  let req = request.set_body(req, http_context.fake(req.body, None))
+
+  let res = testing.send(req, app)
+  response.set_body(res, testing.bytes(res))
 }
 
 fn organisation(prefix) {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
-pub fn user(context) {
-  let email =
-    base32.encode(crypto.strong_random_bytes(5))
-    <> "@"
-    <> base32.encode(crypto.strong_random_bytes(5))
-  let password = base32.encode(crypto.strong_random_bytes(15))
-  let assert Ok(id) = identity.sign_up(context, email, password)
+pub fn user(conn: pog.Connection) {
+  let email = email()
+  let password = password()
+  let assert Ok(#(id, _)) = identity.sign_up(conn, email, password)
   id
+}
+
+pub fn email() {
+  base32.encode(crypto.strong_random_bytes(5))
+  <> "@"
+  <> base32.encode(crypto.strong_random_bytes(5))
+}
+
+pub fn password() {
+  base32.encode(crypto.strong_random_bytes(15))
 }

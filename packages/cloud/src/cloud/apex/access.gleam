@@ -1,0 +1,37 @@
+//// The controller for access.
+
+import cloud/apex/api/schema
+import cloud/apex/api/server
+import cloud/apex/context
+import cloud/identity
+import gleam/string
+import howdy/body
+
+pub fn sign_up(request, context: context.Context) {
+  use schema.EmailAndPassword(email:, password:) <- body.json(
+    request,
+    schema.email_and_password_decoder(),
+  )
+
+  case identity.sign_up(context.conn, email, password) {
+    Ok(#(user_id, encoded_hash)) ->
+      case identity.issue_session(context.conn, user_id, encoded_hash) {
+        Ok(identity.Session(user_id:, session_token:)) ->
+          server.json(
+            schema.session_to_json(schema.Session(
+              user_id:,
+              token: session_token,
+            )),
+            201,
+          )
+        Error(identity.InvalidCredentials) -> server.unauthorized()
+        Error(reason) -> server.reason(500, string.inspect(reason))
+      }
+    Error(identity.InvalidEmail) -> server.reason(422, "The email is not valid")
+    Error(identity.InvalidPasswordLength) ->
+      server.reason(422, "A password is at least 15 characters")
+    Error(identity.EmailTaken) ->
+      server.reason(409, "The email already has an account")
+    Error(r) -> server.reason(500, string.inspect(r))
+  }
+}

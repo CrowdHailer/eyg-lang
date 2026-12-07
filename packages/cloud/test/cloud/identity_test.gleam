@@ -13,7 +13,7 @@ const password = "a long password used only for testing"
 pub fn sign_up_stores_a_user_event_and_password_hash_test() {
   let context = helpers.context()
   let email = uuid.to_string(uuid.v4()) <> "@example.com"
-  let assert Ok(user_id) = identity.sign_up(context, email, password)
+  let assert Ok(#(user_id, _)) = identity.sign_up(context.conn, email, password)
 
   // TODO remove as we get better auth queries
   let assert Ok(pog.Returned(rows: [hash], ..)) =
@@ -35,22 +35,30 @@ pub fn sign_up_stores_a_user_event_and_password_hash_test() {
 pub fn sign_up_reserves_email_case_insensitively_test() {
   let context = helpers.context()
   let email = uuid.to_string(uuid.v4()) <> "@example.com"
-  assert identity.sign_up(context, email, "short")
+  assert identity.sign_up(context.conn, email, "short")
     == Error(identity.InvalidPasswordLength)
   let assert Ok(_) =
-    identity.sign_up(context, " " <> string.uppercase(email) <> " ", password)
-  assert identity.sign_up(context, email, password)
+    identity.sign_up(
+      context.conn,
+      " " <> string.uppercase(email) <> " ",
+      password,
+    )
+  assert identity.sign_up(context.conn, email, password)
     == Error(identity.EmailTaken)
 }
 
 pub fn sign_in_creates_a_session_for_an_existing_user_test() {
   let context = helpers.context()
   let email = uuid.to_string(uuid.v4()) <> "@example.com"
-  let assert Ok(user_id) = identity.sign_up(context, email, password)
+  let assert Ok(#(user_id, _)) = identity.sign_up(context.conn, email, password)
   assert session_count(context.conn, user_id) == 0
 
   let assert Ok(session) =
-    identity.sign_in(context, " " <> string.uppercase(email) <> " ", password)
+    identity.sign_in(
+      context.conn,
+      " " <> string.uppercase(email) <> " ",
+      password,
+    )
   assert session.user_id == user_id
   assert has_session(context.conn, session)
 }
@@ -59,11 +67,11 @@ pub fn sign_in_rejects_wrong_passwords_and_unknown_emails_test() {
   let context = helpers.context()
   let email = uuid.to_string(uuid.v4()) <> "@example.com"
   let unknown_email = uuid.to_string(uuid.v4()) <> "@example.com"
-  let assert Ok(user_id) = identity.sign_up(context, email, password)
+  let assert Ok(#(user_id, _)) = identity.sign_up(context.conn, email, password)
 
-  assert identity.sign_in(context, email, "an incorrect password")
+  assert identity.sign_in(context.conn, email, "an incorrect password")
     == Error(identity.InvalidCredentials)
-  assert identity.sign_in(context, unknown_email, password)
+  assert identity.sign_in(context.conn, unknown_email, password)
     == Error(identity.InvalidCredentials)
   assert session_count(context.conn, user_id) == 0
 }
@@ -71,9 +79,10 @@ pub fn sign_in_rejects_wrong_passwords_and_unknown_emails_test() {
 pub fn sign_out_revokes_only_the_supplied_session_test() {
   let context = helpers.context()
   let email = uuid.to_string(uuid.v4()) <> "@example.com"
-  let assert Ok(_) = identity.sign_up(context, email, password)
-  let assert Ok(current_session) = identity.sign_in(context, email, password)
-  let assert Ok(other_session) = identity.sign_in(context, email, password)
+  let assert Ok(_) = identity.sign_up(context.conn, email, password)
+  let assert Ok(current_session) =
+    identity.sign_in(context.conn, email, password)
+  let assert Ok(other_session) = identity.sign_in(context.conn, email, password)
 
   assert identity.sign_out(context, "unrecognised-token") == Ok(Nil)
   assert has_session(context.conn, current_session)
