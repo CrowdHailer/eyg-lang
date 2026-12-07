@@ -26,14 +26,18 @@ CREATE TABLE organisation_events (
   
   PRIMARY KEY (organisation, seq),
   
-  -- An event can only extend the same entity. NULL starts its history.
-  UNIQUE (organisation, entity_type, entity_id, seq),
-  FOREIGN KEY (organisation, entity_type, entity_id, previous_seq)
-    REFERENCES organisation_events (organisation, entity_type, entity_id, seq),
-
-  -- Exactly one writer can extend a given version, including the initial NULL.
+  -- At most one writer can extend a given version, including the initial NULL.
+  -- This ensures a single timeline for an entity.
+  -- It also ensures that entities are globally unique
   CONSTRAINT entity_version_conflict UNIQUE NULLS NOT DISTINCT
-    (organisation, entity_type, entity_id, previous_seq)
+    (entity_type, entity_id, previous_seq),
+
+  -- This unique constraint is needed for foreign key reference
+  UNIQUE (organisation, entity_type, entity_id, seq),
+  -- An event can only extend the same entity. NULL starts its history.
+  -- Including organisation in the key ensures entity updates remain in a single organisation
+  FOREIGN KEY (organisation, entity_type, entity_id, previous_seq)
+    REFERENCES organisation_events (organisation, entity_type, entity_id, seq)
 );
 
 

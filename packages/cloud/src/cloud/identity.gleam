@@ -1,4 +1,16 @@
 //// User identity, password credentials, and authentication sessions.
+////
+//// Identities are outside of the organisations and roles/permissions within an organisation
+//// For enterprise that wants control of user accounts and/or audit history over logins it is expected they bring their own auth platform.
+//// In that case they will not make use of the identity domain at all.
+////
+//// When a user authenticates their session will track a currently selected organisation, or no organisation if they do not yet have one.
+//// This means a user can only follow links to resources if they are working in the same organisation to prevent phishing, accidental copy/pasting of commands.
+//// A client should show a UI offering to switch organisation, or request invite access to an organisation.
+////
+//// A use has to activly log into each organisation on each device, 2FA checks will be applied again.
+//// The tokens in the client will be organisation scoped, plus one with no organisation.
+//// Before all UI is implemented endpoints can assume that a session with no focused organisation for a user with only one organisation is active in that organisation.
 
 import argus
 import cloud/storage
