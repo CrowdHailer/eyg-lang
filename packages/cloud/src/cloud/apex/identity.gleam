@@ -1,9 +1,13 @@
 //// The controller for access.
 
+import cloud/access
 import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
 import cloud/identity
+import gleam/http/response
+import gleam/list
+import gleam/pair
 import gleam/string
 import howdy/body
 
@@ -51,4 +55,20 @@ pub fn sign_up(request, context: context.Context) {
       server.reason(409, "The email already has an account")
     Error(r) -> server.reason(500, string.inspect(r))
   }
+}
+
+pub fn me(request, context) {
+  use user_id <- server.authenticate(request, context)
+  case access.roles(context.conn, user_id) {
+    Ok(roles) ->
+      server.json(
+        schema.account_to_json(schema.Account(
+          user_id:,
+          organisations: list.map(roles, pair.first),
+        )),
+        200,
+      )
+    Error(r) -> server.reason(500, string.inspect(r))
+  }
+  |> response.set_header("cache-control", "no-store")
 }

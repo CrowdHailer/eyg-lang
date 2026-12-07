@@ -1,5 +1,10 @@
+import cloud/apex/context
+import cloud/identity
+import gleam/http/request
 import gleam/http/response
 import gleam/json
+import gleam/option.{None, Some}
+import gleam/string
 import howdy/content
 
 pub fn json(
@@ -20,4 +25,20 @@ pub fn reason(
 
 pub fn unauthorized() {
   reason(401, "The email, password or token is not valid")
+}
+
+pub fn authenticate(request, context: context.Context, then) {
+  use token <- bearer(request)
+  case identity.authenticate(context.conn, token) {
+    Ok(Some(session)) -> then(session)
+    Ok(None) -> unauthorized()
+    Error(r) -> reason(500, string.inspect(r))
+  }
+}
+
+fn bearer(request, then) {
+  case request.get_header(request, "authorization") {
+    Ok("Bearer " <> token) -> then(token)
+    _ -> unauthorized()
+  }
 }

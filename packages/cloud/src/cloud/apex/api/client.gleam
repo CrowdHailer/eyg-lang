@@ -1,4 +1,6 @@
 import cloud/apex/api/schema
+import gleam/http/response
+import gleam/int
 import gleam/json
 import ogre/operation
 
@@ -8,10 +10,42 @@ pub fn sign_in_operation(email, password) {
   |> set_json(schema.email_and_password_to_json(credentials))
 }
 
+pub fn sign_in_response(response: response.Response(BitArray)) {
+  case response.status {
+    200 | 201 ->
+      case json.parse_bits(response.body, schema.session_decoder()) {
+        Ok(session) -> Ok(session)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
 pub fn sign_up_operation(email, password) {
   let credentials = schema.EmailAndPassword(email:, password:)
   operation.post("/sign_up")
   |> set_json(schema.email_and_password_to_json(credentials))
+}
+
+pub fn me_operation(token) {
+  operation.get("/me")
+  |> authenticate(token)
+}
+
+pub fn me_response(response: response.Response(BitArray)) {
+  case response.status {
+    200 ->
+      case json.parse_bits(response.body, schema.account_decoder()) {
+        Ok(session) -> Ok(session)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
+fn authenticate(operation, token) {
+  operation
+  |> operation.set_header("Authorization", "Bearer " <> token)
 }
 
 fn set_json(request, data) {

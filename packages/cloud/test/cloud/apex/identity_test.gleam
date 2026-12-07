@@ -14,6 +14,14 @@ pub fn sign_up_test() {
     |> helpers.dispatch(context)
 
   assert 201 == response.status
+  let assert Ok(response) = client.sign_in_response(response)
+  let response =
+    client.me_operation(response.token)
+    |> helpers.dispatch(context)
+
+  assert 200 == response.status
+  let assert Ok(response) = client.me_response(response)
+  assert [] == response.organisations
 }
 
 pub fn sign_in_test() {

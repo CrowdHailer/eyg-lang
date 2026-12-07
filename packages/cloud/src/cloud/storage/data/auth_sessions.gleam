@@ -26,3 +26,11 @@ pub fn delete(token_hash: BitArray) -> pog.Query(Nil) {
   |> pog.query
   |> pog.parameter(pog.bytea(token_hash))
 }
+
+/// The user of the session with the token, if it has not expired.
+pub fn user(token_hash: BitArray) -> pog.Query(String) {
+  "SELECT user_id FROM auth_sessions WHERE token_hash = $1 AND expires_at > NOW()"
+  |> pog.query
+  |> pog.parameter(pog.bytea(token_hash))
+  |> pog.returning(decode.field(0, decode.string, decode.success))
+}

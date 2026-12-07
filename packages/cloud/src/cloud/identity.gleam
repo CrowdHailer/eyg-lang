@@ -19,7 +19,7 @@ import cloud/storage/data/users
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import pog
@@ -160,4 +160,11 @@ fn valid_email(email: String) -> Bool {
 fn valid_password_length(password: String) -> Bool {
   string.byte_size(password) <= max_password_bytes
   && string.length(password) >= 15
+}
+
+pub fn authenticate(
+  conn: pog.Connection,
+  session_token: String,
+) -> Result(Option(String), pog.QueryError) {
+  data.auth_session_user(conn, token_hash(session_token))
 }

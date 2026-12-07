@@ -41,3 +41,21 @@ pub fn session_to_json(session: Session) -> json.Json {
     #("token", json.string(token)),
   ])
 }
+
+pub type Account {
+  Account(user_id: String, organisations: List(String))
+}
+
+pub fn account_decoder() -> decode.Decoder(Account) {
+  use user_id <- decode.field("user_id", decode.string)
+  use organisations <- decode.field("organisations", decode.list(decode.string))
+  decode.success(Account(user_id:, organisations:))
+}
+
+pub fn account_to_json(account: Account) -> json.Json {
+  let Account(user_id:, organisations:) = account
+  json.object([
+    #("user_id", json.string(user_id)),
+    #("organisations", json.array(organisations, json.string)),
+  ])
+}
