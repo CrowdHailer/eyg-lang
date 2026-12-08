@@ -3,6 +3,8 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
 import cloud/storage
+import gleam/http/request
+import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -51,6 +53,20 @@ pub fn create(request, context) {
         )),
         201,
       )
+    Error(r) -> server.reason(500, string.inspect(r))
+  }
+}
+
+pub fn revisions(
+  request: request.Request(_),
+  box_id: String,
+  context: context.Context,
+) -> response.Response(_) {
+  use organisation <- server.authorize(request, context)
+  let context = storage.new(context.conn, organisation, context.bucket)
+  case storage.get_box_revisions(context, box_id) {
+    Ok(revisions) ->
+      server.json(schema.revisions_to_json(schema.Revisions(revisions:)), 200)
     Error(r) -> server.reason(500, string.inspect(r))
   }
 }

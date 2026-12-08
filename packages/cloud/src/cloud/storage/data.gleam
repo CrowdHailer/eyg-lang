@@ -212,6 +212,31 @@ ORDER BY latest_event_seq DESC"
   |> result.try(single)
 }
 
+pub type Revision {
+  Revision(seq: Int, root: String)
+}
+
+fn revision_decoder() -> decode.Decoder(Revision) {
+  use seq <- decode.field(0, decode.int)
+  use root <- decode.field(1, decode.string)
+  decode.success(Revision(seq:, root:))
+}
+
+pub fn get_box_revisions(conn, organisation, box_id) {
+  "SELECT seq, payload ->> 'root'
+FROM organisation_events
+WHERE organisation = $1
+AND payload ->> 'box' = $2
+AND payload ->> 'root' IS NOT NULL
+ORDER BY seq ASC"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(revision_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
 pub fn box_registry_version(conn, organisation) {
   "SELECT max(seq) FROM organisation_events
 WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1"

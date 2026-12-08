@@ -63,6 +63,22 @@ pub fn create_box_response(response: response.Response(BitArray)) {
   }
 }
 
+pub fn box_revisions_operation(token, box_id) {
+  operation.get("/boxes/" <> box_id <> "/revisions")
+  |> authenticate(token)
+}
+
+pub fn box_revisions_response(response: response.Response(BitArray)) {
+  case response.status {
+    200 ->
+      case json.parse_bits(response.body, schema.revisions_decoder()) {
+        Ok(session) -> Ok(session)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
 fn authenticate(operation, token) {
   operation
   |> operation.set_header("Authorization", "Bearer " <> token)

@@ -1,5 +1,6 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
+import cloud/storage/data
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option}
@@ -124,5 +125,35 @@ pub fn create_box_to_json(create_box: CreateBox) -> json.Json {
   let CreateBox(name:) = create_box
   json.object([
     #("name", json.string(name)),
+  ])
+}
+
+pub type Revisions {
+  Revisions(revisions: List(data.Revision))
+}
+
+pub fn revisions_decoder() -> decode.Decoder(Revisions) {
+  use revisions <- decode.field("revisions", decode.list(revision_decoder()))
+  decode.success(Revisions(revisions:))
+}
+
+pub fn revisions_to_json(revisions: Revisions) -> json.Json {
+  let Revisions(revisions:) = revisions
+  json.object([
+    #("revisions", json.array(revisions, revision_to_json)),
+  ])
+}
+
+pub fn revision_decoder() -> decode.Decoder(data.Revision) {
+  use seq <- decode.field("seq", decode.int)
+  use root <- decode.field("root", decode.string)
+  decode.success(data.Revision(seq:, root:))
+}
+
+pub fn revision_to_json(revision: data.Revision) -> json.Json {
+  let data.Revision(seq:, root:) = revision
+  json.object([
+    #("seq", json.int(seq)),
+    #("root", json.string(root)),
   ])
 }

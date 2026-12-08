@@ -1,11 +1,8 @@
 import cloud/access
 import cloud/apex/api/client
-import cloud/apex/api/schema
 import cloud/helpers
 import cloud/identity
-import gleam/json
 import gleam/option.{None}
-import ogre/operation
 
 // Create and update box
 // no revisions for named
@@ -27,12 +24,10 @@ pub fn create_box_list_revisions_test() {
   assert None == box.root
 
   let response =
-    operation.get("/boxes")
-    |> operation.set_header("Authorization", "Bearer " <> token)
+    client.box_revisions_operation(token, box.id)
     |> helpers.dispatch(context)
-  assert 200 == response.status
-  let assert Ok(schema.Boxes([listed])) =
-    json.parse_bits(response.body, schema.boxes_decoder())
-  assert box == listed
+
+  let assert Ok(revisions) = client.box_revisions_response(response)
+  assert [] == revisions.revisions
   // TODO update and list revisions
 }

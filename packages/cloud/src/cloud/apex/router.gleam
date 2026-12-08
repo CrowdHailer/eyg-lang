@@ -11,8 +11,13 @@ pub fn route(context) {
   // rails pluralises CRUD paths
   |> controller.get("/boxes", fn(ctx) { boxes.list(ctx.request, context) })
   |> controller.post("/boxes", fn(ctx) { boxes.create(ctx.request, context) })
-  // Getting a box includes revisions
+  // Getting a box does not include revisions, they might be many many of them,
+  // For now list is the only way to get boxes
   // |> controller.get("/boxes/:id", fn(ctx) { boxes.get(ctx.request, context) })
+  |> controller.get("/boxes/:id/revisions", fn(ctx) {
+    let assert Ok(box_id) = controller.param(ctx, "id")
+    boxes.revisions(ctx.request, box_id, context)
+  })
   // // post with content type bit-array if uploading a car file
   // |> controller.post("/boxes/:id/revisions/:seq/file/*path", fn(ctx) {
   //   boxes.write_file(ctx.request, context)
