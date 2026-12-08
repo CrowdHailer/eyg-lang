@@ -28,21 +28,13 @@ pub fn route(context) {
   // // post with content type bit-array if uploading a car file
   // TODO update so that conflicts only block it
   |> controller.post("/boxes/:id/revisions/:seq/files/*path", fn(ctx) {
-    let assert Ok(box_id) = controller.param(ctx, "id")
-    let assert Ok(seq) = controller.param(ctx, "seq")
-    let assert Ok(path) = controller.param(ctx, "path")
-    // TODO do unixfs checking
-    let path = string.split(path, "/")
-    case int.parse(seq) {
-      Ok(0) -> boxes.write_file(ctx.request, box_id, None, path, context)
-      Ok(n) if n > 0 ->
-        boxes.write_file(ctx.request, box_id, Some(n), path, context)
-      _ -> server.reason(400, "seq must be a number")
-    }
+    use box_id, previous, path <- fs_params(ctx)
+    boxes.write_file(ctx.request, box_id, previous, path, context)
   })
-  // |> controller.post("/boxes/:id/revisions/:seq/delete/*path", fn(ctx) {
-  //   boxes.delete(ctx.request, context)
-  // })
+  |> controller.post("/boxes/:id/revisions/:seq/delete/*path", fn(ctx) {
+    use box_id, previous, path <- fs_params(ctx)
+    boxes.delete(ctx.request, box_id, previous, path, context)
+  })
   |> controller.get("/roots/:cid/entries/*path", fn(ctx) {
     let assert Ok(cid) = controller.param(ctx, "cid")
     let assert Ok(path) = controller.param(ctx, "path")
@@ -53,4 +45,17 @@ pub fn route(context) {
     boxes.get_entry(ctx.request, cid, path, context)
   })
   |> controller.build
+}
+
+fn fs_params(ctx, then) {
+  let assert Ok(box_id) = controller.param(ctx, "id")
+  let assert Ok(seq) = controller.param(ctx, "seq")
+  let assert Ok(path) = controller.param(ctx, "path")
+  // TODO do unixfs checking
+  let path = string.split(path, "/")
+  case int.parse(seq) {
+    Ok(0) -> then(box_id, None, path)
+    Ok(n) if n > 0 -> then(box_id, Some(n), path)
+    _ -> server.reason(400, "seq must be a number")
+  }
 }

@@ -97,6 +97,38 @@ pub fn write_file_operation(token, box_id, previous, path, bytes) {
   |> authenticate(token)
 }
 
+pub fn write_file_response(response: response.Response(BitArray)) {
+  case response.status {
+    201 ->
+      case json.parse_bits(response.body, schema.revision_decoder()) {
+        Ok(revision) -> Ok(revision)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
+pub fn delete_entry_operation(token, box_id, previous, path) {
+  let previous = option.unwrap(previous, 0) |> int.to_string
+  let path =
+    ["boxes", box_id, "revisions", previous, "delete", ..path]
+    // TODO use unixfs segements to path
+    |> string.join("/")
+  operation.post(path)
+  |> authenticate(token)
+}
+
+pub fn delete_entry_response(response: response.Response(BitArray)) {
+  case response.status {
+    201 ->
+      case json.parse_bits(response.body, schema.revision_decoder()) {
+        Ok(revision) -> Ok(revision)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
 fn authenticate(operation, token) {
   operation
   |> operation.set_header("Authorization", "Bearer " <> token)

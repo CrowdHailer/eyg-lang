@@ -162,6 +162,49 @@ fn write_effect(box: data.Box, path, bytes) {
   mfs.Done(Ok(stored.cid))
 }
 
+pub fn delete(request, box_id, previous, path, context) {
+  use organisation <- server.authorize(request, context)
+  let context = storage.new(context.conn, organisation, context.bucket)
+  let revisions =
+    storage.get_box_revisions(context, box_id) |> result.unwrap([])
+  case previous {
+    Some(previous) ->
+      case list.find(revisions, fn(r) { r.seq == previous }) {
+        Ok(root) -> {
+          case root_cid(root.root) {
+            Ok(cid) -> {
+              let result =
+                storage.run(context, {
+                  use root <- mfs.Get(cid)
+                  use entry <- mfs.then(mfs.delete(Some(root), path))
+                  use entry <- mfs.try(entry)
+                  use stored <- mfs.Put(entry)
+                  mfs.Done(Ok(stored.cid))
+                })
+              case result {
+                Ok(Ok(cid)) -> {
+                  // TODO merge
+                  record_revision(context, box_id, Some(previous), cid)
+                }
+                Ok(Error(reason)) ->
+                  server.reason(
+                    422,
+                    "could not delete file: "
+                      <> simplifile.describe_error(reason),
+                  )
+                Error(reason) ->
+                  server.reason(500, "failed to access blobs: " <> reason)
+              }
+            }
+            Error(Nil) -> server.reason(500, "Invalid internal reference")
+          }
+        }
+        Error(Nil) -> server.reason(422, "Invalid sequence")
+      }
+    None -> server.reason(422, "No history")
+  }
+}
+
 fn record_revision(context, box_id, previous, root) {
   case storage.update_filesystem(context, box_id, previous, root) {
     Ok(event) ->

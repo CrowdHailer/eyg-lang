@@ -72,6 +72,7 @@ pub fn create_box_list_revisions_test() {
   let assert Ok(revisions) = client.box_revisions_response(response)
   assert [written2, written] == revisions.revisions
 
+  // TODO move this to client.list_entries
   let response =
     operation.get("/roots/" <> written2.root <> "/entries/notes")
     |> operation.set_header("Authorization", "Bearer " <> token)
@@ -81,4 +82,39 @@ pub fn create_box_list_revisions_test() {
   let assert Ok(entries) = unixfs.decode_directory(response.body)
   assert ["today.txt", "tomorrow.txt"]
     == list.map(entries, fn(link) { link.name })
+}
+
+pub fn delete_a_file_test() {
+  let context = helpers.apex_context()
+  let identity.Session(owner, token) = helpers.user(context.conn)
+  let org = helpers.organisation("test")
+  assert Ok(Nil) == access.create_organisation(context.conn, org, owner)
+
+  let response =
+    client.create_box_operation(token, "default")
+    |> helpers.dispatch(context)
+
+  let assert Ok(box) = client.create_box_response(response)
+  let bytes = <<"hello", 0, 255>>
+  let path = ["notes", "today.txt"]
+  let response =
+    client.write_file_operation(token, box.id, None, path, bytes)
+    |> helpers.dispatch(context)
+
+  let assert Ok(revision) = client.write_file_response(response)
+
+  let response =
+    client.delete_entry_operation(token, box.id, Some(revision.seq), path)
+    |> helpers.dispatch(context)
+
+  let assert Ok(revision) = client.delete_entry_response(response)
+  // TODO move this to client.list_entries
+  let response =
+    operation.get("/roots/" <> revision.root <> "/entries/notes")
+    |> operation.set_header("Authorization", "Bearer " <> token)
+    |> helpers.dispatch(context)
+
+  assert 200 == response.status
+  let assert Ok(entries) = unixfs.decode_directory(response.body)
+  assert [] == entries
 }
