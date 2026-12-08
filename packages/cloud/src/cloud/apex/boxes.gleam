@@ -1,0 +1,32 @@
+import cloud/apex/api/schema
+import cloud/apex/api/server
+import cloud/apex/context
+import cloud/compute
+import cloud/storage
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+
+pub fn list(request, context: context.Context) {
+  // authorization picks active organisation
+  use organisation <- server.authorize(request, context)
+  let context = storage.new(context.conn, organisation, context.bucket)
+  case compute.list_boxes(context) {
+    Ok(boxes) ->
+      server.json(
+        schema.boxes_to_json(
+          schema.Boxes(
+            boxes: list.filter_map(boxes, fn(box) {
+              case box.name {
+                Some(name) ->
+                  Ok(schema.Box(id: box.id, name:, seq: box.seq, root: box.root))
+                None -> Error(Nil)
+              }
+            }),
+          ),
+        ),
+        200,
+      )
+    Error(r) -> server.reason(500, string.inspect(r))
+  }
+}

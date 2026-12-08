@@ -1,3 +1,4 @@
+import cloud/access
 import cloud/apex/context
 import cloud/identity
 import gleam/http/request
@@ -40,5 +41,18 @@ fn bearer(request, then) {
   case request.get_header(request, "authorization") {
     Ok("Bearer " <> token) -> then(token)
     _ -> unauthorized()
+  }
+}
+
+/// At this point we assume that a user is part of at most one organisation.
+/// Therefor looking up their only organisation from a sessions user id is fine.
+pub fn authorize(request, context, then) {
+  use user_id <- authenticate(request, context)
+  case access.roles(context.conn, user_id) {
+    Ok([#(organisation_id, _)]) -> {
+      then(organisation_id)
+    }
+    Ok(_) -> reason(500, string.inspect("must have only one organisation"))
+    Error(r) -> reason(500, string.inspect(r))
   }
 }

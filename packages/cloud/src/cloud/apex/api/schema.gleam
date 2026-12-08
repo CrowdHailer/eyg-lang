@@ -2,6 +2,7 @@
 
 import gleam/dynamic/decode
 import gleam/json
+import gleam/option.{type Option}
 
 /// Credentials when creating a new user account
 pub type EmailAndPassword {
@@ -57,5 +58,55 @@ pub fn account_to_json(account: Account) -> json.Json {
   json.object([
     #("user_id", json.string(user_id)),
     #("organisations", json.array(organisations, json.string)),
+  ])
+}
+
+pub type Boxes {
+  Boxes(boxes: List(NamedBox))
+}
+
+pub fn boxes_decoder() -> decode.Decoder(Boxes) {
+  use boxes <- decode.field("boxes", decode.list(named_box_decoder()))
+  decode.success(Boxes(boxes:))
+}
+
+pub fn boxes_to_json(boxes: Boxes) -> json.Json {
+  let Boxes(boxes:) = boxes
+  json.object([
+    #("boxes", json.array(boxes, named_box_to_json)),
+  ])
+}
+
+pub type NamedBox {
+  Box(
+    id: String,
+    name: String,
+    // If a box is named but with no file system events it will have a NULL seq
+    seq: Option(Int),
+    root: Option(String),
+  )
+}
+
+pub fn named_box_decoder() -> decode.Decoder(NamedBox) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.field("name", decode.string)
+  use seq <- decode.field("seq", decode.optional(decode.int))
+  use root <- decode.field("root", decode.optional(decode.string))
+  decode.success(Box(id:, name:, seq:, root:))
+}
+
+pub fn named_box_to_json(named_box: NamedBox) -> json.Json {
+  let Box(id:, name:, seq:, root:) = named_box
+  json.object([
+    #("id", json.string(id)),
+    #("name", json.string(name)),
+    #("seq", case seq {
+      option.None -> json.null()
+      option.Some(value) -> json.int(value)
+    }),
+    #("root", case root {
+      option.None -> json.null()
+      option.Some(value) -> json.string(value)
+    }),
   ])
 }
