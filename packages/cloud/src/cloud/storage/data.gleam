@@ -226,7 +226,9 @@ pub fn get_box_revisions(conn, organisation, box_id) {
   "SELECT seq, payload ->> 'root'
 FROM organisation_events
 WHERE organisation = $1
-AND payload ->> 'box' = $2
+AND entity_type = 'box'
+AND entity_id = $2
+AND kind = 'filesystem_updated'
 AND payload ->> 'root' IS NOT NULL
 ORDER BY seq ASC"
   |> pog.query

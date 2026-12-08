@@ -1,8 +1,11 @@
 import cloud/access
 import cloud/apex/api/client
+import cloud/file_system
 import cloud/helpers
 import cloud/identity
+import cloud/storage
 import gleam/option.{None}
+import multiformats/cid/v1
 
 // Create and update box
 // no revisions for named
@@ -29,5 +32,18 @@ pub fn create_box_list_revisions_test() {
 
   let assert Ok(revisions) = client.box_revisions_response(response)
   assert [] == revisions.revisions
-  // TODO update and list revisions
+
+  let box_context = storage.new(context.conn, org, context.bucket)
+  let assert Ok(root) = storage.run(box_context, file_system.empty())
+  let assert Ok(stored) =
+    storage.update_filesystem(box_context, box.id, None, root)
+
+  let response =
+    client.box_revisions_operation(token, box.id)
+    |> helpers.dispatch(context)
+
+  let assert Ok(revisions) = client.box_revisions_response(response)
+  let assert [revision] = revisions.revisions
+  assert revision.seq == stored.seq
+  assert revision.root == v1.to_string(root)
 }
