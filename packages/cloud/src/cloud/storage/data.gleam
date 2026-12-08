@@ -222,21 +222,32 @@ fn revision_decoder() -> decode.Decoder(Revision) {
   decode.success(Revision(seq:, root:))
 }
 
-pub fn get_box_revisions(conn, organisation, box_id) {
+const filesystem_revisions =
   "SELECT seq, payload ->> 'root'
 FROM organisation_events
 WHERE organisation = $1
 AND entity_type = 'box'
 AND entity_id = $2
 AND kind = 'filesystem_updated'
-AND payload ->> 'root' IS NOT NULL
-ORDER BY seq DESC"
-  |> pog.query
+AND payload ->> 'root' IS NOT NULL"
+
+pub fn get_box_revisions(conn, organisation, box_id) {
+  pog.query(filesystem_revisions <> " ORDER BY seq DESC")
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(box_id))
   |> pog.returning(revision_decoder())
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+pub fn get_box_revision(conn, organisation, box_id, seq) {
+  pog.query(filesystem_revisions <> " AND seq = $3")
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(box_id))
+  |> pog.parameter(pog.int(seq))
+  |> pog.returning(revision_decoder())
+  |> pog.execute(conn)
+  |> result.try(single)
 }
 
 pub fn box_registry_version(conn, organisation) {

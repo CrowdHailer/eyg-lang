@@ -2,9 +2,22 @@ import cloud/compute
 import cloud/file_system
 import cloud/helpers
 import cloud/storage
+import cloud/system
+import eyg/ir/cid as ir_cid
+import eyg/ir/dag_json
+import eyg/ir/tree as ir
+import gleam/bytes_tree
+import gleam/erlang/atom
+import gleam/erlang/process
+import gleam/http/response
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
+import midas/effect
+import mist
 import multiformats/cid/v1
+import ogre/origin
 import unixfs/mfs
 
 pub fn create_box_test() {
@@ -20,11 +33,12 @@ pub fn create_box_test() {
 
 pub fn read_box_filesystem_test() {
   let context = helpers.context()
+  let hub = origin.https("eyg.test")
   let assert Ok(empty) = compute.files(context, file_system.empty())
   let assert Ok(Ok(root)) =
     compute.files(context, file_system.write(empty, "/hello.txt", <<"world">>))
 
-  let assert Ok(row) = compute.create_unnamed_box(context, root)
+  let assert Ok(row) = compute.create_unnamed_box(context, hub, root)
 
   let assert Ok(Some(box)) = storage.get_box(context, row.entity_id)
   let assert Some(key) = box.root
@@ -35,14 +49,117 @@ pub fn read_box_filesystem_test() {
 
   let other = helpers.context()
   assert storage.get_box(other, row.entity_id) == Ok(None)
-  assert compute.create_unnamed_box(other, root)
-    == Error(compute.FilesystemError("not found"))
+  assert compute.create_unnamed_box(other, hub, root)
+    == Error(compute.Failed("not found"))
   // Even copying the root block must not grant access to the owner's file.
   let assert Ok(directory) = compute.files(context, mfs.Get(root, mfs.Done))
   let assert Ok(_) = compute.files(other, mfs.Put(directory, mfs.Done))
-  assert compute.create_unnamed_box(other, root)
-    == Error(compute.FilesystemError("not found"))
+  assert compute.create_unnamed_box(other, hub, root)
+    == Error(compute.Failed("not found"))
   assert compute.list_boxes(other) == Ok([])
+}
+
+pub fn rejects_an_invalid_initial_snapshot_test() {
+  let context = helpers.context()
+  let assert Ok(empty) = compute.files(context, file_system.empty())
+  let assert Ok(Ok(root)) =
+    compute.files(
+      context,
+      file_system.write(empty, "/main.eyg", <<"import \"./missing.eyg\"">>),
+    )
+  let assert Error(compute.Invalid([_, ..])) =
+    compute.create_unnamed_box(context, origin.https("eyg.test"), root)
+  assert compute.list_boxes(context) == Ok([])
+}
+
+pub fn retry_merges_concurrent_valid_edits_test() {
+  let context = helpers.context()
+  let assert Ok(id) = compute.create_named_box(context, "home")
+  let base = compute.Pointer(id, 0)
+  let assert Ok(merged) =
+    write_while_head_moves(
+      context,
+      base,
+      fn() {
+        let assert Ok(_) =
+          write(context, origin.https("eyg.test"), base, "other.eyg", "2")
+        Nil
+      },
+      fn(reference) { reference },
+    )
+
+  let assert Ok(#(root, <<>>)) = v1.from_string(merged.root)
+  let assert Ok(Ok(entries)) =
+    compute.files(context, file_system.read_directory(root, "/"))
+  assert ["main.eyg", "other.eyg"] == list.map(entries, fn(entry) { entry.0 })
+  let assert Ok([latest, _]) = storage.get_box_revisions(context, id)
+  assert merged == latest
+}
+
+pub fn retry_rechecks_the_new_merge_test() {
+  let context = helpers.context()
+  let hub = origin.https("eyg.test")
+  let assert Ok(id) = compute.create_named_box(context, "home")
+  let assert Ok(one) =
+    write(context, hub, compute.Pointer(id, 0), "one.eyg", "1")
+  let base = compute.Pointer(id, one.seq)
+
+  // Both edits are valid at the same base, but main.eyg needs an integer.
+  let assert Error(compute.Invalid([error])) =
+    write_while_head_moves(
+      context,
+      base,
+      fn() {
+        let assert Ok(_) = write(context, hub, base, "one.eyg", "\"one\"")
+        Nil
+      },
+      fn(reference) { "!int_add(" <> reference <> ", import \"./one.eyg\")" },
+    )
+
+  assert string.starts_with(error, "/main.eyg: ")
+  let assert Ok([winner, original]) = storage.get_box_revisions(context, id)
+  assert original == one
+  let assert Ok(#(root, <<>>)) = v1.from_string(winner.root)
+  assert Ok(Ok(<<"\"one\"">>))
+    == compute.files(context, file_system.read(root, "/one.eyg"))
+}
+
+fn write(context, hub, ref, file, contents) {
+  compute.edit_file(context, hub, ref, [file], compute.Write(<<contents:utf8>>))
+}
+
+// The local hub lets another request publish while the first is checking its
+// candidate. Repeated lookups are safe because that edit is idempotent.
+fn write_while_head_moves(context, ref, advance, code) {
+  let port = process.new_subject()
+  let number = ir.integer(1)
+  let cid =
+    ir_cid.from_tree(number, system.hash(effect.Sha256, _))(fn(cid) { cid })
+  let id = v1.to_string(cid)
+  let assert Ok(server) =
+    mist.new(fn(request) {
+      case request.path == "/modules/" <> id {
+        True -> {
+          advance()
+          response.new(200)
+          |> response.set_body(
+            mist.Bytes(bytes_tree.from_bit_array(dag_json.to_block(number))),
+          )
+        }
+        False ->
+          response.new(404) |> response.set_body(mist.Bytes(bytes_tree.new()))
+      }
+    })
+    |> mist.port(0)
+    |> mist.after_start(fn(bound, _, _) { process.send(port, bound) })
+    |> mist.start
+  let assert Ok(port) = process.receive(port, 2000)
+  let assert Ok(hub) =
+    origin.from_string_strict("http://127.0.0.1:" <> int.to_string(port))
+  let outcome = write(context, hub, ref, "main.eyg", code("#" <> id))
+  process.unlink(server.pid)
+  process.send_abnormal_exit(server.pid, atom.create("shutdown"))
+  outcome
 }
 // TODO test that creating a box with an unknown cid is not possible
 // TODO test that it needs a dir root

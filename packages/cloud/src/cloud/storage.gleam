@@ -31,6 +31,10 @@ pub fn get_box_revisions(context: Context, box_id) {
   data.get_box_revisions(context.conn, context.organisation, box_id)
 }
 
+pub fn get_box_revision(context: Context, box_id, seq) {
+  data.get_box_revision(context.conn, context.organisation, box_id, seq)
+}
+
 pub fn create_box(context: Context, name, previous) {
   data.create_box(context.conn, context.organisation, name, previous)
 }

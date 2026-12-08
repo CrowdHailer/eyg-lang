@@ -56,6 +56,7 @@ pub fn apex_context() {
     secret_key_base: int.to_string(int.random(1_000_000_000)),
     conn: conn(),
     bucket:,
+    hub: origin.https("eyg.test"),
   )
 }
 

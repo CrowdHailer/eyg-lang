@@ -1,6 +1,7 @@
 import cloud/access
 import cloud/apex/api/client
 import cloud/apex/api/schema
+import cloud/apex/context
 import cloud/file_system
 import cloud/helpers
 import cloud/identity
@@ -84,37 +85,81 @@ pub fn create_box_list_revisions_test() {
     == list.map(entries, fn(link) { link.name })
 }
 
-pub fn delete_a_file_test() {
+pub fn stale_delete_preserves_an_unrelated_write_test() {
   let context = helpers.apex_context()
+  let #(token, id) = new_box(context)
+  let path = ["notes", "today.txt"]
+  let assert Ok(written) =
+    write(context, token, id, None, path, <<"hello", 0, 255>>)
+    |> client.write_file_response
+
+  let assert Ok(updated) =
+    write(context, token, id, Some(written.seq), path, <<"updated">>)
+    |> client.write_file_response
+  let response =
+    client.delete_entry_operation(token, id, Some(written.seq), path)
+    |> helpers.dispatch(context)
+  assert 409 == response.status
+
+  let sibling = ["notes", "tomorrow.txt"]
+  let assert Ok(_) =
+    write(context, token, id, Some(updated.seq), sibling, <<"future">>)
+    |> client.write_file_response
+
+  let assert Ok(revision) =
+    client.delete_entry_operation(token, id, Some(updated.seq), path)
+    |> helpers.dispatch(context)
+    |> client.delete_entry_response
+  assert ["tomorrow.txt"] == entries(context, token, revision.root, "notes")
+}
+
+pub fn disjoint_stale_writes_merge_and_repeating_a_write_is_a_no_op_test() {
+  let context = helpers.apex_context()
+  let #(token, id) = new_box(context)
+  let a = ["notes", "a.txt"]
+  let b = ["notes", "b.txt"]
+  let assert Ok(first) =
+    write(context, token, id, None, a, <<"a">>) |> client.write_file_response
+  let assert Ok(merged) =
+    write(context, token, id, None, b, <<"b">>) |> client.write_file_response
+  assert ["a.txt", "b.txt"] == entries(context, token, merged.root, "notes")
+  assert Ok(merged)
+    == {
+      write(context, token, id, None, a, <<"a">>) |> client.write_file_response
+    }
+  assert revisions(context, token, id) == [merged, first]
+}
+
+fn new_box(context: context.Context) {
   let identity.Session(owner, token) = helpers.user(context.conn)
   let org = helpers.organisation("test")
   assert Ok(Nil) == access.create_organisation(context.conn, org, owner)
-
-  let response =
+  let assert Ok(box) =
     client.create_box_operation(token, "default")
     |> helpers.dispatch(context)
+    |> client.create_box_response
+  #(token, box.id)
+}
 
-  let assert Ok(box) = client.create_box_response(response)
-  let bytes = <<"hello", 0, 255>>
-  let path = ["notes", "today.txt"]
-  let response =
-    client.write_file_operation(token, box.id, None, path, bytes)
+fn write(context, token, id, previous, path, bytes) {
+  client.write_file_operation(token, id, previous, path, bytes)
+  |> helpers.dispatch(context)
+}
+
+fn revisions(context, token, id) {
+  let assert Ok(history) =
+    client.box_revisions_operation(token, id)
     |> helpers.dispatch(context)
+    |> client.box_revisions_response
+  history.revisions
+}
 
-  let assert Ok(revision) = client.write_file_response(response)
-
+fn entries(context, token, root, path) {
   let response =
-    client.delete_entry_operation(token, box.id, Some(revision.seq), path)
-    |> helpers.dispatch(context)
-
-  let assert Ok(revision) = client.delete_entry_response(response)
-  // TODO move this to client.list_entries
-  let response =
-    operation.get("/roots/" <> revision.root <> "/entries/notes")
+    operation.get("/roots/" <> root <> "/entries/" <> path)
     |> operation.set_header("Authorization", "Bearer " <> token)
     |> helpers.dispatch(context)
-
   assert 200 == response.status
   let assert Ok(entries) = unixfs.decode_directory(response.body)
-  assert [] == entries
+  list.map(entries, fn(link) { link.name })
 }

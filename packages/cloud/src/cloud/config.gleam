@@ -10,6 +10,7 @@ pub type Config {
     secret_key_base: String,
     bucket: S3Bucket,
     postgres: Postgres,
+    hub: origin.Origin,
     port: Int,
   )
 }
@@ -58,10 +59,17 @@ pub fn postgres() -> Result(Postgres, Nil) {
   ))
 }
 
+pub fn hub() -> Result(origin.Origin, Nil) {
+  envoy.get("EYG_ORIGIN")
+  |> result.unwrap("https://eyg.run")
+  |> origin.from_string_strict
+}
+
 pub fn from_env() {
   use secret_key_base <- try(envoy.get("SECRET_KEY_BASE"))
   use bucket <- try(bucket())
   use postgres <- try(postgres())
+  use hub <- try(hub())
   use port <- try(envoy.get("PORT") |> result.unwrap("8080") |> int.parse)
-  Ok(Config(secret_key_base:, bucket:, postgres:, port:))
+  Ok(Config(secret_key_base:, bucket:, postgres:, hub:, port:))
 }

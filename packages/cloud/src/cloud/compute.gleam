@@ -61,12 +61,19 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/compute/validity
+import cloud/file_system
 import cloud/storage
+import cloud/storage/data
 import gleam/bool
-import gleam/option.{type Option, None}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import multiformats/cid/v1
+import ogre/origin
 import pog
+import simplifile
 import unixfs
 import unixfs/mfs
 import youid/uuid
@@ -75,10 +82,29 @@ pub type Box {
   Box(name: Option(String), pointer: Pointer)
 }
 
-/// Combination of an ID and a sequence for an event stream
+/// A box and its filesystem revision. Sequence 0 is the empty starting state.
 pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
+
+pub type Edit {
+  Write(BitArray)
+  Delete
+}
+
+pub type BoxError {
+  Missing
+  Conflict
+  Outdated
+  Invalid(List(String))
+  Failed(String)
+}
+
+type Snapshot {
+  Snapshot(seq: Int, root: v1.Cid)
+}
+
+const publish_attempts = 10
 
 pub fn list_boxes(context: storage.Context) {
   storage.list_boxes(context)
@@ -97,26 +123,153 @@ pub fn files(
   storage.run(context, effect)
 }
 
-pub type CreateBoxError {
-  FilesystemError(String)
-  DatabaseError(pog.QueryError)
-}
-
-pub fn create_unnamed_box(context: storage.Context, root: v1.Cid) {
+pub fn create_unnamed_box(
+  context: storage.Context,
+  hub: origin.Origin,
+  root: v1.Cid,
+) -> Result(data.Row, BoxError) {
   use <- bool.guard(
     root.content_type != unixfs.dag_pb_code,
-    Error(FilesystemError("Expected a directory root")),
+    Error(Invalid(["Expected a directory root"])),
   )
-  // A persisted root alone is insufficient: its links must resolve in this organisation too.
-  use _ <- result.try(
-    files(context, mfs.files(root)) |> result.map_error(FilesystemError),
-  )
+  use Nil <- result.try(check(context, hub, root))
   storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
-  |> result.map_error(DatabaseError)
+  |> result.map_error(database_error)
 }
 
-pub fn write_file(_ref: Pointer, _path: String, _bytes: BitArray) {
-  panic as "unimplemented"
+/// Apply a file edit at the client's revision, then merge and check it before publishing.
+pub fn edit_file(
+  context: storage.Context,
+  hub: origin.Origin,
+  ref: Pointer,
+  path: List(String),
+  edit: Edit,
+) -> Result(data.Revision, BoxError) {
+  use head <- result.try(latest(context, ref.id))
+  use base <- result.try(base_root(context, ref, head))
+  use prepared <- result.try(
+    storage.run(context, prepare(base, path, edit)) |> result.map_error(Failed),
+  )
+  use ours <- result.try(
+    result.map_error(prepared, fn(error) {
+      Invalid([simplifile.describe_error(error)])
+    }),
+  )
+  publish(context, hub, ref.id, head, base, ours, publish_attempts)
+}
+
+fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
+  use found <- result.try(
+    storage.get_box(context, id) |> result.map_error(database_error),
+  )
+  case found {
+    Some(data.Box(seq: None, root: None, ..)) -> Ok(None)
+    Some(data.Box(seq: Some(seq), root: Some(root), ..)) -> {
+      use root <- result.map(stored_root(root))
+      Some(Snapshot(seq, root))
+    }
+    Some(_) -> Error(Failed("Invalid stored filesystem revision"))
+    None -> Error(Missing)
+  }
+}
+
+fn base_root(context, ref: Pointer, head: Option(Snapshot)) {
+  case ref.sequence, head {
+    0, _ -> Ok(None)
+    seq, Some(head) if seq == head.seq -> Ok(Some(head.root))
+    seq, _ -> {
+      use revision <- result.try(
+        storage.get_box_revision(context, ref.id, seq)
+        |> result.map_error(database_error),
+      )
+      case revision {
+        Some(revision) -> stored_root(revision.root) |> result.map(Some)
+        None -> Error(Missing)
+      }
+    }
+  }
+}
+
+fn stored_root(root) {
+  file_system.parse_root(root)
+  |> result.replace_error(Failed("Invalid stored filesystem root"))
+}
+
+fn prepare(base, path, edit) {
+  use root <- mfs.then(case base {
+    None -> mfs.Done(mfs.Directory([]))
+    Some(root) -> mfs.Get(root, mfs.Done)
+  })
+  use edited <- mfs.then(case edit {
+    Write(bytes) -> {
+      let parents = list.take(path, list.length(path) - 1)
+      use root <- mfs.then(mfs.make_directory_all(Some(root), parents))
+      use root <- mfs.try(root)
+      mfs.write(Some(root), path, bytes)
+    }
+    Delete -> mfs.delete(Some(root), path)
+  })
+  use edited <- mfs.try(edited)
+  use stored <- mfs.Put(edited)
+  mfs.Done(Ok(stored.cid))
+}
+
+fn publish(context, hub, id, head: Option(Snapshot), base, ours, attempts) {
+  let current = option.map(head, fn(head) { head.root })
+  use root <- result.try(merge(context, base, ours, current))
+  let cid = v1.to_string(root)
+  case head {
+    Some(head) if root == head.root -> Ok(data.Revision(head.seq, cid))
+    _ -> {
+      use Nil <- result.try(check(context, hub, root))
+      let previous = option.map(head, fn(head) { head.seq })
+      case storage.update_filesystem(context, id, previous, root) {
+        Ok(row) -> Ok(data.Revision(row.seq, cid))
+        // Only one event can extend a predecessor. Retry the original edit against the new head.
+        Error(pog.ConstraintViolated(constraint: "entity_version_conflict", ..)) ->
+          case attempts {
+            1 -> Error(Outdated)
+            _ -> {
+              use head <- result.try(latest(context, id))
+              publish(context, hub, id, head, base, ours, attempts - 1)
+            }
+          }
+        Error(error) -> Error(database_error(error))
+      }
+    }
+  }
+}
+
+fn merge(context, base, ours, current) {
+  // Root sizes are not used in directory links; only their CIDs matter here.
+  let stored = mfs.Stored(_, 0)
+  let effect =
+    mfs.merge(
+      option.map(base, stored),
+      Some(stored(ours)),
+      option.map(current, stored),
+    )
+  use merged <- result.try(
+    storage.run(context, effect) |> result.map_error(Failed),
+  )
+  case merged {
+    Ok(Some(root)) -> Ok(root.cid)
+    _ -> Error(Conflict)
+  }
+}
+
+fn check(context, hub, root) {
+  use errors <- result.try(
+    validity.check(context, root, hub) |> result.map_error(Failed),
+  )
+  case errors {
+    [] -> Ok(Nil)
+    _ -> Error(Invalid(errors))
+  }
+}
+
+fn database_error(error: pog.QueryError) -> BoxError {
+  Failed(string.inspect(error))
 }
 
 /// Start an unbounded terminal.

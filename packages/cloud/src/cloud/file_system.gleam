@@ -14,6 +14,13 @@ import touch_grass/file_system/read_directory
 import unixfs
 import unixfs/mfs
 
+pub fn parse_root(cid: String) -> Result(v1.Cid, Nil) {
+  case v1.from_string(cid) {
+    Ok(#(root, <<>>)) if root.content_type == unixfs.dag_pb_code -> Ok(root)
+    _ -> Error(Nil)
+  }
+}
+
 // Resolve from the virtual root using the same rules as policy checks.
 fn path_parts(path: String) -> Result(List(String), FileError) {
   use path <- result.map(

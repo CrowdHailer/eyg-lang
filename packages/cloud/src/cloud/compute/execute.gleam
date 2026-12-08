@@ -341,9 +341,10 @@ pub fn files(effect: mfs.Effect(a), state: State) -> Result(a, String) {
   blobs.run(state.blobs, effect)
 }
 
-pub fn lookup(
+fn lookup_module(
   reference: ir.Reference,
-  state: State,
+  hub: origin.Origin,
+  cache: cache.Cache(source.Location),
 ) -> #(
   Result(cache.Module(source.Location), String),
   cache.Cache(source.Location),
@@ -353,8 +354,8 @@ pub fn lookup(
     _ -> True
   }
   let cache = case refresh {
-    False -> state.cache
-    True -> flush(cache.pull(state.cache), state.origin)
+    False -> cache
+    True -> flush(cache.pull(cache), hub)
   }
   let missing = simple_debug.describe(break.UndefinedReference(reference))
   let cid = case reference {
@@ -373,7 +374,7 @@ pub fn lookup(
     _, cache.PullFailed(reason) if refresh -> #(Error(reason), cache)
     Error(Nil), _ -> #(Error(missing), cache)
     Ok(cid), _ -> {
-      let cache = flush(cache.fetch(cache, cid), state.origin)
+      let cache = flush(cache.fetch(cache, cid), hub)
       let module = case cache.get_module(cache, cid) {
         Ok(module) -> Ok(module)
         Error(cache.Failed(reason)) -> Error(reason)
@@ -385,18 +386,19 @@ pub fn lookup(
   }
 }
 
-/// The type of a published module.
-pub fn lookup_type(reference: ir.Reference, state: State) {
-  let #(module, cache) = lookup(reference, state)
-  let type_ =
-    module
-    |> result.map(fn(m) { m.type_ })
+/// Resolve the type of a published module without an execution context.
+pub fn resolve_type(reference: ir.Reference, hub: origin.Origin, cache) {
+  let #(module, cache) = lookup_module(reference, hub, cache)
+  #(result.map(module, fn(m) { m.type_ }), cache)
+}
 
+pub fn lookup_type(reference: ir.Reference, state: State) {
+  let #(type_, cache) = resolve_type(reference, state.origin, state.cache)
   #(type_, State(..state, cache:))
 }
 
 pub fn lookup_value(reference: ir.Reference, state: State) {
-  let #(module, cache) = lookup(reference, state)
+  let #(module, cache) = lookup_module(reference, state.origin, state.cache)
   let value =
     module
     |> result.map(fn(m) { m.value })

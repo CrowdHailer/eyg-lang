@@ -1,4 +1,5 @@
 import cloud/compute/execute
+import cloud/config
 import cloud/discord/discord
 import cloud/schedule
 import cloud/schedules
@@ -10,8 +11,6 @@ import envoy
 import eyg/hub/cache
 import gleam/dict
 import gleam/erlang/process
-import gleam/result
-import ogre/origin
 import overlay/llm/provider
 import overlay/llm/provider/ollama
 import simplifile
@@ -27,10 +26,7 @@ pub fn setup(bucket) {
     Error(_) ->
       provider.Llm(provider.Ollama(ollama.local()), "devstral-small-2:24b")
   }
-  let assert Ok(hub) =
-    envoy.get("EYG_ORIGIN")
-    |> result.unwrap("https://eyg.run")
-    |> origin.from_string_strict
+  let assert Ok(hub) = config.hub()
   let secrets = case discord_token {
     Ok(token) -> dict.from_list([#("DISCORD_BOT_TOKEN", token)])
     Error(_) -> dict.new()

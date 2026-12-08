@@ -1,8 +1,10 @@
 import cloud/apex/api/server
 import cloud/apex/boxes
 import cloud/apex/identity
+import cloud/compute
+import gleam/bool
 import gleam/int
-import gleam/option.{None, Some}
+import gleam/list
 import gleam/string
 import howdy/controller
 
@@ -25,15 +27,13 @@ pub fn route(context) {
     let assert Ok(box_id) = controller.param(ctx, "id")
     boxes.revisions(ctx.request, box_id, context)
   })
-  // // post with content type bit-array if uploading a car file
-  // TODO update so that conflicts only block it
   |> controller.post("/boxes/:id/revisions/:seq/files/*path", fn(ctx) {
-    use box_id, previous, path <- fs_params(ctx)
-    boxes.write_file(ctx.request, box_id, previous, path, context)
+    use ref, path <- fs_params(ctx)
+    boxes.write_file(ctx.request, ref, path, context)
   })
   |> controller.post("/boxes/:id/revisions/:seq/delete/*path", fn(ctx) {
-    use box_id, previous, path <- fs_params(ctx)
-    boxes.delete(ctx.request, box_id, previous, path, context)
+    use ref, path <- fs_params(ctx)
+    boxes.delete(ctx.request, ref, path, context)
   })
   |> controller.get("/roots/:cid/entries/*path", fn(ctx) {
     let assert Ok(cid) = controller.param(ctx, "cid")
@@ -51,11 +51,13 @@ fn fs_params(ctx, then) {
   let assert Ok(box_id) = controller.param(ctx, "id")
   let assert Ok(seq) = controller.param(ctx, "seq")
   let assert Ok(path) = controller.param(ctx, "path")
-  // TODO do unixfs checking
   let path = string.split(path, "/")
+  use <- bool.guard(
+    list.any(path, fn(part) { part == "" || part == "." || part == ".." }),
+    server.reason(400, "Expected a file path"),
+  )
   case int.parse(seq) {
-    Ok(0) -> then(box_id, None, path)
-    Ok(n) if n > 0 -> then(box_id, Some(n), path)
+    Ok(n) if n >= 0 -> then(compute.Pointer(box_id, n), path)
     _ -> server.reason(400, "seq must be a number")
   }
 }
