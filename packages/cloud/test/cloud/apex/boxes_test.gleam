@@ -1,15 +1,16 @@
 import cloud/access
 import cloud/apex/api/client
+import cloud/apex/api/schema
 import cloud/file_system
 import cloud/helpers
 import cloud/identity
 import cloud/storage
-import gleam/option.{None}
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
 import multiformats/cid/v1
-
-// Create and update box
-// no revisions for named
-// post/ revision
+import ogre/operation
+import unixfs
 
 pub fn create_box_list_revisions_test() {
   let context = helpers.apex_context()
@@ -33,17 +34,51 @@ pub fn create_box_list_revisions_test() {
   let assert Ok(revisions) = client.box_revisions_response(response)
   assert [] == revisions.revisions
 
-  let box_context = storage.new(context.conn, org, context.bucket)
-  let assert Ok(root) = storage.run(box_context, file_system.empty())
-  let assert Ok(stored) =
-    storage.update_filesystem(box_context, box.id, None, root)
+  let bytes = <<"hello", 0, 255>>
+  let path = ["notes", "today.txt"]
+  let response =
+    client.write_file_operation(token, box.id, None, path, bytes)
+    |> helpers.dispatch(context)
+
+  assert 201 == response.status
+  let assert Ok(written) =
+    json.parse_bits(response.body, schema.revision_decoder())
 
   let response =
     client.box_revisions_operation(token, box.id)
     |> helpers.dispatch(context)
 
   let assert Ok(revisions) = client.box_revisions_response(response)
-  let assert [revision] = revisions.revisions
-  assert revision.seq == stored.seq
-  assert revision.root == v1.to_string(root)
+  assert [written] == revisions.revisions
+
+  let assert Ok(#(root, <<>>)) = v1.from_string(written.root)
+  let box_context = storage.new(context.conn, org, context.bucket)
+  assert Ok(Ok(bytes))
+    == storage.run(box_context, file_system.read(root, "/notes/today.txt"))
+
+  let bytes = <<"future">>
+  let path = ["notes", "tomorrow.txt"]
+  let response =
+    client.write_file_operation(token, box.id, Some(written.seq), path, bytes)
+    |> helpers.dispatch(context)
+  assert 201 == response.status
+  let assert Ok(written2) =
+    json.parse_bits(response.body, schema.revision_decoder())
+
+  let response =
+    client.box_revisions_operation(token, box.id)
+    |> helpers.dispatch(context)
+
+  let assert Ok(revisions) = client.box_revisions_response(response)
+  assert [written2, written] == revisions.revisions
+
+  let response =
+    operation.get("/roots/" <> written2.root <> "/entries/notes")
+    |> operation.set_header("Authorization", "Bearer " <> token)
+    |> helpers.dispatch(context)
+
+  assert 200 == response.status
+  let assert Ok(entries) = unixfs.decode_directory(response.body)
+  assert ["today.txt", "tomorrow.txt"]
+    == list.map(entries, fn(link) { link.name })
 }

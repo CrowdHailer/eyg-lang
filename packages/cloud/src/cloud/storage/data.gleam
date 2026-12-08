@@ -230,7 +230,7 @@ AND entity_type = 'box'
 AND entity_id = $2
 AND kind = 'filesystem_updated'
 AND payload ->> 'root' IS NOT NULL
-ORDER BY seq ASC"
+ORDER BY seq DESC"
   |> pog.query
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(box_id))

@@ -196,20 +196,33 @@ pub fn delete(
   }
 }
 
+/// Read the file or directory at a path.
+pub fn read_entry(
+  root: v1.Cid,
+  path: List(String),
+) -> Effect(Result(Entry, FileError)) {
+  use entry <- Get(root)
+  case entry, path {
+    _, [] -> Done(Ok(entry))
+    File(_), _ -> Done(Error(simplifile.Enotdir))
+    Directory(links), [name, ..rest] ->
+      case link_by_name(links, name) {
+        Ok(link) -> read_entry(link.cid, rest)
+        Error(_) -> Done(Error(simplifile.Enoent))
+      }
+  }
+}
+
 /// Read the contents of a directory.
 pub fn read_directory(
   root: v1.Cid,
   path: List(String),
 ) -> Effect(Result(List(unixfs.Link), FileError)) {
-  use entry <- Get(root)
-  case entry, path {
-    Directory(links), [] -> Done(Ok(links))
-    File(_), _ -> Done(Error(simplifile.Enotdir))
-    Directory(links), [name, ..rest] ->
-      case link_by_name(links, name) {
-        Ok(link) -> read_directory(link.cid, rest)
-        Error(_) -> Done(Error(simplifile.Enoent))
-      }
+  use entry <- then(read_entry(root, path))
+  use entry <- try(entry)
+  case entry {
+    Directory(links) -> Done(Ok(links))
+    File(_) -> Done(Error(simplifile.Enotdir))
   }
 }
 
@@ -218,16 +231,11 @@ pub fn read(
   root: v1.Cid,
   path: List(String),
 ) -> Effect(Result(BitArray, FileError)) {
-  use entry <- Get(root)
-  case entry, path {
-    File(contents), [] -> Done(Ok(contents))
-    Directory(_), [] -> Done(Error(simplifile.Eisdir))
-    File(_), [_, ..] -> Done(Error(simplifile.Enotdir))
-    Directory(links), [name, ..rest] ->
-      case link_by_name(links, name) {
-        Ok(link) -> read(link.cid, rest)
-        Error(_) -> Done(Error(simplifile.Enoent))
-      }
+  use entry <- then(read_entry(root, path))
+  use entry <- try(entry)
+  case entry {
+    File(contents) -> Done(Ok(contents))
+    Directory(_) -> Done(Error(simplifile.Eisdir))
   }
 }
 

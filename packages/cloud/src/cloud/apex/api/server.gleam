@@ -8,7 +8,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import howdy/body
 import howdy/content
-import howdy/context.{read_body} as _
+import howdy/context.{read_body as rb} as _
 
 pub fn json(
   body: json.Json,
@@ -60,12 +60,19 @@ pub fn authorize(request, context, then) {
 }
 
 pub fn read_json(request, decoder, then) {
-  case read_body(request, body.default_limit) {
+  case rb(request, body.default_limit) {
     Ok(bits) ->
       case json.parse_bits(bits, decoder) {
         Ok(data) -> then(data)
         Error(r) -> reason(421, string.inspect(r))
       }
+    Error(r) -> reason(400, string.inspect(r))
+  }
+}
+
+pub fn read_body(request, then) {
+  case rb(request, body.default_limit) {
+    Ok(bits) -> then(bits)
     Error(r) -> reason(400, string.inspect(r))
   }
 }

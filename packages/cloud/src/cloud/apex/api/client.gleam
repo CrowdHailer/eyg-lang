@@ -2,6 +2,8 @@ import cloud/apex/api/schema
 import gleam/http/response
 import gleam/int
 import gleam/json
+import gleam/option
+import gleam/string
 import ogre/operation
 
 pub fn sign_in_operation(email, password) {
@@ -77,6 +79,17 @@ pub fn box_revisions_response(response: response.Response(BitArray)) {
       }
     _ -> Error("unexpected status: " <> int.to_string(response.status))
   }
+}
+
+pub fn write_file_operation(token, box_id, previous, path, bytes) {
+  let previous = option.unwrap(previous, 0) |> int.to_string
+  let path =
+    ["boxes", box_id, "revisions", previous, "files", ..path]
+    // TODO use unixfs segements to path
+    |> string.join("/")
+  operation.post(path)
+  |> operation.set_body(bytes)
+  |> authenticate(token)
 }
 
 fn authenticate(operation, token) {
