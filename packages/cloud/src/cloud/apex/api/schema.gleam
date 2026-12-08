@@ -78,7 +78,7 @@ pub fn boxes_to_json(boxes: Boxes) -> json.Json {
 }
 
 pub type NamedBox {
-  Box(
+  NamedBox(
     id: String,
     name: String,
     // If a box is named but with no file system events it will have a NULL seq
@@ -92,11 +92,11 @@ pub fn named_box_decoder() -> decode.Decoder(NamedBox) {
   use name <- decode.field("name", decode.string)
   use seq <- decode.field("seq", decode.optional(decode.int))
   use root <- decode.field("root", decode.optional(decode.string))
-  decode.success(Box(id:, name:, seq:, root:))
+  decode.success(NamedBox(id:, name:, seq:, root:))
 }
 
 pub fn named_box_to_json(named_box: NamedBox) -> json.Json {
-  let Box(id:, name:, seq:, root:) = named_box
+  let NamedBox(id:, name:, seq:, root:) = named_box
   json.object([
     #("id", json.string(id)),
     #("name", json.string(name)),
@@ -108,5 +108,21 @@ pub fn named_box_to_json(named_box: NamedBox) -> json.Json {
       option.None -> json.null()
       option.Some(value) -> json.string(value)
     }),
+  ])
+}
+
+pub type CreateBox {
+  CreateBox(name: String)
+}
+
+pub fn create_box_decoder() -> decode.Decoder(CreateBox) {
+  use name <- decode.field("name", decode.string)
+  decode.success(CreateBox(name:))
+}
+
+pub fn create_box_to_json(create_box: CreateBox) -> json.Json {
+  let CreateBox(name:) = create_box
+  json.object([
+    #("name", json.string(name)),
   ])
 }

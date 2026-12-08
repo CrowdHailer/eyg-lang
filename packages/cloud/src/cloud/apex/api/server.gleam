@@ -6,7 +6,9 @@ import gleam/http/response
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import howdy/body
 import howdy/content
+import howdy/context.{read_body} as _
 
 pub fn json(
   body: json.Json,
@@ -54,5 +56,16 @@ pub fn authorize(request, context, then) {
     }
     Ok(_) -> reason(500, string.inspect("must have only one organisation"))
     Error(r) -> reason(500, string.inspect(r))
+  }
+}
+
+pub fn read_json(request, decoder, then) {
+  case read_body(request, body.default_limit) {
+    Ok(bits) ->
+      case json.parse_bits(bits, decoder) {
+        Ok(data) -> then(data)
+        Error(r) -> reason(421, string.inspect(r))
+      }
+    Error(r) -> reason(400, string.inspect(r))
   }
 }

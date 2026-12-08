@@ -158,12 +158,14 @@ pub fn member_roles(conn, user_id) {
   |> result.map(fn(returned) { returned.rows })
 }
 
-/// Create a box with an empty file system root.
+/// Create a named box with no filesystem revisions and return its ID.
 pub fn create_box(conn, organisation, name, previous) {
   let box_id = uuid.to_string(uuid.v4())
   append_event(conn, organisation, BoxRenamed(box_id:, name:), previous)
+  |> result.replace(box_id)
 }
 
+// TODO move this, and box queries, to a box module
 pub type Box {
   Box(
     organisation: String,
@@ -208,6 +210,16 @@ ORDER BY latest_event_seq DESC"
   |> pog.returning(box_decoder())
   |> pog.execute(conn)
   |> result.try(single)
+}
+
+pub fn box_registry_version(conn, organisation) {
+  "SELECT max(seq) FROM organisation_events
+WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning(decode.field(0, decode.optional(decode.int), decode.success))
+  |> pog.execute(conn)
+  |> result.try(expected)
 }
 
 pub fn sign_up_user(conn, email, encoded_hash) {

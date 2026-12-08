@@ -78,15 +78,17 @@ pub fn dispatch(
   response.set_body(res, testing.bytes(res))
 }
 
-fn organisation(prefix) {
+pub fn organisation(prefix) {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
 }
 
 pub fn user(conn: pog.Connection) {
   let email = email()
   let password = password()
-  let assert Ok(#(id, _)) = identity.sign_up(conn, email, password)
-  id
+  let assert Ok(#(user_id, encoded_hash)) =
+    identity.sign_up(conn, email, password)
+  let assert Ok(session) = identity.issue_session(conn, user_id, encoded_hash)
+  session
 }
 
 pub fn email() {

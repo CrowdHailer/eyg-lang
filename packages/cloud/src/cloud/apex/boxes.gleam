@@ -19,13 +19,37 @@ pub fn list(request, context: context.Context) {
             boxes: list.filter_map(boxes, fn(box) {
               case box.name {
                 Some(name) ->
-                  Ok(schema.Box(id: box.id, name:, seq: box.seq, root: box.root))
+                  Ok(schema.NamedBox(
+                    id: box.id,
+                    name:,
+                    seq: box.seq,
+                    root: box.root,
+                  ))
                 None -> Error(Nil)
               }
             }),
           ),
         ),
         200,
+      )
+    Error(r) -> server.reason(500, string.inspect(r))
+  }
+}
+
+pub fn create(request, context) {
+  use organisation <- server.authorize(request, context)
+  let context = storage.new(context.conn, organisation, context.bucket)
+  use payload <- server.read_json(request, schema.create_box_decoder())
+  case compute.create_named_box(context, payload.name) {
+    Ok(id) ->
+      server.json(
+        schema.named_box_to_json(schema.NamedBox(
+          id:,
+          name: payload.name,
+          seq: None,
+          root: None,
+        )),
+        201,
       )
     Error(r) -> server.reason(500, string.inspect(r))
   }

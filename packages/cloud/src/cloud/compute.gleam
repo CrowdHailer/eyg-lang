@@ -84,15 +84,9 @@ pub fn list_boxes(context: storage.Context) {
   storage.list_boxes(context)
 }
 
-/// Create a new named box
-/// 
-/// The previous value is the previous sequence of the last update to the organisations name registry
-/// The box will b e created with an empty filesystem
-pub fn create_named_box(
-  context: storage.Context,
-  name: String,
-  previous: Option(Int),
-) {
+/// Create a new named box and return its ID.
+pub fn create_named_box(context: storage.Context, name: String) {
+  use previous <- result.try(storage.box_registry_version(context))
   storage.create_box(context, name, previous)
 }
 

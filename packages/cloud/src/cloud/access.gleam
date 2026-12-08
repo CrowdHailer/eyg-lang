@@ -19,11 +19,12 @@ import pog
 
 /// Start the organisation with its owner, it fails if the organisation has members.
 pub fn create_organisation(
-  context: storage.Context,
+  conn: pog.Connection,
+  organisation: String,
   owner: String,
 ) -> Result(Nil, pog.QueryError) {
   data.MemberRoleSet(user_id: owner, role: members.Owner)
-  |> data.append_event(context.conn, context.organisation, _, None)
+  |> data.append_event(conn, organisation, _, None)
   |> result.replace(Nil)
 }
 

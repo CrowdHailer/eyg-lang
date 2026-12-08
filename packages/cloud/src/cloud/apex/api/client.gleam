@@ -43,6 +43,26 @@ pub fn me_response(response: response.Response(BitArray)) {
   }
 }
 
+// compute
+
+/// Creating a box directly always requires a name
+pub fn create_box_operation(token, name) {
+  operation.post("/boxes")
+  |> set_json(schema.create_box_to_json(schema.CreateBox(name:)))
+  |> authenticate(token)
+}
+
+pub fn create_box_response(response: response.Response(BitArray)) {
+  case response.status {
+    201 ->
+      case json.parse_bits(response.body, schema.named_box_decoder()) {
+        Ok(session) -> Ok(session)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
 fn authenticate(operation, token) {
   operation
   |> operation.set_header("Authorization", "Bearer " <> token)
