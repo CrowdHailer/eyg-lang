@@ -72,3 +72,12 @@ pub fn me(request, context) {
   }
   |> response.set_header("cache-control", "no-store")
 }
+
+/// End the session of the token, ending it again is harmless.
+pub fn sign_out(request, context: context.Context) {
+  use token <- server.bearer(request)
+  case identity.sign_out(context.conn, token) {
+    Ok(Nil) -> server.status(204)
+    Error(reason) -> server.reason(500, string.inspect(reason))
+  }
+}

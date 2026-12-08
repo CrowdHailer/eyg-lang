@@ -11,6 +11,9 @@ pub fn route(context) {
   |> controller.get("/", fn(ctx) { controller.text(ctx, "hello") })
   |> controller.post("/sign_up", fn(ctx) { identity.sign_up(ctx, context) })
   |> controller.post("/sign_in", fn(ctx) { identity.sign_in(ctx, context) })
+  |> controller.post("/sign_out", fn(ctx) {
+    identity.sign_out(ctx.request, context)
+  })
   |> controller.get("/me", fn(ctx) { identity.me(ctx.request, context) })
   // rails pluralises CRUD paths
   |> controller.get("/boxes", fn(ctx) { boxes.list(ctx.request, context) })

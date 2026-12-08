@@ -124,6 +124,7 @@ pub fn write_file(request, box_id, previous, path, context) {
   )
   let context = storage.new(context.conn, organisation, context.bucket)
   case storage.get_box(context, box_id) {
+    // Need to replace this with three way writes Test by reusing a seq for write file
     Ok(Some(box)) if box.seq == previous -> {
       use bytes <- server.read_body(request)
       case write_effect(box, path, bytes) {
@@ -143,6 +144,7 @@ pub fn write_file(request, box_id, previous, path, context) {
   }
 }
 
+// TODO I think this should be replaced with make directory_all
 fn write_effect(box: data.Box, path, bytes) {
   let base = case box.root {
     None if box.seq == None -> Ok(mfs.Done(mfs.Directory([])))

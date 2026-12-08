@@ -29,6 +29,11 @@ pub fn sign_up_operation(email, password) {
   |> set_json(schema.email_and_password_to_json(credentials))
 }
 
+pub fn sign_out_operation(token) {
+  operation.post("/sign_out")
+  |> authenticate(token)
+}
+
 pub fn me_operation(token) {
   operation.get("/me")
   |> authenticate(token)

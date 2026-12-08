@@ -56,3 +56,21 @@ pub fn sign_in_rejects_invalid_credentials_test() {
   assert 401 == unknown_email.status
   assert wrong_password.body == unknown_email.body
 }
+
+pub fn sign_out_ends_the_session_test() {
+  let context = helpers.apex_context()
+  let response =
+    client.sign_up_operation(helpers.email(), helpers.password())
+    |> helpers.dispatch(context)
+  let assert Ok(session) = client.sign_in_response(response)
+
+  let response = helpers.dispatch(client.me_operation(session.token), context)
+  let assert Ok(me) = client.me_response(response)
+  assert session.user_id == me.user_id
+
+  let response =
+    helpers.dispatch(client.sign_out_operation(session.token), context)
+  assert 204 == response.status
+  let response = helpers.dispatch(client.me_operation(session.token), context)
+  assert 401 == response.status
+}

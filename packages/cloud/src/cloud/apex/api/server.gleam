@@ -19,6 +19,11 @@ pub fn json(
   |> response.set_body(content.Text(json.to_string(body)))
 }
 
+pub fn status(status: Int) -> response.Response(content.Content) {
+  response.new(status)
+  |> response.set_body(content.Empty)
+}
+
 pub fn reason(
   status: Int,
   reason: String,
@@ -39,7 +44,8 @@ pub fn authenticate(request, context: context.Context, then) {
   }
 }
 
-fn bearer(request, then) {
+/// The token of the session the request is made in.
+pub fn bearer(request, then) {
   case request.get_header(request, "authorization") {
     Ok("Bearer " <> token) -> then(token)
     _ -> unauthorized()

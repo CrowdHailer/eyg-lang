@@ -13,7 +13,6 @@
 //// Before all UI is implemented endpoints can assume that a session with no focused organisation for a user with only one organisation is active in that organisation.
 
 import argus
-import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/users
 import gleam/bit_array
@@ -110,10 +109,10 @@ pub fn sign_in(
 
 /// Revoke the session tied to this token. Signing out twice is harmless.
 pub fn sign_out(
-  context: storage.Context,
+  conn: pog.Connection,
   session_token: String,
 ) -> Result(Nil, pog.QueryError) {
-  data.revoke_auth_session(context.conn, token_hash(session_token))
+  data.revoke_auth_session(conn, token_hash(session_token))
 }
 
 pub fn issue_session(conn: pog.Connection, user_id, verified_hash) {

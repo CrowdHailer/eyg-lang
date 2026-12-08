@@ -84,12 +84,14 @@ pub fn sign_out_revokes_only_the_supplied_session_test() {
     identity.sign_in(context.conn, email, password)
   let assert Ok(other_session) = identity.sign_in(context.conn, email, password)
 
-  assert identity.sign_out(context, "unrecognised-token") == Ok(Nil)
+  assert identity.sign_out(context.conn, "unrecognised-token") == Ok(Nil)
   assert has_session(context.conn, current_session)
-  assert identity.sign_out(context, current_session.session_token) == Ok(Nil)
+  assert identity.sign_out(context.conn, current_session.session_token)
+    == Ok(Nil)
   assert !has_session(context.conn, current_session)
   assert has_session(context.conn, other_session)
-  assert identity.sign_out(context, current_session.session_token) == Ok(Nil)
+  assert identity.sign_out(context.conn, current_session.session_token)
+    == Ok(Nil)
 }
 
 fn session_count(conn, user_id) -> Int {
