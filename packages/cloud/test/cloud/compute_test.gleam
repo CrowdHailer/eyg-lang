@@ -125,7 +125,12 @@ pub fn retry_rechecks_the_new_merge_test() {
 }
 
 fn write(context, hub, ref, file, contents) {
-  compute.edit_file(context, hub, ref, [file], compute.Write(<<contents:utf8>>))
+  compute.edit_file(
+    context,
+    hub,
+    ref,
+    compute.write(_, [file], <<contents:utf8>>),
+  )
 }
 
 // The local hub lets another request publish while the first is checking its

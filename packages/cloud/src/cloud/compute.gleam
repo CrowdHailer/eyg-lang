@@ -85,11 +85,6 @@ pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
 
-pub type Edit {
-  Write(BitArray)
-  Delete
-}
-
 pub type BoxError {
   Missing
   Conflict
@@ -133,12 +128,15 @@ pub fn edit_file(
   context: storage.Context,
   hub: origin.Origin,
   ref: Pointer,
-  path: List(String),
-  edit: Edit,
+  action: fn(mfs.Entry) -> mfs.Effect(Result(v1.Cid, simplifile.FileError)),
 ) -> Result(data.Revision, BoxError) {
   use base <- result.try(base_root(context, ref))
   use prepared <- result.try(
-    storage.run(context, prepare(base, path, edit)) |> result.map_error(Failed),
+    storage.run(context, {
+      use root <- mfs.then(root(base))
+      action(root)
+    })
+    |> result.map_error(Failed),
   )
   use ours <- result.try(
     result.map_error(prepared, fn(error) {
@@ -198,20 +196,27 @@ fn stored_root(root) {
   |> result.replace_error(Failed("Invalid stored filesystem root"))
 }
 
-fn prepare(base, path, edit) {
-  use root <- mfs.then(case base {
+fn root(base) {
+  case base {
     None -> mfs.Done(mfs.Directory([]))
     Some(root) -> mfs.Get(root, mfs.Done)
-  })
-  use edited <- mfs.then(case edit {
-    Write(bytes) -> {
-      let parents = list.take(path, list.length(path) - 1)
-      use root <- mfs.then(mfs.make_directory_all(Some(root), parents))
-      use root <- mfs.try(root)
-      mfs.write(Some(root), path, bytes)
-    }
-    Delete -> mfs.delete(Some(root), path)
-  })
+  }
+}
+
+pub fn write(root, path, bytes) {
+  let parents = list.take(path, list.length(path) - 1)
+  use root <- mfs.then(mfs.make_directory_all(Some(root), parents))
+  use root <- mfs.try(root)
+  use edited <- mfs.then(mfs.write(Some(root), path, bytes))
+
+  use edited <- mfs.try(edited)
+  use stored <- mfs.Put(edited)
+  mfs.Done(Ok(stored.cid))
+}
+
+pub fn delete(root, path) {
+  use edited <- mfs.then(mfs.delete(Some(root), path))
+
   use edited <- mfs.try(edited)
   use stored <- mfs.Put(edited)
   mfs.Done(Ok(stored.cid))

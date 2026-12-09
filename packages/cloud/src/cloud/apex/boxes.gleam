@@ -102,18 +102,23 @@ pub fn get_entry(request, cid, path, context) {
 
 pub fn write_file(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
+  let store = storage.new(context.conn, organisation, context.bucket)
   use bytes <- server.read_body(request)
-  edit_file(context, organisation, ref, path, compute.Write(bytes))
+  box_response(
+    compute.edit_file(store, context.hub, ref, compute.write(_, path, bytes)),
+  )
 }
 
 pub fn delete(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
-  edit_file(context, organisation, ref, path, compute.Delete)
+  let store = storage.new(context.conn, organisation, context.bucket)
+  box_response(
+    compute.edit_file(store, context.hub, ref, compute.delete(_, path)),
+  )
 }
 
-fn edit_file(context: context.Context, organisation, ref, path, edit) {
-  let store = storage.new(context.conn, organisation, context.bucket)
-  case compute.edit_file(store, context.hub, ref, path, edit) {
+fn box_response(result) {
+  case result {
     Ok(revision) -> server.json(schema.revision_to_json(revision), 201)
     Error(compute.Missing) -> server.reason(404, "Box or revision not found")
     Error(compute.Conflict) -> server.reason(409, "Filesystem changes conflict")
