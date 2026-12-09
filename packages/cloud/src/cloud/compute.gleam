@@ -78,11 +78,9 @@ import unixfs
 import unixfs/mfs
 import youid/uuid
 
-pub type Box {
-  Box(name: Option(String), pointer: Pointer)
-}
-
 /// A box and its filesystem revision. Sequence 0 is the empty starting state.
+/// 
+/// Gets created with sequence 0 if a box is named but not created
 pub type Pointer {
   Pointer(id: String, sequence: Int)
 }
@@ -138,8 +136,7 @@ pub fn edit_file(
   path: List(String),
   edit: Edit,
 ) -> Result(data.Revision, BoxError) {
-  use head <- result.try(latest(context, ref.id))
-  use base <- result.try(base_root(context, ref, head))
+  use base <- result.try(base_root(context, ref))
   use prepared <- result.try(
     storage.run(context, prepare(base, path, edit)) |> result.map_error(Failed),
   )
@@ -148,7 +145,7 @@ pub fn edit_file(
       Invalid([simplifile.describe_error(error)])
     }),
   )
-  publish(context, hub, ref.id, head, base, ours, publish_attempts)
+  publish(context, hub, ref.id, base, ours, publish_attempts)
 }
 
 fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
@@ -166,11 +163,24 @@ fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
   }
 }
 
-fn base_root(context, ref: Pointer, head: Option(Snapshot)) {
-  case ref.sequence, head {
-    0, _ -> Ok(None)
-    seq, Some(head) if seq == head.seq -> Ok(Some(head.root))
-    seq, _ -> {
+/// Returns a cid not an entity as the MFS merge API takes cids
+fn base_root(context, ref: Pointer) {
+  case ref.sequence {
+    0 -> {
+      // TODO test no blobs published if box doesn't exist
+      use box <- result.try(
+        storage.get_box(context, ref.id)
+        |> result.map_error(database_error),
+      )
+      case box {
+        Some(_) -> Ok(None)
+        // TODO separate missing box from missing revision
+        None -> Error(Missing)
+      }
+    }
+    // This is just a shortcut to not query the DB twice.
+    // seq, Some(head) if seq == head.seq -> Ok(Some(head.root))
+    seq -> {
       use revision <- result.try(
         storage.get_box_revision(context, ref.id, seq)
         |> result.map_error(database_error),
@@ -207,11 +217,13 @@ fn prepare(base, path, edit) {
   mfs.Done(Ok(stored.cid))
 }
 
-fn publish(context, hub, id, head: Option(Snapshot), base, ours, attempts) {
+fn publish(context, hub, id, base, ours, attempts) {
+  use head <- result.try(latest(context, id))
   let current = option.map(head, fn(head) { head.root })
   use root <- result.try(merge(context, base, ours, current))
   let cid = v1.to_string(root)
   case head {
+    // TODO test if no changes then there is no event created
     Some(head) if root == head.root -> Ok(data.Revision(head.seq, cid))
     _ -> {
       use Nil <- result.try(check(context, hub, root))
@@ -223,8 +235,7 @@ fn publish(context, hub, id, head: Option(Snapshot), base, ours, attempts) {
           case attempts {
             1 -> Error(Outdated)
             _ -> {
-              use head <- result.try(latest(context, id))
-              publish(context, hub, id, head, base, ours, attempts - 1)
+              publish(context, hub, id, base, ours, attempts - 1)
             }
           }
         Error(error) -> Error(database_error(error))
