@@ -34,9 +34,9 @@ pub fn create_box_test() {
 pub fn read_box_filesystem_test() {
   let context = helpers.context()
   let hub = origin.https("eyg.test")
-  let assert Ok(empty) = compute.files(context, file_system.empty())
+  let assert Ok(empty) = storage.run(context, file_system.empty())
   let assert Ok(Ok(root)) =
-    compute.files(context, file_system.write(empty, "/hello.txt", <<"world">>))
+    storage.run(context, file_system.write(empty, "/hello.txt", <<"world">>))
 
   let assert Ok(row) = compute.create_unnamed_box(context, hub, root)
 
@@ -44,7 +44,7 @@ pub fn read_box_filesystem_test() {
   let assert Some(key) = box.root
   let assert Ok(#(stored, _)) = v1.from_string(key)
   assert stored == root
-  assert compute.files(context, file_system.read(stored, "/hello.txt"))
+  assert storage.run(context, file_system.read(stored, "/hello.txt"))
     == Ok(Ok(<<"world">>))
 
   let other = helpers.context()
@@ -52,8 +52,8 @@ pub fn read_box_filesystem_test() {
   assert compute.create_unnamed_box(other, hub, root)
     == Error(compute.Failed("not found"))
   // Even copying the root block must not grant access to the owner's file.
-  let assert Ok(directory) = compute.files(context, mfs.Get(root, mfs.Done))
-  let assert Ok(_) = compute.files(other, mfs.Put(directory, mfs.Done))
+  let assert Ok(directory) = storage.run(context, mfs.Get(root, mfs.Done))
+  let assert Ok(_) = storage.run(other, mfs.Put(directory, mfs.Done))
   assert compute.create_unnamed_box(other, hub, root)
     == Error(compute.Failed("not found"))
   assert compute.list_boxes(other) == Ok([])
@@ -61,9 +61,9 @@ pub fn read_box_filesystem_test() {
 
 pub fn rejects_an_invalid_initial_snapshot_test() {
   let context = helpers.context()
-  let assert Ok(empty) = compute.files(context, file_system.empty())
+  let assert Ok(empty) = storage.run(context, file_system.empty())
   let assert Ok(Ok(root)) =
-    compute.files(
+    storage.run(
       context,
       file_system.write(empty, "/main.eyg", <<"import \"./missing.eyg\"">>),
     )
@@ -90,7 +90,7 @@ pub fn retry_merges_concurrent_valid_edits_test() {
 
   let assert Ok(#(root, <<>>)) = v1.from_string(merged.root)
   let assert Ok(Ok(entries)) =
-    compute.files(context, file_system.read_directory(root, "/"))
+    storage.run(context, file_system.read_directory(root, "/"))
   assert ["main.eyg", "other.eyg"] == list.map(entries, fn(entry) { entry.0 })
   let assert Ok([latest, _]) = storage.get_box_revisions(context, id)
   assert merged == latest
@@ -121,7 +121,7 @@ pub fn retry_rechecks_the_new_merge_test() {
   assert original == one
   let assert Ok(#(root, <<>>)) = v1.from_string(winner.root)
   assert Ok(Ok(<<"\"one\"">>))
-    == compute.files(context, file_system.read(root, "/one.eyg"))
+    == storage.run(context, file_system.read(root, "/one.eyg"))
 }
 
 fn write(context, hub, ref, file, contents) {

@@ -116,13 +116,6 @@ pub fn create_named_box(context: storage.Context, name: String) {
   storage.create_box(context, name, previous)
 }
 
-pub fn files(
-  context: storage.Context,
-  effect: mfs.Effect(a),
-) -> Result(a, String) {
-  storage.run(context, effect)
-}
-
 pub fn create_unnamed_box(
   context: storage.Context,
   hub: origin.Origin,
