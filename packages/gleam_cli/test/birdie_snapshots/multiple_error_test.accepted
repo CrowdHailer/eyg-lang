@@ -4,13 +4,13 @@ title: multiple_error_test
 file: ./test/eyg/cli/tui/view_test.gleam
 test_name: multiple_error_test
 ---
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-                                                                                
-> [36mlet [0m[33mfoo[0m = [7;1mVacant[0m                                                              
-  [36mlet [0m[33mbar[0m = [33m[4m[58:2::255:0:0munknown[0m                                                             
-  [36mlet [0m[33mbaz[0m = [4m[58:2::255:0:0m{}.foo[0m                                                              
-  [2m...[0m                                                                           
+[1mctrl+q[0m[90m quit               [0m[1mright[0m[90m move right          [0m[1mleft[0m[90m move left            [0m  
+[90m[2mup move up                [0m[1mdown[0m[90m move down            [0m[1mq[0m[90m import file             [0m  
+[1mw[0m[90m call                    [0m[1mE[0m[90m assign before           [0m[1me[0m[90m assign                  [0m  
+[1mR[0m[90m create empty record     [0m[1mr[0m[90m create record           [0m[1mt[0m[90m tag                     [0m  
+[90m[2my copy                    Y paste                   i insert                  [0m  
+[1mo[0m[90m overwrite               [0m[1mp[0m[90m perform                 [0m[1ma[0m[90m increase selection      [0m  
+[1ms[0m[90m insert string           [0m[1md[0m[90m delete                  [0m[1mf[0m[90m create function         [0m  
+[1mg[0m[90m select field            [0m[1mh[0m[90m insert handle           [0m[1mj[0m[90m insert builtin          [0m  
+[90m[2mk toggle                  [0m[1mL[0m[90m create list             [0m[1ml[0m[90m create list             [0m  
 [31m!3 [0m· [33mneeds: 0[0m                                                                   

@@ -183,7 +183,7 @@ pub fn repl_context(
   |> infer.with_effects(effect_types())
 }
 
-fn effect_types() {
+pub fn effect_types() {
   [
     #(abort.label, #(abort.lift(), abort.lower())),
     ..interface.types(computer.effects())
@@ -666,7 +666,7 @@ fn import_file(state: State, rebuild, path) {
   }
 }
 
-fn packages(state: State) {
+pub fn packages(state: State) {
   state.execute_state.cache.packages
   |> dict.to_list
   |> list.map(fn(entry) { #(entry.0, entry.1.version) })

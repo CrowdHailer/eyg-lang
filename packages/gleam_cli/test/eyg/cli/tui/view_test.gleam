@@ -136,6 +136,17 @@ pub fn highlighting_covers_token_classes_test() {
   |> birdie.snap("highlighting_covers_token_classes_test")
 }
 
+// The HUD lists every hotkey of the current mode; commands unavailable at
+// the highlighted location are greatly dimmed (dim modifier in the ANSI).
+pub fn hud_lists_hotkeys_and_dims_unavailable_test() {
+  let state =
+    state.init([], h.execute_state())
+    |> h.with_code("let x = 1 let y = todo")
+  let buffer = view.render(state, geometry.rect_new(0, 0, 100, 24))
+  buffer_coloured_text(buffer)
+  |> birdie.snap("hud_lists_hotkeys_and_dims_unavailable_test")
+}
+
 fn screen() {
   geometry.rect_new(0, 0, 80, 10)
 }

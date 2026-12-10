@@ -8,6 +8,7 @@ import etui/widgets/input
 import etui/widgets/paragraph
 import eyg/cli/etui/widgets/combobox
 import eyg/cli/tui/state
+import eyg/cli/tui/view/hud
 import eyg/cli/tui/view/info
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
@@ -24,9 +25,18 @@ import morph/repl/history
 
 pub fn render(state: state.State, screen: geometry.Rect) {
   let status_lines = info.status(state)
-  let assert [code_area, status_line] =
+  let hud_lines = hud.lines(state, screen.size.width)
+  // The HUD gives way to the status line and the editor on small screens.
+  let hud_height =
+    int.min(
+      list.length(hud_lines),
+      int.max(0, screen.size.height - list.length(status_lines)),
+    )
+  let hud_lines = list.take(hud_lines, hud_height)
+  let assert [code_area, hud_area, status_line] =
     geometry.split_v(screen, [
       geometry.Fill,
+      geometry.Length(hud_height),
       geometry.Length(list.length(status_lines)),
     ])
   let active = case state.mode {
@@ -113,6 +123,7 @@ pub fn render(state: state.State, screen: geometry.Rect) {
     |> paragraph.render_styled(content_area, lines)
     // |> paragraph.render_styled(error_area, error_lines(errors))
     // |> buffer.set_style(message_area, message_style)
+    |> paragraph.render_styled(hud_area, hud_lines)
     |> paragraph.render_styled(status_line, status_lines)
 
   case state.mode {
