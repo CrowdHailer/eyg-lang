@@ -332,6 +332,12 @@ pub fn arriving_response(response: response.Response(BitArray)) {
   expect(response, 200, schema.arriving_decoder())
 }
 
+/// A file of a box by the root of its files, served in a sandbox with its own origin.
+/// Artifacts are public, a root is only known to those who can read the box.
+pub fn read_artifact_operation(box, root, path) {
+  operation.get("/artifacts/" <> box <> "/" <> root <> path)
+}
+
 // The body of a response with the status.
 fn expect(response: response.Response(BitArray), status, decoder) {
   case response.status == status {

@@ -1,4 +1,5 @@
 import cloud/apex/api/server
+import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/chats
 import cloud/apex/identity
@@ -116,6 +117,12 @@ pub fn route(context) {
   |> controller.get("/chats/:id/arriving", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     chats.arriving(ctx.request, id, context)
+  })
+  |> controller.get("/artifacts/:box/:root/*path", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "box")
+    let assert Ok(root) = controller.param(ctx, "root")
+    let assert Ok(path) = controller.param(ctx, "path")
+    artifacts.read(box, root, path, context)
   })
   |> controller.build
 }

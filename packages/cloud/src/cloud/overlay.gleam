@@ -61,7 +61,7 @@ pub fn box_context(hub: origin.Origin) -> provider.Context {
       hub,
       effects,
       "context is an empty record. The working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files. Packages must be pinned to a version and module, such as @name:1:cid. Env reads the organisation's secrets and returns Some(value) or None({}) when missing.
-To run code on a schedule add a field to the schedules record of /_box/config.eyg, each field is a schedule with a cron expression in UTC and a run function called with an empty record, such as {schedules: {daily: {cron: \"0 8 * * *\", run: import \"../daily.eyg\"}}}.",
+A web page or image you write, such as /report.html, is shown beside the chat. Pages run in a sandbox, they can link to files beside them but cannot call this service.\nTo run code on a schedule add a field to the schedules record of /_box/config.eyg, each field is a schedule with a cron expression in UTC and a run function called with an empty record, such as {schedules: {daily: {cron: \"0 8 * * *\", run: import \"../daily.eyg\"}}}.",
     ),
     tools: agent.tools(),
   )

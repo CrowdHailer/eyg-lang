@@ -221,6 +221,18 @@ fn publish_revision(context, hub, id, base, ours, attempts) {
   }
 }
 
+/// The organisation a box is in, found from the box's id alone, such as for an artifact.
+pub fn box_organisation(
+  conn: pog.Connection,
+  box_id: String,
+) -> Result(String, box.BoxError) {
+  case data.box_organisation(conn, box_id) {
+    Ok(Some(organisation)) -> Ok(organisation)
+    Ok(None) -> Error(box.Missing)
+    Error(reason) -> Error(box.database_error(reason))
+  }
+}
+
 /// Every secret of the organisation with its value.
 pub fn secrets(
   context: storage.Context,

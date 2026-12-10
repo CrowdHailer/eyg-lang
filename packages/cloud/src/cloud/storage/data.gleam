@@ -472,6 +472,16 @@ WHERE name IS NOT NULL"
   |> result.map(fn(returned) { returned.rows })
 }
 
+/// The organisation of a box, for a box known by its id alone, such as for an artifact.
+pub fn box_organisation(conn, box_id) {
+  "SELECT organisation FROM current_boxes WHERE id = $1"
+  |> pog.query
+  |> pog.parameter(pog.text(box_id))
+  |> pog.returning(decode.field(0, decode.string, decode.success))
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
 /// A schedule of a box is an entity of its own, its id is the box and the schedule's name.
 pub fn schedule_id(box_id: String, name: String) -> String {
   box_id <> "/" <> name
