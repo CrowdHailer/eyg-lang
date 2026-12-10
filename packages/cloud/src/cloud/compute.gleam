@@ -61,10 +61,12 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/compute/terminal
 import cloud/compute/validity
 import cloud/file_system
 import cloud/storage
 import cloud/storage/data
+import cloud/storage/data/terminals
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -143,7 +145,7 @@ pub fn edit_file(
       Invalid([simplifile.describe_error(error)])
     }),
   )
-  publish(context, hub, ref.id, base, ours, publish_attempts)
+  publish_revision(context, hub, ref.id, base, ours, publish_attempts)
 }
 
 fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
@@ -222,7 +224,8 @@ pub fn delete(root, path) {
   mfs.Done(Ok(stored.cid))
 }
 
-fn publish(context, hub, id, base, ours, attempts) {
+/// TODO move this into a box module
+fn publish_revision(context, hub, id, base, ours, attempts) {
   use head <- result.try(latest(context, id))
   let current = option.map(head, fn(head) { head.root })
   use root <- result.try(merge(context, base, ours, current))
@@ -240,7 +243,7 @@ fn publish(context, hub, id, base, ours, attempts) {
           case attempts {
             1 -> Error(Outdated)
             _ -> {
-              publish(context, hub, id, base, ours, attempts - 1)
+              publish_revision(context, hub, id, base, ours, attempts - 1)
             }
           }
         Error(error) -> Error(database_error(error))
@@ -288,14 +291,108 @@ pub fn start_terminal(_organisation: String) {
   panic as "unimplemented"
 }
 
+/// Create a new terminal attached to the given box.
+/// No terminal_id is accepted because a terminal can only be attached at creation
+pub fn attach_terminal(
+  context: storage.Context,
+  box_id: String,
+) -> Result(Pointer, BoxError) {
+  use _revision <- result.try(latest(context, box_id))
+  let terminal_id = uuid.to_string(uuid.v4())
+  let event = data.TerminalAttached(terminal_id:, box_id:)
+  case storage.append_event(context, event, None) {
+    Ok(row) -> Ok(Pointer(terminal_id, sequence: row.seq))
+    Error(reason) -> Error(database_error(reason))
+  }
+}
+
 /// Start a terminal on a box
 /// POST /box_/:box_id/terminals
-pub fn start_terminal_in_box(_box_id: String) {
-  panic as "unimplemented"
+pub fn submit_code(context, terminal_id: String, cursor: Int, code: String) {
+  let assert Ok(history) = storage.terminal_history(context, terminal_id)
+
+  // First event is always attached
+  use source <- result.try(
+    terminal.check(code) |> result.map_error(fn(reason) { Invalid([reason]) }),
+  )
+  let #(box_id, #(previous, working)) = replay(history)
+  case cursor == previous {
+    True -> Nil
+    False -> panic as "concurrency check"
+  }
+  case working {
+    False -> Nil
+    True -> panic as "still working"
+  }
+  use snapshot <- result.try(latest(context, box_id))
+  let base = option.unwrap(snapshot, Snapshot(seq: 0, root: empty_dir()))
+  let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
+
+  // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
+  case storage.append_event(context, event, Some(previous)) {
+    Ok(row) -> {
+      let outcome = terminal.run(source)
+      // Outcome is saved as a string because we don't need that value going forward
+      // TODO source should be commited as AST because that is stable
+      // echo outcome
+      // TODO run the code
+      // save with the latest box
+      // update filesystem/then is the process of using a transaction
+      // TODO equivalent of publish
+      let next = case outcome {
+        Ok(value) -> terminals.Concluded(Ok(value))
+        Error(reason) -> terminals.Concluded(Error(reason))
+      }
+      let merged = base.seq
+      let unchanged = base.root
+
+      // TODO don't save box event if no fs root
+      let event =
+        data.CheckpointCommitted(terminal_id:, root: unchanged, merged:, next:)
+      case storage.append_event(context, event, Some(row.seq)) {
+        Ok(_) -> Ok(Nil)
+        Error(reason) -> Error(database_error(reason))
+      }
+    }
+    Error(reason) -> Error(database_error(reason))
+  }
+}
+
+fn replay(history) {
+  case history {
+    [#(seq, terminals.Attached(box_id:)), ..rest] -> #(
+      box_id,
+      do_replay(rest, seq, False),
+    )
+    _ -> panic as "first event should always be attached"
+  }
+}
+
+fn do_replay(rest, seq, working) {
+  case rest {
+    [#(seq, event), ..rest] -> {
+      let working = case event {
+        terminals.Attached(..) -> False
+        terminals.CodeSubmitted(..) -> True
+        terminals.CheckpointCommitted(next:, ..) ->
+          case next {
+            terminals.Fetch(_) -> True
+            terminals.Concluded(_) -> False
+          }
+      }
+      do_replay(rest, seq, working)
+    }
+    [] -> #(seq, working)
+  }
 }
 
 /// Stop any work a terminal is currently doing.
 /// This commits an event into the terminal history so it is not restarted
 pub fn halt_terminal(_terminal_id: String) {
   panic as "unimplemented"
+}
+
+pub fn empty_dir() {
+  let stored = mfs.identify(mfs.Directory([]))
+  stored.cid
 }

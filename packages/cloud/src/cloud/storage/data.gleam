@@ -1,6 +1,7 @@
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/members
 import cloud/storage/data/organisations
+import cloud/storage/data/terminals
 import cloud/storage/data/users
 import gleam/dynamic
 import gleam/dynamic/decode
@@ -11,11 +12,33 @@ import multiformats/cid/v1
 import pog
 import youid/uuid
 
+// This should porentially be split into box.Event and member.Event (or org.Event it's not completly clear yet)
 pub type Event {
   BoxRenamed(box_id: String, name: String)
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
+
+  // TODO move other events to entity groupings
+  // 
+  // But we know that storage understands all the tables so the storage domain,
+  // or at least storage of organisation domain knows everything that gets stored
+  // 
+  // Use attached because a terminal can exist outside a box.
+  TerminalAttached(terminal_id: String, box_id: String)
+  // TODO should box_id and base be combined into a pointer?
+  CodeSubmitted(terminal_id: String, base: Int, code: String)
+  // TODO what was committed Execution/Changes/Outcome
+  // Is action or next better
+  // root is the file system after execution
+  // merged is the box revision after merging, saved as a single transaction
+  // TODO add transaction id to data or providence to file changes
+  CheckpointCommitted(
+    terminal_id: String,
+    root: v1.Cid,
+    merged: Int,
+    next: terminals.Next,
+  )
 }
 
 fn to_row(
@@ -50,6 +73,28 @@ fn to_row(
       organisation,
       "member_removed",
       json.object([#("user_id", json.string(user_id))]),
+    )
+    TerminalAttached(terminal_id:, box_id:) -> #(
+      "terminal",
+      terminal_id,
+      "attached",
+      json.object([#("box_id", json.string(box_id))]),
+    )
+    CodeSubmitted(terminal_id:, base:, code:) -> #(
+      "terminal",
+      terminal_id,
+      "code_submitted",
+      json.object([#("base", json.int(base)), #("code", json.string(code))]),
+    )
+    CheckpointCommitted(terminal_id:, root:, merged:, next:) -> #(
+      "terminal",
+      terminal_id,
+      "checkpoint_committed",
+      json.object([
+        #("merged", json.int(merged)),
+        #("root", json.string(v1.to_string(root))),
+        #("next", terminals.next_to_json(next)),
+      ]),
     )
   }
   InsertEvent(
@@ -258,6 +303,18 @@ WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1"
   |> pog.returning(decode.field(0, decode.optional(decode.int), decode.success))
   |> pog.execute(conn)
   |> result.try(expected)
+}
+
+pub fn box_terminals(conn, organisation, box_id) {
+  terminals.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+pub fn terminal_history(conn, organisation, terminal_id) {
+  terminals.history(organisation, terminal_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
 }
 
 pub fn sign_up_user(conn, email, encoded_hash) {

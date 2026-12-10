@@ -52,3 +52,11 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
     root,
   )
 }
+
+pub fn terminal_history(context: Context, terminal_id) {
+  data.terminal_history(context.conn, context.organisation, terminal_id)
+}
+
+pub fn append_event(context: Context, event, previous) {
+  data.append_event(context.conn, context.organisation, event, previous)
+}

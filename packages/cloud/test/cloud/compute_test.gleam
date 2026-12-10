@@ -2,6 +2,7 @@ import cloud/compute
 import cloud/file_system
 import cloud/helpers
 import cloud/storage
+import cloud/storage/data/terminals
 import cloud/system
 import eyg/ir/cid as ir_cid
 import eyg/ir/dag_json
@@ -13,6 +14,7 @@ import gleam/http/response
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/pair
 import gleam/string
 import midas/effect
 import mist
@@ -166,6 +168,34 @@ fn write_while_head_moves(context, ref, advance, code) {
   process.send_abnormal_exit(server.pid, atom.create("shutdown"))
   outcome
 }
+
 // TODO test that creating a box with an unknown cid is not possible
 // TODO test that it needs a dir root
 // TODO error for inserting the same name
+
+pub fn start_a_terminal_with_pure_code_test() {
+  let context = helpers.context()
+  let assert Ok(box_id) = compute.create_named_box(context, "home")
+  let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
+    compute.attach_terminal(context, box_id)
+
+  let code = "let x = 2\n!int_add(x, 1)"
+  let assert Ok(Nil) = compute.submit_code(context, terminal_id, sequence, code)
+
+  assert history(context, terminal_id)
+    == [
+      terminals.Attached(box_id:),
+      terminals.CodeSubmitted(base: 0, code:),
+      terminals.CheckpointCommitted(
+        root: compute.empty_dir(),
+        // Zero merged as the box has no history
+        merged: 0,
+        next: terminals.Concluded(Ok("3")),
+      ),
+    ]
+}
+
+fn history(context, terminal) {
+  let assert Ok(history) = storage.terminal_history(context, terminal)
+  list.map(history, pair.second)
+}
