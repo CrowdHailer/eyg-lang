@@ -46,6 +46,7 @@ pub fn render(state: state.State, screen: geometry.Rect) {
     | state.PickSingle(..)
     | state.PickRelease(..)
     | state.PickImport(..)
+    | state.LoadFile(..)
     | state.Running(..) -> False
   }
   let errors = morph_buffer.block_errors(state.buffer)
@@ -130,10 +131,12 @@ pub fn render(state: state.State, screen: geometry.Rect) {
     state.Navigating | state.History(..) | state.Running(..) -> buf
     state.PickSingle(box, _)
     | state.PickRelease(box, _)
-    | state.PickImport(box:, ..) -> {
+    | state.PickImport(box:, ..)
+    | state.LoadFile(box:, ..) -> {
       let title = case state.mode {
         state.PickRelease(..) -> "Choose a package"
         state.PickImport(..) -> "Import a file"
+        state.LoadFile(..) -> "Load a file"
         _ -> "Choose a value"
       }
       let border =
@@ -153,6 +156,7 @@ pub fn render(state: state.State, screen: geometry.Rect) {
         state.EnterText(_) -> "Text"
         state.EnterInteger(_) -> "Integer"
         state.PickCid(_) -> "Content reference"
+        state.SaveFile -> "Save to file"
         state.ReplyStandardIn(..) -> "Standard input"
       }
       let message = case input.validate(widget, editing.value) {

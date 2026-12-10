@@ -2,6 +2,7 @@ import etui/span
 import etui/style
 import etui/widgets/input
 import eyg/cli/tui/state
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -25,8 +26,10 @@ pub fn entries(state: state.State) -> List(Entry) {
     state.Navigating -> navigating(state)
     state.History(selected:, ..) -> history(state, selected)
     state.FreeInput(input: editing, kind:) -> free_input(editing, kind)
-    state.PickSingle(..) | state.PickRelease(..) | state.PickImport(..) ->
-      picker()
+    state.PickSingle(..)
+    | state.PickRelease(..)
+    | state.PickImport(..)
+    | state.LoadFile(..) -> picker()
     state.Running(..) -> [
       Entry(key: "ctrl+q", command: "quit", available: True),
       Entry(key: "esc", command: "cancel run", available: True),
@@ -67,6 +70,12 @@ fn navigating(state: state.State) -> List(Entry) {
       command: "import file",
       available: ok(buffer.insert_explicit_reference(state.buffer)),
     ),
+    Entry(
+      key: "S",
+      command: "save to file",
+      available: bool.negate(state.empty_draft(state)),
+    ),
+    Entry(key: "O", command: "load from file", available: True),
     operation(state, "w", m.call_with()),
     operation(state, "E", m.assign_before()),
     operation(state, "e", m.assign()),
