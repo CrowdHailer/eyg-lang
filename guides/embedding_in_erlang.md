@@ -6,7 +6,7 @@ order: 410
 ---
 
 This guide adds EYG scripting to an Erlang application `my_counters`.
-Just want the code look at [example](../examples/my_counters_erlang).
+Just want the code look at [example](https://github.com/CrowdHailer/eyg-lang/tree/main/examples/my_counters_erlang).
 
 Embedding EYG in Erlang gives you a scripting environment with tight controls over what can be accessed.
 With this control you can:

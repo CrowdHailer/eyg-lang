@@ -7,7 +7,7 @@ order: 200
 
 EYG separates the **declaration** of an effect (in your script:
 `perform Foo(...)`) from its **implementation** (provided by the runner).
-The CLI in this repository ([`packages/gleam_cli`](../packages/gleam_cli/))
+The CLI in this repository ([`packages/gleam_cli`](https://github.com/CrowdHailer/eyg-lang/tree/main/packages/gleam_cli))
 implements the effects below.
 
 ## File system
@@ -101,7 +101,7 @@ match perform ReadDirectory(".") {
 Returns `Result(List({name: String, type: Directory({}) | File({size: Int})}), String)`.
 
 For a recursive walk, see
-[`eyg_packages/fs/index.eyg`](../eyg_packages/fs/index.eyg)'s `list` and
+[`eyg_packages/fs/index.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/eyg_packages/fs/index.eyg)'s `list` and
 `list_files` helpers.
 
 ### `CWD`

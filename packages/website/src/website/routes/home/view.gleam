@@ -56,7 +56,7 @@ fn intent_cards() {
   let cards = [
     #("New to EYG", "Install it and write your first program.", "/guides/first-program"),
     #("Migrating", "Coming from Gleam? See what is different.", "/guides/eyg-for-gleam-users"),
-    #("Embedding", "Run EYG inside your own application.", "/guides/embedding-in-gleam"),
+    #("Embedding", "Run EYG inside your own application.", "/guides/embedding-eyg-in-gleam-programs"),
     #("Scripting", "Automate your computer with typed scripts.", "/guides/writing-scripts"),
   ]
   h.div([a.class("mx-auto w-full max-w-6xl px-4 py-12")], [

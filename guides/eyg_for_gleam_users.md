@@ -9,7 +9,7 @@ order: 25
 
 This page is a delta, not a tutorial. If you write Gleam, you already know
 the shape of most of EYG: static types, expressions everywhere, immutable
-data. Start with [first program](first_program) for the mechanics, then use
+data. Start with [first program](first-program) for the mechanics, then use
 this page to unlearn the few things that differ.
 
 ## There is no official syntax
@@ -29,9 +29,9 @@ functionality with a bang:
 eyg eval -c '!int_add(1, 2)'
 ```
 
-Every builtin is catalogued in [builtins reference](builtins_reference).
+Every builtin is catalogued in [builtins reference](builtins-reference).
 User code lives in packages, imported by reference (`@package` or `#cid`),
-resolved through the hub — see [file resolution](file_resolution).
+resolved through the hub — see [file resolution](file-resolution).
 
 ## Effects replace capabilities and actors
 
@@ -43,7 +43,7 @@ eyg run -c 'perform StandardOut("hello\n")'
 ```
 
 A program only runs where its effects exist. The CLI's effects are in
-[cli effects reference](cli_effects_reference); a different runtime (browser,
+[cli effects reference](cli-effects-reference); a different runtime (browser,
 game, server) offers a different set, and the same program text either runs
 there or is rejected before it runs.
 
@@ -51,7 +51,7 @@ there or is rejected before it runs.
 
 EYG infers types the way Gleam does — Hindley-Milner with levels — but
 extends the effect row with every `perform`. You do not annotate; if the
-types do not line up, [check](cli) tells you where.
+types do not line up, [check](eyg-syntax-guide) tells you where.
 
 ## Packages are content-addressed
 
@@ -61,6 +61,6 @@ resolution at runtime — references resolve during checking, not execution.
 
 ## Where to go next
 
-- [Syntax](syntax) — the text form, in full.
-- [Writing scripts](writing_scripts) — what EYG scripts look like in practice.
-- [Embedding in Gleam](embedding_in_gleam) — run EYG from your Gleam code.
+- [Syntax](eyg-syntax-guide) — the text form, in full.
+- [Writing scripts](writing-scripts) — what EYG scripts look like in practice.
+- [Embedding in Gleam](embedding-eyg-in-gleam-programs) — run EYG from your Gleam code.

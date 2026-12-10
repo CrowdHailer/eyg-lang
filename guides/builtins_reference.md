@@ -9,7 +9,7 @@ Builtins are runtime-provided functionality.
 They used in scripts with the syntax `!name`.
 
 Builtins have the same behaviour over all EYG implementations.
-A runtime agnostic test suite for builtins is [available](../spec/evaluation/builtins_suite.json).
+A runtime agnostic test suite for builtins is [available](https://github.com/CrowdHailer/eyg-lang/blob/main/spec/evaluation/builtins_suite.json).
 
 For behaviour that varies between runtime use effect.
 

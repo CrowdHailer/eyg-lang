@@ -6,7 +6,7 @@ order: 10
 ---
 
 To build from source instead,
-see the [install from source](./install_from_source.md) guide.
+see the [install from source](install-from-source) guide.
 
 ## Install with one command (recommended)
 

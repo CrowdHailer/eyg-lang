@@ -53,7 +53,7 @@ let greet = (name) -> {
 ```
 
 Each helper on the `expect` module corresponds to an effect available when running from the CLI.
-See the full [CLI effects reference](./cli_effects_reference.md).
+See the full [CLI effects reference](cli-effects-reference).
 
 ### Exiting
 

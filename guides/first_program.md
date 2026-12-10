@@ -13,7 +13,7 @@ order: 15
 curl -fsSL https://eyg.run/install | bash
 ```
 
-From source instead? See [installing from source](install_from_source).
+From source instead? See [installing from source](install-from-source).
 
 ## Your first expression
 
@@ -24,7 +24,7 @@ eyg eval -c '!int_add(1, 2)'
 ```
 
 The `!name` syntax calls a builtin. Builtins are runtime-provided
-functionality; [the full reference](builtins_reference) lists every one.
+functionality; [the full reference](builtins-reference) lists every one.
 
 ## Bindings and functions
 
@@ -72,11 +72,11 @@ perform StandardOut(describe(5))
 '
 ```
 
-When a message confuses you, the [error index](errors) has the program and
+When a message confuses you, the [error index](error-index) has the program and
 the exact message for every known failure.
 
 ## Where next
 
-- [Syntax](syntax) — the whole language in one page.
-- [Writing scripts](writing_scripts) — programs that do real work.
-- [CLI effects](cli_effects_reference) — files, time, prompts and more.
+- [Syntax](eyg-syntax-guide) — the whole language in one page.
+- [Writing scripts](writing-scripts) — programs that do real work.
+- [CLI effects](cli-effects-reference) — files, time, prompts and more.

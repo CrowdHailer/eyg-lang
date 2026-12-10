@@ -394,7 +394,7 @@ let product = !int_multiply(x, y)
 !string_append("hello", " world")
 ```
 
-See [`builtins_reference.md`](./builtins_reference.md) for the full list.
+See [`builtins_reference.md`](builtins-reference) for the full list.
 
 ---
 
