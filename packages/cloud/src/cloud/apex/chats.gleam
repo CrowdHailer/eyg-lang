@@ -5,6 +5,7 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/assistance
 import cloud/assistance/conversation
+import cloud/assistance/trace
 import gleam/http/request
 import gleam/list
 import overlay/llm/chat as llm
@@ -101,6 +102,19 @@ pub fn arriving(
   let arriving = assistance.arriving(chats, id)
   schema.Arriving(thinking: arriving.thinking, text: arriving.text)
   |> schema.arriving_to_json
+  |> server.json(200)
+}
+
+/// OpenTelemetry spans for the chat, its turns, completions and tool calls, as OTLP JSON.
+pub fn trace(
+  request: request.Request(_),
+  id: String,
+  context: context.Context,
+) {
+  use organisation <- server.authorize(request, context)
+  let chats = context.assistance(context, organisation)
+  use timeline <- server.try(assistance.timeline(chats, id))
+  trace.encode(id, trace.spans(id, timeline))
   |> server.json(200)
 }
 

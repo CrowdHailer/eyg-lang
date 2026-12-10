@@ -421,6 +421,18 @@ pub fn box_terminals(
   |> result.map_error(box.database_error)
 }
 
+/// The events of a terminal, oldest first, each with when it was recorded in microseconds since the Unix epoch.
+pub fn terminal_timeline(
+  context: storage.Context,
+  terminal_id: String,
+) -> Result(List(#(Int, terminals.Event)), box.BoxError) {
+  case storage.terminal_timeline(context, terminal_id) {
+    Ok([]) -> Error(box.Missing)
+    Ok(timeline) -> Ok(timeline)
+    Error(reason) -> Error(box.database_error(reason))
+  }
+}
+
 /// Code sent to a terminal and what it returned or why it failed.
 /// Code without an outcome is still running.
 pub type Turn {

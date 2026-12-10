@@ -518,6 +518,18 @@ pub fn chat_history(conn, organisation, chat_id) {
   |> result.map(fn(returned) { returned.rows })
 }
 
+pub fn chat_timeline(conn, organisation, chat_id) {
+  chats.timeline(organisation, chat_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+pub fn terminal_timeline(conn, organisation, terminal_id) {
+  terminals.timeline(organisation, terminal_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
 pub fn terminal_history(conn, organisation, terminal_id) {
   terminals.history(organisation, terminal_id)
   |> pog.execute(conn)

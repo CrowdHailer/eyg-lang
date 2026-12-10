@@ -5,6 +5,7 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
 import cloud/compute/terminal
+import cloud/compute/trace
 import cloud/storage/data/terminals
 import eyg/ir/dag_json
 import gleam/erlang/process
@@ -201,6 +202,19 @@ fn try(
     Error(terminal.WorkerNotStarted(reason)) ->
       server.reason(500, string.inspect(reason))
   }
+}
+
+/// OpenTelemetry spans for the terminal, each piece of code sent to it and each request, as OTLP JSON.
+pub fn trace(
+  request: request.Request(_),
+  id: String,
+  context: context.Context,
+) {
+  use organisation <- server.authorize(request, context)
+  let storage = context.storage(context, organisation)
+  use timeline <- server.try(compute.terminal_timeline(storage, id))
+  trace.encode(id, trace.spans(id, timeline))
+  |> server.json(200)
 }
 
 // A program is sent to the terminal as DAG-JSON.

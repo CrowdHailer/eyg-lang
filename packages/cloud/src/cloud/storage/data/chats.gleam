@@ -5,6 +5,7 @@
 //// and the chat records what each call returned.
 //// A message sent while the llm's tool calls run is added to the chat after their results.
 
+import cloud/storage/data/terminals
 import gleam/dynamic/decode
 import gleam/json
 import oas/generator/utils
@@ -17,9 +18,24 @@ pub fn history(
   organisation: String,
   chat_id: String,
 ) -> pog.Query(#(Int, Event)) {
-  "SELECT seq, kind, payload::TEXT FROM organisation_events
+  events("seq", organisation, chat_id)
+}
+
+/// The events of a chat, oldest first, each with when it was recorded in microseconds since the Unix epoch.
+pub fn timeline(
+  organisation: String,
+  chat_id: String,
+) -> pog.Query(#(Int, Event)) {
+  events(terminals.recorded_at, organisation, chat_id)
+}
+
+// The first column is the sequence of each event or when it was recorded.
+fn events(column, organisation, chat_id) {
+  let sql =
+    "SELECT " <> column <> ", kind, payload::TEXT FROM organisation_events
 WHERE organisation = $1 AND entity_type = 'chat' AND entity_id = $2
 ORDER BY seq"
+  sql
   |> pog.query
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(chat_id))

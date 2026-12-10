@@ -90,6 +90,14 @@ pub fn chat_history(context: Context, chat_id) {
   data.chat_history(context.conn, context.organisation, chat_id)
 }
 
+pub fn chat_timeline(context: Context, chat_id) {
+  data.chat_timeline(context.conn, context.organisation, chat_id)
+}
+
+pub fn terminal_timeline(context: Context, terminal_id) {
+  data.terminal_timeline(context.conn, context.organisation, terminal_id)
+}
+
 pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
 }

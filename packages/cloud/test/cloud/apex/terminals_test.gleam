@@ -3,8 +3,10 @@ import cloud/apex/api/schema
 import cloud/helpers
 import cloud/web
 import eyg/ir/tree as ir
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
+import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import howdy/sse
@@ -54,6 +56,14 @@ pub fn run_code_in_a_terminal_test() {
     == client.list_terminals_operation(token, box.id)
     |> helpers.dispatch(context)
     |> client.list_terminals_response
+
+  // The terminal and each piece of code sent to it are spans of one trace.
+  let response =
+    client.terminal_trace_operation(token, terminal.id)
+    |> helpers.dispatch(context)
+  assert 200 == response.status
+  let assert Ok([[["terminal", "run", "run"]]]) =
+    json.parse_bits(response.body, span_names())
 }
 
 // A client that reconnects is sent the events after the last one it saw.
@@ -109,6 +119,17 @@ fn next_event(events) {
     testing.next_event(events) |> result.replace_error("no event"),
   )
   client.terminal_event(id, name, data)
+}
+
+// The names of the spans of an OTLP export.
+pub fn span_names() {
+  decode.at(["name"], decode.string)
+  |> decode.list
+  |> decode.at(["spans"], _)
+  |> decode.list
+  |> decode.at(["scopeSpans"], _)
+  |> decode.list
+  |> decode.at(["resourceSpans"], _)
 }
 
 // Code sent after an older cursor was sent without seeing the terminal's latest code.

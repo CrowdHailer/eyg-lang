@@ -22,9 +22,27 @@ pub fn history(
   organisation: String,
   terminal_id: String,
 ) -> pog.Query(#(Int, Event)) {
-  "SELECT seq, kind, payload::TEXT FROM organisation_events
+  events("seq", organisation, terminal_id)
+}
+
+/// The events of a terminal, oldest first, each with when it was recorded in microseconds since the Unix epoch.
+pub fn timeline(
+  organisation: String,
+  terminal_id: String,
+) -> pog.Query(#(Int, Event)) {
+  events(recorded_at, organisation, terminal_id)
+}
+
+/// When an event was recorded, in microseconds since the Unix epoch.
+pub const recorded_at = "(EXTRACT(EPOCH FROM recorded_at) * 1000000)::BIGINT"
+
+// The first column is the sequence of each event or when it was recorded.
+fn events(column, organisation, terminal_id) {
+  let sql =
+    "SELECT " <> column <> ", kind, payload::TEXT FROM organisation_events
 WHERE organisation = $1 AND entity_type = 'terminal' AND entity_id = $2
 ORDER BY seq"
+  sql
   |> pog.query
   |> pog.parameter(pog.text(organisation))
   |> pog.parameter(pog.text(terminal_id))

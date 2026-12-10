@@ -1,9 +1,11 @@
 import cloud/apex/api/client
 import cloud/apex/api/schema
 import cloud/apex/context
+import cloud/apex/terminals_test
 import cloud/helpers
 import cloud/llm
 import gleam/dict
+import gleam/json
 import gleam/option.{Some}
 
 fn context() {
@@ -53,6 +55,14 @@ pub fn chat_about_a_box_test() {
     client.cancel_chat_operation(token, chat.id)
     |> helpers.dispatch(context)
   assert 204 == response.status
+
+  // Each message is a turn and each completion a span in it.
+  let response =
+    client.chat_trace_operation(token, chat.id)
+    |> helpers.dispatch(context)
+  assert 200 == response.status
+  let assert Ok([[["chat", "turn", "chat", "turn", "chat"]]]) =
+    json.parse_bits(response.body, terminals_test.span_names())
 }
 
 pub fn chats_are_with_a_configured_llm_test() {

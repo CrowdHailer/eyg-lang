@@ -158,6 +158,20 @@ pub fn cancel(context: Context, chat_id: String) -> Result(Nil, box.BoxError) {
   Ok(Nil)
 }
 
+/// The events of the chat, oldest first, each with when it was recorded in microseconds since the Unix epoch.
+pub fn timeline(
+  context: Context,
+  chat_id: String,
+) -> Result(List(#(Int, chats.Event)), box.BoxError) {
+  use timeline <- result.try(
+    storage.chat_timeline(context.storage, chat_id) |> stored,
+  )
+  case timeline {
+    [] -> Error(box.Missing)
+    _ -> Ok(timeline)
+  }
+}
+
 /// The completion the chat's llm is writing, as much as has arrived.
 pub fn arriving(context: Context, chat_id: String) -> live.Arriving {
   live.arriving(context.live, chat_id)

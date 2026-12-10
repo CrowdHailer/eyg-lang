@@ -76,6 +76,10 @@ pub fn route(context) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.events(ctx, id, context)
   })
+  |> controller.get("/terminals/:id/trace", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.trace(ctx.request, id, context)
+  })
   |> controller.post("/terminals/:id/halt", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.halt(ctx.request, id, context)
@@ -104,6 +108,10 @@ pub fn route(context) {
   |> controller.post("/chats/:id/cancel", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     chats.cancel(ctx.request, id, context)
+  })
+  |> controller.get("/chats/:id/trace", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.trace(ctx.request, id, context)
   })
   |> controller.get("/chats/:id/arriving", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")

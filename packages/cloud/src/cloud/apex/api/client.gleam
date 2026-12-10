@@ -214,6 +214,12 @@ pub fn terminal_events_operation(token, id, cursor) {
   |> authenticate(token)
 }
 
+/// OpenTelemetry spans for the terminal as OTLP JSON.
+pub fn terminal_trace_operation(token, id) {
+  operation.get("/terminals/" <> id <> "/trace")
+  |> authenticate(token)
+}
+
 /// The sequence and the event of a streamed event of a terminal.
 pub fn terminal_event(
   id: option.Option(String),
@@ -308,6 +314,12 @@ pub fn send_message_response(response: response.Response(BitArray)) {
 
 pub fn cancel_chat_operation(token, id) {
   operation.post("/chats/" <> id <> "/cancel")
+  |> authenticate(token)
+}
+
+/// OpenTelemetry spans for the chat as OTLP JSON.
+pub fn chat_trace_operation(token, id) {
+  operation.get("/chats/" <> id <> "/trace")
   |> authenticate(token)
 }
 
