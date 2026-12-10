@@ -8,6 +8,28 @@ Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
 running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
 storage checks, and resetting local data.
 
+## Configuration
+
+```sh
+SECRET_KEY_BASE=
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_PASSWORD=postgres
+# the bucket blocks are kept in, such as Railway's blob storage or any S3 compatible store
+S3_ENDPOINT=https://s3.eu-west-1.amazonaws.com
+S3_REGION=eu-west-1
+S3_BUCKET=
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+# optional, the hub packages are pulled from, default to https://eyg.run
+EYG_ORIGIN=https://eyg.run
+# optional, default to 8080
+PORT=8080
+```
+
+The service does not apply migrations, it does not have the credentials to change the schema.
+Apply them as in [CONTRIBUTING.md](./CONTRIBUTING.md).
+
 ## Sessions
 
 A session is a shell session and/or agent session with persistent state and file system.
