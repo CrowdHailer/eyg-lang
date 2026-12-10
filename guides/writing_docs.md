@@ -45,6 +45,23 @@ slug: optional; derived from name when absent
 Plain, precise, second person. No marketing voice. State rules as rules
 ("http.send expects a binary"), not aspirations.
 
+## Exercise-first guides
+
+Learning guides (`Start here`, `Language`) follow the exercise-first
+pattern — see `.ai-work/docs-survey/praxis-decision.md` for the verdict
+and the preconditions for full praxis-style lessons:
+
+1. **Show, then ask.** A short verified example, then an exercise that
+   asks the reader to predict and verify the result.
+2. **Answers next.** Each exercise carries its answer immediately below;
+   no hidden answers, no separate answer key.
+3. **Runnable feedback.** Where a set of exercises exists, offer an `aok`
+   test file the reader can run (`eyg run exercise.eyg`) to check every
+   answer. Keep it in the page and verify it like any other example.
+4. **Verify every snippet.** Exercise answers are examples too: run them
+   (`eval -c` when pure, `run -c` when they perform effects) before
+   publishing. Quote real error messages — never paraphrase them.
+
 ## Reference pages
 
 Reference pages (`builtins_reference`, `cli_effects_reference`) follow one
