@@ -1,6 +1,8 @@
 ---
 name: install from source
 description: How to compile and install the eyg CLI from source.
+group: Start here
+order: 12
 ---
 
 Manage EYG projects with a self-contained binary.
