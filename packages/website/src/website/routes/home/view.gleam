@@ -50,6 +50,41 @@ fn page_area(content) {
   )
 }
 
+/// Route readers by intent instead of by file type: every audience gets a
+/// different first page.
+fn intent_cards() {
+  let cards = [
+    #("New to EYG", "Install it and write your first program.", "/guides/first-program"),
+    #("Migrating", "Coming from Gleam? See what is different.", "/guides/eyg-for-gleam-users"),
+    #("Embedding", "Run EYG inside your own application.", "/guides/embedding-in-gleam"),
+    #("Scripting", "Automate your computer with typed scripts.", "/guides/writing-scripts"),
+  ]
+  h.div([a.class("mx-auto w-full max-w-6xl px-4 py-12")], [
+    h.h2([a.class("text-3xl font-bold mb-6")], [
+      element.text("Where do you want to start?"),
+    ]),
+    h.div([a.class("grid gap-4 md:grid-cols-2 lg:grid-cols-4")],
+      list.map(cards, fn(card) {
+        let #(title, description, href) = card
+        h.a(
+          [
+            a.href(href),
+            a.class(
+              "block border-2 border-black bg-white p-4 shadow-md hover:bg-green-100 h-full",
+            ),
+          ],
+          [
+            h.h3([a.class("text-xl font-bold")], [element.text(title)]),
+            h.p([a.class("mt-2 text-gray-700")], [
+              element.text(description),
+            ]),
+          ],
+        )
+      }),
+    ),
+  ])
+}
+
 fn feature(title, description, last, item, reverse) {
   h.div(
     [
@@ -170,6 +205,7 @@ pub fn view() {
           ]),
         ]),
       ]),
+      intent_cards(),
       feature(
         "A powerful shell",
         [
