@@ -1,0 +1,293 @@
+// Generate guides/errors.md from the error corpus pins.
+//
+// Run from a checkout that contains the corpus pins (e.g. the error-reporting
+// branch): eyg run spec/error_corpus/generate_index.eyg
+//
+// The generated page is committed; regenerate it whenever pins change.
+
+let {list, string} = @standard
+
+// Paths resolve from this script's directory; anchor everything at the cwd.
+let root =
+  match perform CWD({}) {
+    Ok(dir) -> { dir }
+    Error(_) -> { "." }
+  }
+
+let at_root = (path) -> {
+  !string_append(!string_append(root, "/"), path)
+}
+
+let pin_dirs = [
+  "packages/gleam_cli/test/birdie_snapshots",
+  "packages/loam/test/birdie_snapshots",
+]
+
+let out_path = at_root("guides/errors.md")
+
+let read_all = (path) -> {
+  match perform ReadFile({path: path, offset: 0, limit: 500000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let to_lines = (text) -> {
+  let {head, tail} = !string_split(text, "\n")
+  [head, ..tail]
+}
+
+let is_pin = (name) -> {
+  match !string_starts_with(name, "corpus_") {
+    True(_) -> {
+      match !string_ends_with(name, ".accepted") {
+        True(_) -> { True({}) }
+        False(_) -> { False({}) }
+      }
+    }
+    False(_) -> { False({}) }
+  }
+}
+
+// The corpus id: the full title after "title: corpus ". Full titles are
+// unique by construction, so they key sections without collisions.
+let id_of = (text) -> {
+  let lines = to_lines(text)
+  let titles =
+    list.filter((line) -> {
+      match !string_starts_with(line, "title: corpus ") {
+        True(_) -> { True({}) }
+        False(_) -> { False({}) }
+      }
+    }, lines)
+  match list.head(titles) {
+    Error(_) -> { "" }
+    Ok(line) -> {
+      match !string_split_once(line, "title: corpus ") {
+        Error(_) -> { "" }
+        Ok({post}) -> { post }
+      }
+    }
+  }
+}
+
+// The program between the <<< and >>> markers, without the leading newline.
+let program_of = (text) -> {
+  match !string_split_once(text, "<<<") {
+    Error(_) -> { "" }
+    Ok({post}) -> {
+      match !string_split_once(post, ">>>") {
+        Error(_) -> { "" }
+        Ok({pre}) -> {
+          match !string_split_once(pre, "\n") {
+            Error(_) -> { pre }
+            Ok({pre: _unused, post}) -> {
+              match !int_compare(!string_length(_unused), 0) {
+                Eq(_) -> { post }
+                | (_) -> { pre }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The error:/hint: lines of the message.
+let messages_of = (text) -> {
+  let lines = to_lines(text)
+  list.filter((line) -> {
+    match !string_starts_with(line, "error:") {
+      True(_) -> { True({}) }
+      False(_) -> {
+        match !string_starts_with(line, "hint:") {
+          True(_) -> { True({}) }
+          False(_) -> { False({}) }
+        }
+      }
+    }
+  }, lines)
+}
+
+let command_of = (id) -> {
+  match !string_starts_with(id, "A") {
+    True(_) -> { "eval" }
+    False(_) -> {
+      match !string_starts_with(id, "B") {
+        True(_) -> { "check" }
+        False(_) -> { "run" }
+      }
+    }
+  }
+}
+
+// Sort ids the way a reader expects: shorter ids first (A1 before A10),
+// then lexicographically within the same length.
+let less = (a, b) -> {
+  match !int_compare(!string_length(a), !string_length(b)) {
+    Lt(_) -> { True({}) }
+    Gt(_) -> { False({}) }
+    Eq(_) -> {
+      match !binary_compare(!string_to_binary(a), !string_to_binary(b)) {
+        Lt(_) -> { True({}) }
+        | (_) -> { False({}) }
+      }
+    }
+  }
+}
+
+// Selection sort: repeatedly pick the smallest id and remove it. Corpus
+// ids are unique, so equality removal is safe.
+let sort_ids = !fix((self, ids) -> {
+  match list.head(ids) {
+    Error(_) -> { [] }
+    Ok(_) -> {
+      let min =
+        list.fold(ids, "", (x, acc) -> {
+          match !int_compare(!string_length(acc), 0) {
+            Eq(_) -> { x }
+            | (_) -> {
+              match less(x, acc) {
+                True(_) -> { x }
+                False(_) -> { acc }
+              }
+            }
+          }
+        })
+      let rest =
+        list.filter((x) -> {
+          match !equal(x, min) {
+            True(_) -> { False({}) }
+            False(_) -> { True({}) }
+          }
+        }, ids)
+      [min, ..self(rest)]
+    }
+  }
+})
+
+let section_of = (text) -> {
+  let id = id_of(text)
+  let program = program_of(text)
+  let messages = messages_of(text)
+  let head = !string_append("## ", id)
+  let head = !string_append(head, " — `")
+  let head = !string_append(head, command_of(id))
+  let head = !string_append(head, "`\n\n")
+  let body = !string_append("```eyg\n", program)
+  let body = !string_append(body, "```\n\n")
+  let tail =
+    list.fold(
+      messages,
+      "",
+      (line, acc) -> {
+        let piece = !string_append("> ", line)
+        !string_append(!string_append(acc, piece), "\n")
+      }
+    )
+  !string_append(!string_append(head, body), tail)
+}
+
+let entry_of = (dir, name) -> {
+  let path = at_root(!string_append(!string_append(dir, "/"), name))
+  section_of(read_all(path))
+}
+
+let collect = (dir) -> {
+  match perform ReadDirectory(at_root(dir)) {
+    Error(_) -> { [] }
+    Ok(entries) -> {
+      list.map(
+        list.filter((entry) -> { is_pin(entry.name) }, entries),
+        (entry) -> { entry_of(dir, entry.name) }
+      )
+    }
+  }
+}
+
+let sections = list.flatten(list.map(pin_dirs, collect))
+
+// Sort sections by the id in each heading: "## <id> — `cmd`".
+let id_of_section = (section) -> {
+  let lines = to_lines(section)
+  match list.head(lines) {
+    Error(_) -> { "" }
+    Ok(line) -> {
+      match !string_split_once(line, "## ") {
+        Error(_) -> { "" }
+        Ok({post}) -> {
+          match !string_split_once(post, " —") {
+            Error(_) -> { "" }
+            Ok({pre: id}) -> { id }
+          }
+        }
+      }
+    }
+  }
+}
+
+let by_id = sort_ids(list.map(sections, id_of_section))
+
+let ordered =
+  list.map(by_id, (id) -> {
+    let prefix = !string_append(!string_append("## ", id), " —")
+    let matches =
+      list.filter((section) -> {
+        match !string_starts_with(section, prefix) {
+          True(_) -> { True({}) }
+          False(_) -> { False({}) }
+        }
+      }, sections)
+    match list.head(matches) {
+      Error(_) -> { "" }
+      Ok(section) -> { section }
+    }
+  })
+
+let intro = "# Error index\n\n"
+let intro =
+  !string_append(
+    intro,
+    "GENERATED from the error corpus pins — do not edit by hand.\n"
+  )
+let intro =
+  !string_append(
+    intro,
+    "Regenerate: `eyg run spec/error_corpus/generate_index.eyg`\n\n"
+  )
+let intro =
+  !string_append(
+    intro,
+    "Every entry is a real failing EYG program and the message it produces.\n"
+  )
+let intro =
+  !string_append(
+    intro,
+    "The corpus is the test fixture that keeps messages honest.\n"
+  )
+
+let body =
+  list.fold(
+    ordered,
+    intro,
+    (section, acc) -> {
+      !string_append(!string_append(acc, "\n"), section)
+    }
+  )
+
+let page =
+  !string_append(
+    "---\nname: Error index\ndescription: Every corpus error with its program and message.\ngroup: Tooling\norder: 290\n---\n\n",
+    body
+  )
+
+match perform WriteFile({path: out_path, contents: !string_to_binary(page)}) {
+  Ok(_) -> { perform StandardOut(!string_append("wrote ", out_path)) }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
