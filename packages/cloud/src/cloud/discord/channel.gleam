@@ -1,5 +1,9 @@
 //// One actor discovers guild channels and polls their histories serially.
+////
+//// A message addressed to the bot goes to the channel's chat and terminal, see `cloud/assistance/channels`.
+//// Each runs in a process of its own, so a long reply does not hold up polling.
 
+import cloud/assistance/channels
 import cloud/compute/execute
 import cloud/discord/api/client as api
 import cloud/discord/api/operations
@@ -15,7 +19,7 @@ import gleam/float
 import gleam/int
 import gleam/io
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/set
@@ -33,6 +37,9 @@ pub opaque type State {
     bot_user: String,
     conversations: Dict(String, List(schema.Message)),
     sessions: Subject(session.Message),
+    channels: channels.Channels,
+    // The names of the channels to serve, all of them if not given.
+    selected: Option(List(String)),
     triggers: List(trigger.Checked),
   )
 }
@@ -42,6 +49,8 @@ pub fn start(
   guild: schema.Guild,
   bot_user: String,
   sessions: Subject(session.Message),
+  channels: channels.Channels,
+  selected: Option(List(String)),
   triggers: List(trigger.Checked),
 ) -> actor.StartResult(Subject(Message)) {
   actor.new_with_initialiser(1000, fn(subject) {
@@ -54,6 +63,8 @@ pub fn start(
       bot_user,
       dict.new(),
       sessions,
+      channels,
+      selected,
       triggers,
     ))
     |> actor.returning(subject)
@@ -83,7 +94,14 @@ fn poll(state: State) -> State {
       report_failure("channels", reason)
       state
     }
-    Ok(channels) -> list.fold(channels, state, load_conversation)
+    Ok(channels) ->
+      list.filter(channels, fn(channel) {
+        case state.selected {
+          Some(names) -> list.contains(names, channel.name)
+          None -> True
+        }
+      })
+      |> list.fold(state, load_conversation)
   }
 }
 
@@ -124,7 +142,7 @@ fn load_conversation(state: State, channel: schema.Channel) -> State {
           )
         }
         True -> {
-          let session_id = "Discord:" <> state.guild.id <> ":" <> channel.id
+          let channel_id = "discord:" <> state.guild.id <> ":" <> channel.id
           case fresh {
             [] -> Nil
             _ ->
@@ -149,10 +167,15 @@ fn load_conversation(state: State, channel: schema.Channel) -> State {
             case command.payload(message.data, state.bot_user) {
               Error(Nil) -> Nil
               Ok(payload) -> {
-                process.send(
-                  state.sessions,
-                  session.Message(id: session_id, payload:, print:),
-                )
+                let input = case payload {
+                  session.Code(code) -> channels.Code(code)
+                  session.UserPrompt(text) -> channels.Text(text)
+                }
+                process.spawn(fn() {
+                  channels.deliver(state.channels, channel_id, input)
+                  |> reply(print)
+                })
+                Nil
               }
             }
           })
@@ -167,6 +190,16 @@ fn load_conversation(state: State, channel: schema.Channel) -> State {
         ),
       )
     }
+  }
+}
+
+// Post the reply or the reason it failed.
+fn reply(replied, print) {
+  case replied {
+    Ok(Some(Ok(value))) -> print(execute.StandardOut(value))
+    Ok(Some(Error(reason))) -> print(execute.StandardError(reason))
+    Ok(None) -> Nil
+    Error(reason) -> print(execute.StandardError(string.inspect(reason)))
   }
 }
 

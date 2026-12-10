@@ -34,14 +34,10 @@ OLLAMA_MODEL=
 The service does not apply migrations, it does not have the credentials to change the schema.
 Apply them as in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-## Sessions
+## Event bindings
 
-A session is a shell session and/or agent session with persistent state and file system.
-External messages get routed to sessions to keep isolation.
-We do not yet solve inter session communication.
-
-Each session ID retains its own MFS root and agent history in memory. Slack
-sessions are scoped to a workspace/channel and Discord sessions to a guild/channel.
+Each Discord channel has a chat and a terminal in a box, named after the channel, so a conversation continues after a restart.
+Slack sessions and triggers still keep their own MFS root and agent history in memory, scoped to a workspace/channel.
 
 The sessions process loads `policy.eyg` from the working directory at startup.
 Direct code, agent tools, and triggers use this policy.
@@ -89,7 +85,7 @@ Data sources that are cached/pulled
 ## Channels
 
 This [article](https://weli.dev/blog/the-valley-of-webhooks/) discusses the reliability problems of webhooks.
-Channels are connections that can start a session/chat etc.
+Channels are connections that can start a chat or run code.
 Most of their complexity is in solving the problem described in the article
 
 ### Slack
@@ -175,6 +171,11 @@ channels with:
 ```sh
 (set -a; source .env.local; set +a; gleam dev discord channels)
 ```
+
+Discord also needs an llm, and `DISCORD_BOX` set to the id of the box its channels chat in.
+Set `DISCORD_CHANNELS` to a comma separated list of channel names to only serve those channels.
+A message to the bot goes to the channel's chat, fenced code is submitted to the channel's terminal.
+The scheduled check-in to a `#noise` channel is a demo, it only runs when `DISCORD_NOISE` is set.
 
 #### Storage
 

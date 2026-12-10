@@ -62,6 +62,26 @@ pub fn start_chat(
   llm: String,
   message: String,
 ) -> Result(#(String, Result(String, String)), box.BoxError) {
+  let chat_id = uuid.to_string(uuid.v4())
+  use reply <- result.map(start_named_chat(
+    context,
+    box_id,
+    chat_id,
+    llm,
+    message,
+  ))
+  #(chat_id, reply)
+}
+
+/// Start a chat with the id `chat_id`, as `start_chat` does.
+/// It is `Outdated` if a chat with the id has started.
+pub fn start_named_chat(
+  context: Context,
+  box_id: String,
+  chat_id: String,
+  llm: String,
+  message: String,
+) -> Result(Result(String, String), box.BoxError) {
   use <- bool.guard(
     !dict.has_key(context.llms, llm),
     Error(box.Invalid(["No llm is configured as " <> llm])),
@@ -71,14 +91,12 @@ pub fn start_chat(
     |> stored
     |> result.try(option.to_result(_, box.Missing)),
   )
-  let chat_id = uuid.to_string(uuid.v4())
   use _ <- result.try(
     data.ChatStarted(chat_id:, box_id:, llm:, message:)
     |> storage.append_event(context.storage, _, None)
     |> stored,
   )
-  use reply <- result.map(reply(context, chat_id))
-  #(chat_id, reply)
+  reply(context, chat_id)
 }
 
 /// The chats started in the box, the most recently started first.
@@ -315,7 +333,8 @@ fn run_call(context: Context, chat_id, box_id, call: tool.Call) {
 }
 
 // Why the code of a tool call did not run, as the llm is told it.
-fn describe(reason) {
+/// Why code could not run in a terminal, as told to the llm.
+pub fn describe(reason: terminal.Error) -> String {
   case reason {
     terminal.BoxError(box.Outdated) -> "the call has already run"
     terminal.BoxError(box.Invalid(errors)) -> string.join(errors, "\n")

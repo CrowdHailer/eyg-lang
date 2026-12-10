@@ -1,3 +1,7 @@
+//// Slack, Discord and the scheduled check-in, started beside the service.
+
+import cloud/assistance
+import cloud/assistance/channels
 import cloud/compute/execute
 import cloud/config
 import cloud/discord/discord
@@ -10,7 +14,12 @@ import cloud/trigger
 import envoy
 import eyg/hub/cache
 import gleam/dict
-import gleam/erlang/process
+import gleam/io
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
+import gleam/string
+import pog
 import simplifile
 
 /// Shared runtime configuration for the service and one-shot dev commands.
@@ -44,9 +53,25 @@ pub fn setup(bucket) {
   #(state, llm)
 }
 
-pub fn main(bucket) -> Nil {
+/// Start Slack, Discord and the scheduled check-in beside the service, `in` is Assistance in an organisation.
+pub fn start(
+  conn: pog.Connection,
+  in: fn(String) -> assistance.Context,
+  bucket,
+) -> Nil {
   let #(state, llm) = setup(bucket)
-  let assert Ok(#(schedules, state)) = schedules.load(state)
+  // The check-in to the #noise channel is a demo, it only runs when asked for.
+  let #(schedules, state) = case envoy.get("DISCORD_NOISE") {
+    Error(Nil) -> #([], state)
+    Ok(_) ->
+      case schedules.load(state) {
+        Ok(loaded) -> loaded
+        Error(reason) -> {
+          io.println_error(reason)
+          #([], state)
+        }
+      }
+  }
   let assert Ok(code) = simplifile.read("right_on.eyg")
   let discord_triggers = [#("Right on", code)]
   // TODO keep this execute_state
@@ -67,14 +92,38 @@ pub fn main(bucket) -> Nil {
     }
     Error(_) -> Nil
   }
-  case dict.get(state.secrets, "DISCORD_BOT_TOKEN") {
-    Ok(token) -> {
+  // Discord channels are chats and terminals in a box that is chosen explicitly.
+  case
+    dict.get(state.secrets, "DISCORD_BOT_TOKEN"),
+    envoy.get("DISCORD_BOX"),
+    llm
+  {
+    Ok(token), Ok(box), Some(llm) -> {
       let assert Ok(guild) = envoy.get("DISCORD_GUILD_ID")
+      let assert Ok(channels) = channels.new(conn, in, box, llm.model)
+      let selected =
+        envoy.get("DISCORD_CHANNELS")
+        |> result.map(fn(names) {
+          string.split(names, ",") |> list.map(string.trim)
+        })
+        |> option.from_result
       let assert Ok(_) =
-        discord.start_channel(sessions.data, token, guild, discord_triggers)
+        discord.start_channel(
+          sessions.data,
+          channels,
+          token,
+          guild,
+          selected,
+          discord_triggers,
+        )
       Nil
     }
-    Error(_) -> Nil
+    Ok(_), Error(Nil), _ ->
+      io.println_error(
+        "Discord needs DISCORD_BOX, the id of the box its channels chat in",
+      )
+    Ok(_), _, None ->
+      io.println_error("Discord needs an llm to chat with, see OLLAMA_API_KEY")
+    Error(_), _, _ -> Nil
   }
-  process.sleep_forever()
 }
