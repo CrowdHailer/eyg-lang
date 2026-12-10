@@ -5,11 +5,15 @@ group: Language
 order: 120
 ---
 
+# JSON
+
 EYG is a strongly typed language.
 When decoding JSON it MUST also be passed into a useful datastructure.
 The `@json` package is for decoding and encoding JSON.
 
-`parse` performs the `DecodeJSON` effect.
+`parse` performs the `DecodeJSON` effect, so run the parsing examples with
+`eyg run -c '<code>'` (they fail under `eyg eval`). The `encode` examples
+are pure and run under `eyg eval -c`.
 
 ## Parsing simple values
 
@@ -73,3 +77,9 @@ encode.object([
 ])
 // will return "{\"name\":\"Ada\",\"tags\":[\"admin\"],\"age\":36,\"active\":true,\"manager\":null}"
 ```
+
+## Where next
+
+- [locate me](locate-me) — a worked example decoding a real API response.
+- [CLI effects reference](cli-effects-reference) — the raw `DecodeJSON`
+  effect these helpers wrap.

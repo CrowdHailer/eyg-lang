@@ -5,6 +5,13 @@ group: Tooling
 order: 300
 ---
 
+# Writing tests with aok
+
+Tests are ordinary EYG values: records with a `name` and a `test` function.
+The [aok package](https://github.com/CrowdHailer/eyg-lang/tree/main/eyg_packages/aok)
+provides assertions and ordered effect expectations. The examples below run
+with `eyg run -c '<code>'` via `@aok.all`.
+
 ## Writing a test
 
 A test consists of a record with a `name` and `test` field.
@@ -77,3 +84,11 @@ To run tests use `run_all` or `all`, `run_all` returns the values where `all` pr
 Use `run_test(t)` to run a single test, it returns `Pass({})` or `Fail(reason)`.
 Use `debug(tests, n)` to run the single test named `n` without catching abort.
 `debug` prints the full stacktrace of the error and so is most useful for fixing tests.
+
+## Where next
+
+- [modifying text files](modifying-text-files) and
+  [explore the file system](explore-the-file-system) — effects tests usually
+  exercise.
+- [CLI effects reference](cli-effects-reference) — the effect shapes
+  `expect.*` helpers correspond to.

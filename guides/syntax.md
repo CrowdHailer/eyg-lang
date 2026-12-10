@@ -66,6 +66,9 @@ let b = "line one\nline two"
 A variable is any lowercase identifier (letters, digits, and underscores, starting with a letter or underscore).
 
 ```eyg
+let x = 5
+let my_value = 42
+let counter1 = 7
 let _ = x
 let _ = my_value
 counter1
@@ -77,6 +80,8 @@ counter1
 
 The `todo` keyword represents a vacant node.
 It can appear anywhere an expression is expected.
+(The IR-level `Vacant` placeholder is a different thing — see
+[Vacant](#vacant) below.)
 
 ```eyg
 let value = todo
@@ -413,7 +418,7 @@ It starts with `#` followed by a valid base32-encoded CID.
 
 ---
 
-### Package reference
+### Named packages
 
 A package reference starts with `@`. Three forms are accepted:
 
@@ -459,15 +464,17 @@ The imported value is the module's exported value (usually a record of functions
 
 ```eyg
 let fs = import "../eyg_packages/fs/index.eyg"
-let {list} = import "../eyg_packages/standard/index.eyg.json"
+let {list} = @standard
 
 let files = fs.list_files({root: ".", ignore: [".git"]})
 let gleam_files = list.filter(
-  (path) -> { !string_ends_with(path, ".gleam") },
-  files
-)
+  (path) -> { !string_ends_with(path, ".gleam") }
+)(files)
 gleam_files
 ```
+
+The `../eyg_packages/...` import assumes a source file one level below the
+repository root; `@standard` is the hub reference to the standard package.
 
 ## Complete Example: Pattern Matching
 

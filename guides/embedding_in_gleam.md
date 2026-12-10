@@ -9,7 +9,7 @@ order: 400
 
 EYG is type safe scripting language with managed side effects.
 It makes a great language for many different environments, including being embedded in other languages.
-This post walks through embedding EYG into [Gleam](https://gleam.run).
+This guide walks through embedding EYG into [Gleam](https://gleam.run).
 Gleam itself is a language that unusually covers two great runtimes namely JavaScript and erlang.
 
 ## Why embed
@@ -20,7 +20,7 @@ This scripting can be for simple configuration or a rich plugin or modding syste
 
 ## Getting started
 
-EYG's toolkit consists of a set of composable parts, for these examples we will need all the following parts.
+EYG's toolkit consists of a set of composable parts; these examples need all the following parts.
 
 ```sh
 gleam add eyg_analysis eyg_interpreter eyg_parser touch_grass
@@ -28,7 +28,7 @@ gleam add eyg_analysis eyg_interpreter eyg_parser touch_grass
 
 ## A pure program
 
-Let's start with a simple configuration script.
+Start with a simple configuration script.
 
 ```eyg
 let name = "Angelos"
@@ -37,9 +37,9 @@ let timeout = !int_multiply(15, 60)
 ```
 
 This configuration example would be ok without a programming language,
-but it's nice that we can clarify that we want 15 minutes by saying 15 times 60.
+but it clarifies the intent — 15 minutes as fifteen times sixty — to state it explicitly.
 
-To run this configuration script in gleam we need the following.
+To run this configuration script in Gleam, the following are needed.
 
 ```gleam
 import eyg/parser
@@ -62,21 +62,21 @@ pub fn loop(return, state) {
 
 This is all the code required to implement an EYG runner in Gleam.
 
-- The module `eyg/interpreter/expression` is imported as `r` for runner. The interpreter library also exposes a block interpreter that can be used to implement shells/REPLs. We won't cover that in this post.
+- The module `eyg/interpreter/expression` is imported as `r` for runner. The interpreter library also exposes a block interpreter that can be used to implement shells/REPLs; that is out of scope for this guide.
 - EYG code can be written using a structural editor rather than writing text files. In that case you wouldn't need the parser but would need to check out the  `tree` module for decoding the JSON version of the intermediate representation (IR)
-- The `loop` function is a recursive loop that will call itself to handle effects and imports. This pure config example doesn't need them but we will introduce them shortly
+- The `loop` function is a recursive loop that will call itself to handle effects and imports. this pure config example does not need them; they are introduced shortly
 
 ## My first effect
 
 Our pure EYG runner cannot perform any side effect.
 This is good enough for configuration but for anything more it is very limited.
-Even the hello world program below would return an error in our first runner.
+Even the hello world program below would return an error in the first runner.
 
 ```eyg
 perform Log("Hello, world!")
 ```
 
-Let's create a runner that allows scripts log messages during their execution.
+Create a runner that allows scripts to log messages during their execution.
 
 ```gleam
 import eyg/parser
@@ -118,12 +118,12 @@ In this case resume with the unit value.
 Unit is an empty record and the EYG equivalent of a Nil.
 
 This runner only handles the `Log` effect.
-For all other effects we correctly return the break as an error.
+For all other effects, return the break as an error.
 This is what makes EYG safe for scripting, it is not possible for someone to write a program that reads the file system or talks to the internet unless given explicit permission through an effect.
 
 This is what it means for EYG to have managed effects.
 
-## Effects aren't side effects, unless we want them to be.
+## Effects aren't side effects — unless you want them to be.
 
 Our previous runner directly mapped `Log` effects to an io write.
 The EYG script didn't require this, all that is required is that a handler exists that accepts a string an resumes the script.
@@ -171,7 +171,7 @@ This next runner handles `Log` effects by collecting all the logged messages wit
 With EYG it's easy to create runners for lots of environments with specific effects. 
 However, there are some effects that look the same in many environments.
 The `touch_grass` package defines reusable logic for these common effects.
-For example let's add our second effect.
+For example, add a second effect.
 
 ```gleam
 import eyg/parser
@@ -226,7 +226,7 @@ Using encode and decode from the `touch_grass/fetch` module will ensure that you
 
 ## Typing effects
 
-Right at the top I called EYG type safe yet have not mentioned about type checking.
+The introduction called EYG type safe; type checking has not been mentioned yet.
 The runners so far have all returned a result to handle the case of the program erroring.
 
 EYG implements sound structural type inference including inference of all effect types.
@@ -255,3 +255,10 @@ pub fn check(source){
 
 This function type checks the source in an environment with only the `Log` effect.
 `infer.unpure()` will allow any effect, useful for checking libraries where you don't yet know the context they will run in.
+
+## Where next
+
+- [embedding in erlang](embedding-eyg-in-erlang-programs) — the same toolkit
+  from Erlang.
+- [cli effects reference](cli-effects-reference) — the effect set the CLI
+  embeds handle.

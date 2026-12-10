@@ -10,6 +10,11 @@ EYG separates the **declaration** of an effect (in your script:
 The CLI in this repository ([`packages/gleam_cli`](https://github.com/CrowdHailer/eyg-lang/tree/main/packages/gleam_cli))
 implements the effects below.
 
+Examples on this page perform effects, so verify them with `eyg run -c '
+<code>'`; `eyg eval` does not run effects. `Abort` is handled by the runtime
+rather than listed as an effect below, so snippets that perform `Abort`
+pass `eyg run` but not `eyg check`.
+
 ## File system
 
 Relative filesystem paths are resolved from directory of the source expression that performs the effect.
@@ -331,19 +336,24 @@ crashing the host runtime.
 
 ## Authenticated services
 
-Each of these performs a [spotless](https://hex.pm/packages/spotless) OAuth
-flow the first time it's used and caches the token. The lift / lower shape
-matches `Fetch`, but the request is rewritten to point at the service's API
-host with the bearer token attached.
+The CLI has no authenticated-service effects: `perform GitHub(...)`,
+`perform DNSimple(...)` and similar fail with `unhandled effect`.
 
-| Effect | Host |
-|---|---|
-| `GitHub` | `api.github.com` |
-| `Netlify` | `api.netlify.com` |
-| `DNSimple` | `api.dnsimple.com` |
-| `Vimeo` | `api.vimeo.com` |
+The eyg.run web runtime instead provides OAuth-managed service effects via
+[spotless](https://hex.pm/packages/spotless): the first use performs the
+OAuth flow and caches the token, and the request is rewritten to the
+service's API host with the bearer token attached. The web runtime supports
+`DNSimple`, `GitHub` and `Vimeo`; see the
+[integration guides](github) for each service.
+
+From the CLI, call a service API directly with `Fetch` and supply the token
+yourself — for example, read it from the environment:
 
 ```eyg
+let token = match perform Env("GITHUB_TOKEN") {
+  Some(token) -> { token }
+  None({}) -> { !never(perform Abort("GITHUB_TOKEN is not set")) }
+}
 let request = {
   method: GET({}),
   scheme: HTTPS({}),
@@ -351,8 +361,17 @@ let request = {
   port: None({}),
   path: "/user",
   query: None({}),
-  headers: [],
+  headers: [{key: "authorization", value: !string_append("Bearer ", token)}],
   body: !string_to_binary("")
 }
-perform GitHub(request)
+match perform Fetch(request) {
+  Ok({status, body}) -> { status }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
 ```
+
+## Where next
+
+- [builtins reference](builtins-reference) — pure runtime functions.
+- [advanced effects](advanced-effects) — handling effects in your programs.
+- [writing scripts](writing-scripts) — packaging effects into scripts.

@@ -125,32 +125,24 @@ Publish a release with:
 eyg publish package-name path/to/file.eyg
 ```
 
-The current CLI chooses a signatory implicitly:
+The current CLI requires exactly one local signatory when publishing. If
+more than one is configured, publishing fails with:
 
+```
+Multiple signatories created; publishing requires exactly one local
+signatory. Run 'eyg signatory list' to inspect them.
+```
 
-There is currently no flag to select among multiple signatories. Do not work
-around this by repeatedly moving credential files; explicit selection is part
-of the roadmap below.
+There is no flag to select among multiple signatories yet. Do not work around
+this by repeatedly moving credential files.
 
-## Roadmap
+## Planned commands
 
-Signatory management should be possible without reading or moving credential
-files directly. The complete proposed user-facing command set is:
+Explicit signatory selection (`eyg publish --signatory`), backup/restore and
+key management commands are not available yet; they are tracked in the
+project's internal roadmap.
 
-| Command | Purpose | Status |
-|---|---|---|
-| `eyg signatory initial <name>` | Create and register a signatory, refusing to replace an existing alias. | Available; collision check required |
-| `eyg publish --signatory <name> <package> <file>` | Explicitly choose the signer when publishing. | Required |
-| `eyg signatory rename <name> <new-name>` | Change the local alias without changing the principal. | Required |
-| `eyg signatory backup <name> <file>` | Create a protected, portable credential backup. | Required |
-| `eyg signatory restore <file> [<name>]` | Restore a backup, optionally under a new local alias. | Required |
-| `eyg signatory remove <name>` | Remove local credentials after warning about the last copy. | Required |
-| `eyg signatory key add <name>` | Add and store a new signing key in the signatory history. | Required |
-| `eyg signatory key list <name>` | List key identifiers and their status without private data. | Required |
-| `eyg signatory key revoke <name> <key>` | Revoke a signing key while another authorised key remains. | Required |
-| `eyg signatory key rotate <name>` | Add a replacement key and revoke the previous key safely. | Required |
+## Where next
 
-Backup and restore commands must avoid writing private keys to standard output,
-must create files with owner-only permissions, and should support encrypted
-backups. Removal and key revocation must clearly distinguish local credential
-changes from persistent hub history.
+- [syntax](eyg-syntax-guide) — package references and publishing.
+- [writing scripts](writing-scripts) — what signatories sign.

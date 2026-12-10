@@ -51,8 +51,10 @@ greet("world")
 '
 ```
 
-A program that performs no effect of its own exits non-zero under `eyg run` —
-if it printed nothing, you hear about it.
+`eyg run` executes a program for its effects; anything you want to see on
+screen must go through `StandardOut` (or another I/O effect). To write a
+reusable program that takes arguments and returns an exit status, write a
+script module — see [writing scripts](writing-scripts).
 
 ## Deciding things
 

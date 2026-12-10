@@ -1,22 +1,77 @@
 ---
 name: ollama
-description: Manage a running ollama instance; start stop and list active models
+description: Talk to a locally running Ollama instance from EYG scripts using Fetch.
 updated: 2026-12-10
 group: Integrations
 order: 530
 ---
+
 # Ollama
 
-Ollama exposes an API to manage it.
-The default port for a locally running ollama instance is 11434.
-An index to the Ollama documentation is available at https://docs.ollama.com/llms.txt
+[Ollama](https://docs.ollama.com/) serves language models over a local HTTP
+API; the default address is `http://localhost:11434`. EYG calls it with the
+`Fetch` effect — there is no managed Ollama effect.
 
-## Procedure
+These snippets assume an Ollama instance is running locally. Start one with
+`ollama serve`, then verify with `eyg run -c '<code>'`.
 
-When a user requests information about ollama follow the following steps.
+## Check the server
 
-1. Check that you can access the server by making a GET to the version endpoint
-  `GET http://localhost:11434/api/version`
-2. If access is denied check the location of the server with the user.
-3. ALWAYS fetch the documentation index from https://docs.ollama.com/llms.txt
-4. ALWAYS fetch the documentation that relates to the users query.
+The version endpoint is the cheapest health check:
+
+```eyg
+let request = {
+  method: GET({}),
+  scheme: HTTP({}),
+  host: "localhost",
+  port: Some(11434),
+  path: "/api/version",
+  query: None({}),
+  headers: [],
+  body: !string_to_binary("")
+}
+
+match perform Fetch(request) {
+  Ok({status, body}) -> {
+    let text = match !string_from_binary(body) {
+      Ok(text) -> { text }
+      Error(_) -> { !never(perform Abort("response is not utf-8")) }
+    }
+    let _ = perform StandardOut(
+      !string_append(!string_append("status ", !int_to_string(status)), "\n")
+    )
+    text
+  }
+  // No server listening? Fetch fails with a network error; check the
+  // address and port, or start Ollama with `ollama serve`.
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+A running server answers `200` with JSON like `{"version":"0.1.29"}`.
+
+## List models
+
+`GET /api/tags` returns the models pulled on the machine:
+
+```eyg
+let request = {
+  method: GET({}),
+  scheme: HTTP({}),
+  host: "localhost",
+  port: Some(11434),
+  path: "/api/tags",
+  query: None({}),
+  headers: [],
+  body: !string_to_binary("")
+}
+perform Fetch(request)
+```
+
+Decode the response with the [json package](json); the API documentation
+lists the remaining endpoints (`/api/generate`, `/api/chat`, `/api/pull`).
+
+## Where next
+
+- [http fetch](http-fetch) — the request builder API that wraps `Fetch`.
+- [json](json) — decoding the JSON responses.

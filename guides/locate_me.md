@@ -1,32 +1,31 @@
 ---
 name: locate me
-description: When a user makes a location specific query (what is the weather tomorrow) or asks for anything relative to their location.
+description: Get the requester's approximate location from their IP address.
 updated: 2026-12-10
 group: Effects
 order: 250
 ---
 
-# Locate Me Skill
+# Locate me
 
-Get the user's location information for location-specific queries. Uses the ipinfo.io service to determine basic location data including city, region, country, and coordinates.
+Some queries are location-specific ("what is the weather tomorrow?").
+The [ipinfo.io](https://ipinfo.io/developers) service resolves the
+requester's public IP address to a city, region, country and coordinates.
+No API key is required for basic usage (limited to 1000 requests/day).
 
-The service is documented at https://ipinfo.io/developers
+Requests are built with the standard package's HTTP API and the response
+is decoded with `@json`. The example below type checks with `eyg check`;
+run it with `eyg run` (it performs an HTTP fetch).
 
-Requests to the service should be made using EYG scripts with the standard HTTP library.
-
-ALWAYS load the `write-eyg` skill before creating a function.
-ALWAYS load the `decoding-json` skill when parsing the response.
-NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
-
-## Example Usage
+## Getting the location
 
 ```eyg
-let {http: http, result: result, string: string} = @standard
+let http = @standard.http
+let string = @standard.string
 let {parse: parse, decode: decode} = @json
 
 let get_location = (_) -> {
-  let request = http.get("ipinfo.io")
-  let request = http.path(request, "/json")
+  let request = http.path(http.get("ipinfo.io"), "/json")
   match http.send(request) {
     Ok({body: body}) -> {
       match string.from_binary(body) {
@@ -39,50 +38,41 @@ let get_location = (_) -> {
             let loc = decode.field("loc", decode.string, decoded)
             {city: city, region: region, country: country, ip: ip, loc: loc}
           })
-          match parse(json_string, decoder) {
-            Ok(location) -> { location }
-            Error(err) -> { {error: err} }
-          }
+          parse(json_string, decoder)
         }
-        Error(_) -> { {error: "failed to read response body"} }
+        Error(_) -> { Error("failed to read response body") }
       }
     }
-    Error(err) -> { {error: "failed to fetch location"} }
+    Error(err) -> { Error("failed to fetch location") }
   }
 }
-
-let get_city = (_) -> {
-  match get_location({}) {
-    {error: err} -> { "Unknown" }
-    location -> { location.city }
-  }
-}
-
-{get_location: get_location, get_city: get_city}
 ```
 
-## Available Functions
+`get_location` returns `Ok({city, region, country, ip, loc}) | Error(reason)`:
 
-### get_location
-Fetches complete location information from ipinfo.io.
+- `city` — the city name.
+- `region` — the region/state/province.
+- `country` — the country code (e.g. `"US"`, `"GB"`).
+- `ip` — the public IP address.
+- `loc` — latitude and longitude as `"lat,lon"`.
 
-**Returns:** A record with the following fields on success:
-- `city`: The city name
-- `region`: The region/state/province
-- `country`: The country code (e.g., "US", "GB")
-- `ip`: The public IP address
-- `loc`: Latitude and longitude as "lat,lon" string
+## Using the city
 
-On error, returns `{error: "error message"}`
+```eyg
+let get_city = (_) -> {
+  match get_location({}) {
+    Ok(location) -> { location.city }
+    Error(_) -> { "Unknown" }
+  }
+}
+```
 
-### get_city
-Convenience function that returns just the city name.
+`get_city` returns the city name, or `"Unknown"` when the lookup fails.
+Feed the city into a weather request or any other location-aware step.
 
-**Returns:** The city name as a string, or "Unknown" on error.
+## Response format
 
-## Response Format
-
-The ipinfo.io service returns JSON with the following structure:
+The `/json` endpoint returns:
 
 ```json
 {
@@ -96,39 +86,9 @@ The ipinfo.io service returns JSON with the following structure:
 }
 ```
 
-## Error Handling
+Only the fields listed above are decoded; unknown fields are ignored.
 
-The skill handles errors at multiple levels:
-1. HTTP request failures (network issues)
-2. Response body parsing failures
-3. JSON decoding failures
+## Where next
 
-All errors return a record with an `error` field containing a descriptive message.
-
-## Usage Examples
-
-**Get full location info:**
-
-```eyg
-let location = get_location({})
-```
-
-**Get just the city:**
-
-```eyg
-let city = get_city({})
-```
-
-**Use in weather queries:**
-
-```eyg
-let city = get_city({})
-// Then use city to fetch weather data
-```
-
-## Notes
-
-- No API key is required for basic usage (limited to 1000 requests/day)
-- The service uses the request's IP address to determine location
-- For more detailed location data, consider upgrading to a paid ipinfo.io plan
-- All requests use HTTPS automatically through the standard HTTP library
+- [http fetch](http-fetch) — the request builder API used above.
+- [json](json) — decoding JSON responses in detail.

@@ -51,7 +51,7 @@ Start an Erlang shell, with this module loaded, and run your first scripts.
 This is everything needed to run any self-contained, pure EYG program.
 We will add two affordances that make it easier to work with.
 
-First we will pretty print the errors.
+First, pretty print the errors.
 Each EYG package has its own pretty printing functions.
 The code below will handle formatting parser errors as well as runtime values and errors.
 The return value from this function is now a binary that can be presented to the user.
@@ -83,7 +83,7 @@ debug_interpreter_error({Reason, Span, _, _}, Code) ->
   ).
 ```
 
-All the examples in this guide we are running from the erlang shell so it's convenient for our run function to accept charlists as well as binaries.
+All the examples in this guide run from the Erlang shell, so it is convenient for the run function to accept charlists as well as binaries.
 
 ```erlang
 run(Code) when is_list(Code) ->
@@ -106,7 +106,7 @@ hint: check the variable name or add a `let` binding before it is used
 ## Effects
 
 EYG programs in this first runner cannot perform any side effect.
-This is already good enough for a configuration script but for anything more we need to add effects.
+This is already good enough for a configuration script, but for anything more, effects need to be added.
 Running a simple hello world currently fails.
 
 ```eyg
@@ -216,3 +216,10 @@ If type checking succeeds, run the program; otherwise, return the formatted diag
 
 You now have an EYG scripting environment that checks programs before running them and has the full power of Erlang available for implementing effects.
 To expose more of your application, add effect handlers and their corresponding types to the inference context.
+
+## Where next
+
+- [embedding in gleam](embedding-eyg-in-gleam-programs) — the same toolkit
+  from Gleam.
+- [cli effects reference](cli-effects-reference) — the effect set to handle
+  next.

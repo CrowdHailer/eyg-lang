@@ -8,14 +8,12 @@ order: 260
 
 # Fetch resources via HTTP
 
-HTTP functionality is build into the standard package.
+HTTP functionality is built into the standard package.
 The package separates building requests from sending them to a server.
 A client should create pure functions for building requests for each server operation.
+All the builder functions create requests that use https.
 
-
-Example 1. fetching a page from the bbc.
-
-## Example 1
+## Example 1: fetching a page
 
 ```eyg
 let http = @standard.http
@@ -44,9 +42,14 @@ let post_to_example = (path, body) -> {
   let request = http.path(request, path)
   let request = http.header(request, "content-type", "application/json")
   let request = http.body(request, string.to_binary(body))
+  request
 }
 
 let response = result.expect(http.send(post_to_example("/comment", "EYG is great!")), "failed to submit comment")
 ```
 
-All the builder functions create requests that use https.
+## Where next
+
+- [CLI effects reference](cli-effects-reference) — `Fetch` is the runtime
+effect `http.send` builds on; this page documents the package API.
+- [locate me](locate-me) — a worked example decoding a JSON response.

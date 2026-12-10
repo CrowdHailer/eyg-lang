@@ -35,7 +35,10 @@ slug: optional; derived from name when absent
 - **Short paragraphs, no filler.** Prefer trimming and linking over adding
   prose. Do not restate what adjacent guides already say.
 - **Examples before explanation** where the example is short. Examples must be
-  real EYG (`eyg eval -c '<code>'` runs them); never pseudo-code.
+  real EYG: pure examples run under `eyg eval -c '<code>'`; examples that
+  perform effects run under `eyg run -c '<code>'` (and say so). Never
+  pseudo-code. Note that `eyg check` does not accept top-level `perform
+  Abort` — the runtime handles `Abort` outside the checked effect context.
 
 ## Voice
 
@@ -62,3 +65,8 @@ template. Every entry documents, in this order:
   when the service changes.
 - Cross-link: every guide links to the guides a reader would visit next, so no
   two guides are more than two clicks apart.
+
+## Where next
+
+- [error index](error-index) — the corpus that keeps error messages honest.
+- [syntax](eyg-syntax-guide) — the language the examples are written in.

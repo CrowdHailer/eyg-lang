@@ -5,6 +5,11 @@ group: Effects
 order: 210
 ---
 
+# Advanced effects
+
+Effects are declared with `perform`; this page covers patterns for
+*handling* effects — intercepting them with state and returning control.
+
 ## Stateful handlers
 
 ### Getting started
@@ -146,3 +151,20 @@ When `f` is called its effects are unified with the effects in the current funct
 This results in a recursive type trying to be constructed.
 
 It is recommended not to return functions from effects because of this.
+
+## Companion files
+
+The full examples on this page are also checked into the repository
+(they type check with `eyg check`):
+
+- [`stateful_handler.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/guides/advanced_effects/stateful_handler.eyg) — the `Increment` counter.
+- [`generic_stateful_handler.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/guides/advanced_effects/generic_stateful_handler.eyg) — an `Update` transform effect.
+- [`shared_stateful_handler.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/guides/advanced_effects/shared_stateful_handler.eyg) — shared state via a `State` effect.
+- [`function_from_effect.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/guides/advanced_effects/function_from_effect.eyg) — the recursive-type failure above.
+
+## Where next
+
+- [cli effects reference](cli-effects-reference) — the effects handlers
+  intercept.
+- [writing tests with aok](writing-tests-with-aok) — deterministic tests via
+  effect expectations.
