@@ -11,11 +11,6 @@ import envoy
 import eyg/hub/cache
 import gleam/dict
 import gleam/erlang/process
-import gleam/option.{None, Some}
-import gleam/result
-import ogre/origin
-import overlay/llm/provider
-import overlay/llm/provider/ollama
 import simplifile
 
 /// Shared runtime configuration for the service and one-shot dev commands.
@@ -24,20 +19,7 @@ import simplifile
 pub fn setup(bucket) {
   let slack_token = envoy.get("SLACK_BOT_TOKEN")
   let discord_token = envoy.get("DISCORD_BOT_TOKEN")
-  let llm = case envoy.get("OLLAMA_API_KEY"), envoy.get("OLLAMA_ORIGIN") {
-    Ok(token), _ if token != "" ->
-      Some(provider.Llm(provider.Ollama(ollama.cloud(token)), "glm-5.3:cloud"))
-    _, Ok(at) ->
-      case origin.from_string_strict(at) {
-        Ok(at) ->
-          Some(provider.Llm(
-            provider.Ollama(ollama.Config(origin: at, api_key: None)),
-            envoy.get("OLLAMA_MODEL") |> result.unwrap("llama3.2"),
-          ))
-        Error(_) -> None
-      }
-    _, _ -> None
-  }
+  let llm = config.llm()
   let assert Ok(hub) = config.hub()
   let secrets = case discord_token {
     Ok(token) -> dict.from_list([#("DISCORD_BOT_TOKEN", token)])

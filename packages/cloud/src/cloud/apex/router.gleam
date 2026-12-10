@@ -1,5 +1,6 @@
 import cloud/apex/api/server
 import cloud/apex/boxes
+import cloud/apex/chats
 import cloud/apex/identity
 import cloud/apex/secrets
 import cloud/apex/terminals
@@ -82,6 +83,31 @@ pub fn route(context) {
   |> controller.post("/terminals/:id/clear", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.clear(ctx.request, id, context)
+  })
+  |> controller.get("/llms", fn(ctx) { chats.llms(ctx.request, context) })
+  |> controller.get("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.list(ctx.request, box, context)
+  })
+  |> controller.post("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.start(ctx.request, box, context)
+  })
+  |> controller.get("/chats/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.get(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/messages", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.send(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/cancel", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.cancel(ctx.request, id, context)
+  })
+  |> controller.get("/chats/:id/arriving", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.arriving(ctx.request, id, context)
   })
   |> controller.build
 }

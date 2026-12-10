@@ -1,9 +1,11 @@
 import bucket
 import envoy
 import gleam/int
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import gleam/result.{try}
 import ogre/origin
+import overlay/llm/provider
+import overlay/llm/provider/ollama
 
 pub type Config {
   Config(
@@ -12,6 +14,8 @@ pub type Config {
     postgres: Postgres,
     hub: origin.Origin,
     port: Int,
+    // The llm chats can be with, if there is one.
+    llm: Option(provider.Llm),
   )
 }
 
@@ -71,5 +75,24 @@ pub fn from_env() {
   use postgres <- try(postgres())
   use hub <- try(hub())
   use port <- try(envoy.get("PORT") |> result.unwrap("8080") |> int.parse)
-  Ok(Config(secret_key_base:, bucket:, postgres:, hub:, port:))
+  Ok(Config(secret_key_base:, bucket:, postgres:, hub:, port:, llm: llm()))
+}
+
+/// The llm is Ollama's cloud when `OLLAMA_API_KEY` is set, or an Ollama at `OLLAMA_ORIGIN`
+/// with the model `OLLAMA_MODEL`. Without either there is no llm.
+pub fn llm() -> Option(provider.Llm) {
+  case envoy.get("OLLAMA_API_KEY"), envoy.get("OLLAMA_ORIGIN") {
+    Ok(token), _ if token != "" ->
+      Some(provider.Llm(provider.Ollama(ollama.cloud(token)), "glm-5.3:cloud"))
+    _, Ok(at) ->
+      case origin.from_string_strict(at) {
+        Ok(at) ->
+          Some(provider.Llm(
+            provider.Ollama(ollama.Config(origin: at, api_key: None)),
+            envoy.get("OLLAMA_MODEL") |> result.unwrap("llama3.2"),
+          ))
+        Error(_) -> None
+      }
+    _, _ -> None
+  }
 }

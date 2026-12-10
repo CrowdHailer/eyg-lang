@@ -250,6 +250,76 @@ pub fn clear_terminal_response(response: response.Response(BitArray)) {
   expect(response, 200, schema.cursor_decoder())
 }
 
+// chats
+
+pub fn llms_operation(token) {
+  operation.get("/llms")
+  |> authenticate(token)
+}
+
+pub fn llms_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.llms_decoder())
+}
+
+/// Start a chat in the box by sending the llm a message, the response is after the llm replies.
+pub fn start_chat_operation(token, box, llm, message) {
+  operation.post("/boxes/" <> box <> "/chats")
+  |> authenticate(token)
+  |> set_json(schema.start_chat_to_json(schema.StartChat(llm:, message:)))
+}
+
+pub fn start_chat_response(response: response.Response(BitArray)) {
+  expect(response, 201, schema.chat_decoder())
+}
+
+pub fn list_chats_operation(token, box) {
+  operation.get("/boxes/" <> box <> "/chats")
+  |> authenticate(token)
+}
+
+pub fn list_chats_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.chats_decoder())
+}
+
+pub fn get_chat_operation(token, id) {
+  operation.get("/chats/" <> id)
+  |> authenticate(token)
+}
+
+pub fn get_chat_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.chat_decoder())
+}
+
+/// Send a message to the chat.
+/// The response is the reply, or `202` if the chat was replying and the message is part of that reply.
+pub fn send_message_operation(token, id, message) {
+  operation.post("/chats/" <> id <> "/messages")
+  |> authenticate(token)
+  |> set_json(schema.send_message_to_json(schema.SendMessage(message:)))
+}
+
+pub fn send_message_response(response: response.Response(BitArray)) {
+  case response.status {
+    202 -> Ok(option.None)
+    _ ->
+      expect(response, 200, schema.reply_decoder()) |> result.map(option.Some)
+  }
+}
+
+pub fn cancel_chat_operation(token, id) {
+  operation.post("/chats/" <> id <> "/cancel")
+  |> authenticate(token)
+}
+
+pub fn arriving_operation(token, id) {
+  operation.get("/chats/" <> id <> "/arriving")
+  |> authenticate(token)
+}
+
+pub fn arriving_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.arriving_decoder())
+}
+
 // The body of a response with the status.
 fn expect(response: response.Response(BitArray), status, decoder) {
   case response.status == status {

@@ -1,6 +1,7 @@
 import cloud/access
 import cloud/apex/context
 import cloud/apex/router
+import cloud/assistance/live
 import cloud/compute/terminal
 import cloud/config
 import cloud/identity
@@ -8,6 +9,7 @@ import cloud/storage
 import cloud/storage/db/pool
 import cloud/storage/vault
 import gleam/crypto
+import gleam/dict
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
 import gleam/http/request
@@ -61,12 +63,15 @@ pub fn apex_context() {
   let assert Ok(bucket) = config.bucket()
   let assert True = is_local(bucket.credentials.host)
     as "Cloud tests require the local S3 service (.env.local)"
+  let assert Ok(live) = live.start()
   context.Context(
     secret_key_base: int.to_string(int.random(1_000_000_000)),
     conn: conn(),
     bucket:,
     hub: hub(),
     terminals: terminals(),
+    llms: dict.new(),
+    live:,
   )
 }
 

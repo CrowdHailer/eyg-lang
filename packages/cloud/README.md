@@ -25,6 +25,10 @@ S3_SECRET_ACCESS_KEY=
 EYG_ORIGIN=https://eyg.run
 # optional, default to 8080
 PORT=8080
+# optional, the llm chats are with is Ollama's cloud with a key, or an Ollama at an origin
+OLLAMA_API_KEY=
+OLLAMA_ORIGIN=
+OLLAMA_MODEL=
 ```
 
 The service does not apply migrations, it does not have the credentials to change the schema.
