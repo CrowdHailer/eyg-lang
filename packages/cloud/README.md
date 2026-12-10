@@ -8,6 +8,21 @@ Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
 running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
 storage checks, and resetting local data.
 
+## Terminal interface
+
+The `cloud_client` package is a terminal interface that runs in the browser, built with etui and lustre.
+It only uses the API, the token is kept in the browser.
+
+- Sign in, or make an account.
+- The boxes of the organisation: `n` makes a box, `s` shows the organisation's secrets and `o` signs out.
+- In a box: `t` opens a new terminal, `a` a new chat and `f` shows the files.
+  A terminal is attached when its first code runs and a chat starts when its first message is sent.
+- Files: `↑↓` or `j k` move, `enter`, `→` or `l` opens, `←` or `h` goes up, `g` and `G` go to the top and bottom,
+  a letter jumps to the next entry starting with it and `~` returns to the root. A web page is shown beside the files.
+- A terminal: `enter` runs the draft, `shift+enter` starts a new line, `↑` with nothing written recalls earlier code,
+  `tab` switches to the structural editor and `ctrl+x` halts what is running.
+- A chat: `enter` sends, a message sent while the chat is replying is added to that reply, `ctrl+x` cancels.
+
 ## Configuration
 
 ```sh
@@ -53,6 +68,7 @@ A terminal is attached to a box and runs the code sent to it one piece at a time
 Code is sent after a cursor, the sequence of the last event of the terminal the caller has seen, code sent after an older cursor is rejected.
 Submitting code replies `202 Accepted` with the sequence of its event as soon as the code is recorded, it then runs in the terminal's process.
 `GET /terminals/:id/events` streams the events of a terminal as server sent events, after the `Last-Event-ID` header or the `after` query parameter.
+The browser client reads the stream with `fetch`, an `EventSource` cannot send the token in a header.
 Each terminal has one process, kept in a registry under the application's supervisor and started when it is first used.
 Code that ends with assignments leaves its variables for the code sent after it.
 Its events record the code and the responses to its requests, the variables are found by running earlier code again with the recorded responses.
