@@ -1,0 +1,16 @@
+---
+version: 2.0.2
+title: highlighting_covers_token_classes_test
+file: ./test/eyg/cli/tui/view_test.gleam
+test_name: highlighting_covers_token_classes_test
+---
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+> [36mlet [0m[33mgreeting[0m = [32m"hello"[0m                                                        
+  [36mlet [0m[33mn[0m = [35m42[0m                                                                    
+  [36mlet [0m[33mx[0m = [7;1mVacant[0m                                                                
+  [36mlet [0m[33mbad[0m = [4m[58:2::255:0:0m{}.nope[0m                                                             
+  [2m...[0m                                                                           
+[31m!2 [0m· [33mneeds: 0[0m                                                                   
