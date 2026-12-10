@@ -4,6 +4,10 @@ import cloud/identity
 import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import gleam/pair
 import gleam/string
 import pog
 import youid/uuid
@@ -118,4 +122,50 @@ fn has_session(conn, session: identity.Session) -> Bool {
     |> pog.returning(decode.field(0, decode.bool, decode.success))
     |> pog.execute(conn)
   exists
+}
+
+pub fn the_history_of_a_user_records_signing_in_and_out_test() {
+  let context = helpers.context()
+  let email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let assert Ok(#(user_id, _)) = identity.sign_up(context.conn, email, password)
+  let assert Ok(_) = identity.sign_in(context.conn, email, password)
+  assert identity.sign_in(context.conn, email, "wrong")
+    == Error(identity.InvalidCredentials)
+  // An email no user has is not recorded.
+  assert identity.sign_in(context.conn, "x" <> email, password)
+    == Error(identity.InvalidCredentials)
+  let assert Ok(session) = identity.sign_in(context.conn, email, password)
+  let assert Ok(Nil) = identity.sign_out(context.conn, session.session_token)
+  // Signing out again records nothing.
+  let assert Ok(Nil) = identity.sign_out(context.conn, session.session_token)
+
+  let assert Ok(history) = identity.history(context.conn, user_id)
+  assert list.map(history, pair.second)
+    == [
+      identity.SignedUp,
+      identity.SignedIn,
+      identity.SignInFailed,
+      identity.SignedIn,
+      identity.SignedOut,
+    ]
+  let times = list.map(history, pair.first)
+  assert list.sort(times, int.compare) == times
+}
+
+pub fn sessions_started_at_the_same_time_are_each_recorded_test() {
+  let context = helpers.context()
+  let email = uuid.to_string(uuid.v4()) <> "@example.com"
+  let assert Ok(#(user_id, hash)) =
+    identity.sign_up(context.conn, email, password)
+  let done = process.new_subject()
+  list.each(list.repeat(Nil, 10), fn(_) {
+    process.spawn(fn() {
+      process.send(done, identity.issue_session(context.conn, user_id, hash))
+    })
+  })
+  list.each(list.repeat(Nil, 10), fn(_) {
+    let assert Ok(Ok(_)) = process.receive(done, 5000)
+  })
+  let assert Ok(history) = identity.history(context.conn, user_id)
+  assert 11 == list.length(history)
 }
