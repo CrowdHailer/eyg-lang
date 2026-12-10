@@ -17,7 +17,7 @@ import unixfs/mfs
 pub fn list(request, context: context.Context) {
   // authorization picks active organisation
   use organisation <- server.authorize(request, context)
-  let context = storage.new(context.conn, organisation, context.bucket)
+  let context = context.storage(context, organisation)
   case compute.list_boxes(context) {
     Ok(boxes) ->
       server.json(
@@ -45,7 +45,7 @@ pub fn list(request, context: context.Context) {
 
 pub fn create(request, context) {
   use organisation <- server.authorize(request, context)
-  let context = storage.new(context.conn, organisation, context.bucket)
+  let context = context.storage(context, organisation)
   use payload <- server.read_json(request, schema.create_box_decoder())
   case compute.create_named_box(context, payload.name) {
     Ok(id) ->
@@ -68,7 +68,7 @@ pub fn revisions(
   context: context.Context,
 ) -> response.Response(_) {
   use organisation <- server.authorize(request, context)
-  let context = storage.new(context.conn, organisation, context.bucket)
+  let context = context.storage(context, organisation)
   case storage.get_box_revisions(context, box_id) {
     Ok(revisions) ->
       server.json(schema.revisions_to_json(schema.Revisions(revisions:)), 200)
@@ -79,7 +79,7 @@ pub fn revisions(
 /// Return a file's bytes or a directory's UnixFS block from a snapshot.
 pub fn get_entry(request, cid, path, context) {
   use organisation <- server.authorize(request, context)
-  let context = storage.new(context.conn, organisation, context.bucket)
+  let context = context.storage(context, organisation)
   case file_system.parse_root(cid) {
     Ok(root) ->
       case storage.run(context, mfs.read_entry(root, path)) {
@@ -103,7 +103,7 @@ pub fn get_entry(request, cid, path, context) {
 
 pub fn write_file(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
-  let store = storage.new(context.conn, organisation, context.bucket)
+  let store = context.storage(context, organisation)
   use bytes <- server.read_body(request)
   box_response(
     compute.edit_file(store, context.hub, ref, compute.write(_, path, bytes)),
@@ -112,7 +112,7 @@ pub fn write_file(request, ref, path, context: context.Context) {
 
 pub fn delete(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
-  let store = storage.new(context.conn, organisation, context.bucket)
+  let store = context.storage(context, organisation)
   box_response(
     compute.edit_file(store, context.hub, ref, compute.delete(_, path)),
   )

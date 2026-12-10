@@ -4,11 +4,14 @@ import cloud/file_system
 import cloud/helpers
 import cloud/storage
 import cloud/storage/data/terminals
+import cloud/storage/vault
 import cloud/system
 import eyg/ir/cid as ir_cid
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
 import gleam/bytes_tree
+import gleam/dict
+import gleam/dynamic/decode
 import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/http/response
@@ -21,6 +24,7 @@ import midas/effect
 import mist
 import multiformats/cid/v1
 import ogre/origin
+import pog
 import unixfs/mfs
 
 pub fn create_box_test() {
@@ -204,4 +208,35 @@ pub fn start_a_terminal_with_pure_code_test() {
 fn history(context, terminal) {
   let assert Ok(history) = storage.terminal_history(context, terminal)
   list.map(history, pair.second)
+}
+
+pub fn secrets_are_per_organisation_test() {
+  let context = helpers.context()
+  let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "abc")
+  let assert Ok(Nil) = compute.set_secret(context, "A_KEY", "def")
+  let assert Error(box.Invalid(_)) = compute.set_secret(context, "lower", "x")
+  assert Ok(["A_KEY", "TOKEN"]) == compute.secret_names(context)
+  assert Ok([]) == compute.secret_names(helpers.context())
+  let assert Ok(Nil) = compute.delete_secret(context, "TOKEN")
+  assert Ok(["A_KEY"]) == compute.secret_names(context)
+}
+
+// The database only holds sealed values, a secret sealed with another key is not read.
+pub fn secrets_are_sealed_test() {
+  let context = helpers.context()
+  let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "s3cr3t-value")
+  let assert Ok(payloads) =
+    "SELECT payload::text FROM organisation_events WHERE organisation = $1"
+    |> pog.query
+    |> pog.parameter(pog.text(context.organisation))
+    |> pog.returning(decode.at([0], decode.string))
+    |> pog.execute(context.conn)
+  assert [] != payloads.rows
+  assert !list.any(payloads.rows, string.contains(_, "s3cr3t"))
+  assert Ok(dict.from_list([#("TOKEN", "s3cr3t-value")]))
+    == compute.secrets(context)
+
+  let other = storage.Context(..context, vault: vault.key("another key"))
+  let assert Error(box.Failed(reason)) = compute.secrets(other)
+  assert string.contains(reason, "TOKEN")
 }

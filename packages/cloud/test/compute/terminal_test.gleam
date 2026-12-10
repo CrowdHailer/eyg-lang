@@ -489,6 +489,25 @@ pub fn packages_must_be_pinned_to_a_release_test() {
     submit("@five:1:" <> v1.to_string(other))
 }
 
+pub fn read_secrets_in_a_terminal_test() {
+  let context = helpers.context()
+  let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "s3cr3t")
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start(context, terminal_id)
+  let assert #(cursor, Ok("Some(\"s3cr3t\")")) =
+    send(worker, context, terminal_id, sequence, "perform Env(\"TOKEN\")")
+  let assert #(_, Ok("None({})")) =
+    send(worker, context, terminal_id, cursor, "perform Env(\"OTHER\")")
+  // Reading a secret is not recorded.
+  let assert Ok([
+    #(_, terminals.Attached(..)),
+    #(_, terminals.CodeSubmitted(..)),
+    #(_, terminals.CheckpointCommitted(..)),
+    #(_, terminals.CodeSubmitted(..)),
+    #(_, terminals.CheckpointCommitted(..)),
+  ]) = storage.terminal_history(context, terminal_id)
+}
+
 fn start(context, terminal_id) {
   start_with_hub(context, terminal_id, helpers.hub())
 }

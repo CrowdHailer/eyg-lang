@@ -6,6 +6,7 @@ import cloud/file_system
 import cloud/helpers
 import cloud/identity
 import cloud/storage
+import cloud/storage/vault
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -53,7 +54,13 @@ pub fn create_box_list_revisions_test() {
   assert [written] == revisions.revisions
 
   let assert Ok(#(root, <<>>)) = v1.from_string(written.root)
-  let box_context = storage.new(context.conn, org, context.bucket)
+  let box_context =
+    storage.new(
+      context.conn,
+      org,
+      context.bucket,
+      vault.key(context.secret_key_base),
+    )
   assert Ok(Ok(bytes))
     == storage.run(box_context, file_system.read(root, "/notes/today.txt"))
 

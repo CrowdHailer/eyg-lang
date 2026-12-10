@@ -161,6 +161,21 @@ pub fn revision_to_json(revision: data.Revision) -> json.Json {
   ])
 }
 
+/// The names of an organisation's secrets.
+pub type Secrets {
+  Secrets(names: List(String))
+}
+
+pub fn secrets_decoder() -> decode.Decoder(Secrets) {
+  use names <- decode.field("names", decode.list(decode.string))
+  decode.success(Secrets(names:))
+}
+
+pub fn secrets_to_json(secrets: Secrets) -> json.Json {
+  let Secrets(names:) = secrets
+  json.object([#("names", json.array(names, json.string))])
+}
+
 /// Code as text, or a program built rather than written as DAG-JSON.
 pub type Submission {
   Code(code: String)

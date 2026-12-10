@@ -1,6 +1,7 @@
 import cloud/apex/api/server
 import cloud/apex/boxes
 import cloud/apex/identity
+import cloud/apex/secrets
 import cloud/apex/terminals
 import cloud/compute
 import gleam/bool
@@ -44,6 +45,15 @@ pub fn route(context) {
       _ -> string.split(path, "/")
     }
     boxes.get_entry(ctx.request, cid, path, context)
+  })
+  |> controller.get("/secrets", fn(ctx) { secrets.list(ctx.request, context) })
+  |> controller.put("/secrets/:name", fn(ctx) {
+    let assert Ok(name) = controller.param(ctx, "name")
+    secrets.set(ctx.request, name, context)
+  })
+  |> controller.delete("/secrets/:name", fn(ctx) {
+    let assert Ok(name) = controller.param(ctx, "name")
+    secrets.delete(ctx.request, name, context)
   })
   |> controller.get("/boxes/:id/terminals", fn(ctx) {
     let assert Ok(box) = controller.param(ctx, "id")

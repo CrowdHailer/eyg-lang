@@ -22,7 +22,8 @@ Direct code, agent tools, and triggers use this policy.
 
 ## Secrets
 
-Secrets are per whole workspace.
+Secrets are per organisation, code in any of its boxes reads them with the `Env` effect.
+Values are sealed with a key derived from `SECRET_KEY_BASE` before they are stored, changing it means setting the secrets again.
 
 ## Terminals
 

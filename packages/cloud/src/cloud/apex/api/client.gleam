@@ -1,4 +1,5 @@
 import cloud/apex/api/schema
+import gleam/http
 import gleam/http/response
 import gleam/int
 import gleam/json
@@ -128,6 +129,36 @@ pub fn delete_entry_response(response: response.Response(BitArray)) {
       }
     _ -> Error("unexpected status: " <> int.to_string(response.status))
   }
+}
+
+// secrets
+
+pub fn list_secrets_operation(token) {
+  operation.get("/secrets")
+  |> authenticate(token)
+}
+
+pub fn list_secrets_response(response: response.Response(BitArray)) {
+  case response.status {
+    200 ->
+      case json.parse_bits(response.body, schema.secrets_decoder()) {
+        Ok(secrets) -> Ok(secrets)
+        Error(_) -> Error("failed to decode")
+      }
+    _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
+/// A name is upper case letters, digits and underscores.
+pub fn set_secret_operation(token, name, value) {
+  operation.Operation(..operation.get("/secrets/" <> name), method: http.Put)
+  |> operation.set_body(<<value:utf8>>)
+  |> authenticate(token)
+}
+
+pub fn delete_secret_operation(token, name) {
+  operation.Operation(..operation.get("/secrets/" <> name), method: http.Delete)
+  |> authenticate(token)
 }
 
 // terminals

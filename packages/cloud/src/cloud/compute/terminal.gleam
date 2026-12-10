@@ -45,6 +45,7 @@ import reki
 import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
+import touch_grass/env
 import touch_grass/fetch
 import touch_grass/file_system.{resolve_path} as _
 import touch_grass/file_system/read_file
@@ -316,7 +317,7 @@ pub type Run {
 /// Results and errors are returned as strings
 /// TODO better errors
 /// Code runs with the variables of `scope`, `types` are the types of the variables it leaves, see `check`.
-/// Code reads and writes the files at `root`.
+/// Code reads and writes the files at `root` and reads the organisation's secrets.
 pub fn run(source: Node, cached, scope: Scope, types, root, context) -> Run {
   run_loop(block.execute(source, scope.values), cached, types, root, context)
 }
@@ -383,7 +384,7 @@ pub type Effect {
   Resume(value: state.Value(source.Location), root: v1.Cid)
   // The request is sent once it is committed.
   Fetch(Request(BitArray))
-  // The files cannot be reached, the code stops.
+  // The effect cannot be performed, such as when the files cannot be reached, the code stops.
   Abort(String)
   Unimplemented
 }
@@ -395,7 +396,7 @@ fn perform(effect: computer.Effect, root, context) {
     computer.Cwd -> Resume(v.ok(v.String("/")), root)
     computer.DecodeJson(bytes) -> Resume(decode_json.sync(bytes), root)
     computer.DeleteFile(path: _) -> Unimplemented
-    computer.Env(name: _) -> Unimplemented
+    computer.Env(name:) -> secret(name, root, context)
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
@@ -466,6 +467,20 @@ pub fn new(hub) {
 /// Workers are started under the registry, which is supervised.
 pub fn supervised(terminals: Terminals) {
   reki.supervised(terminals.registry)
+}
+
+// Reading a secret is not recorded, earlier code that is run again reads the secret as it is then.
+fn secret(name, root, context) {
+  case storage.secrets(context) {
+    Ok(secrets) ->
+      case list.key_find(secrets, name) {
+        Ok(Ok(value)) -> Resume(env.encode(Some(value)), root)
+        Ok(Error(Nil)) ->
+          Abort("the secret " <> name <> " cannot be opened, set it again")
+        Error(Nil) -> Resume(env.encode(None), root)
+      }
+    Error(reason) -> Abort(string.inspect(reason))
+  }
 }
 
 // Worker init args

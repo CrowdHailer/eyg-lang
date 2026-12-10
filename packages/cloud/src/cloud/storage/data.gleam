@@ -17,6 +17,9 @@ import youid/uuid
 pub type Event {
   BoxRenamed(box_id: String, name: String)
   BoxFilesystemUpdated(box_id: String, root: v1.Cid)
+  /// The value is sealed, see `storage/vault`.
+  SecretSet(name: String, sealed: String)
+  SecretDeleted(name: String)
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
 
@@ -78,6 +81,21 @@ fn to_row(
       box_id,
       "filesystem_updated",
       json.object([#("root", json.string(v1.to_string(root)))]),
+    )
+    SecretSet(name:, sealed:) -> #(
+      "secrets",
+      organisation,
+      "set",
+      json.object([
+        #("name", json.string(name)),
+        #("sealed", json.string(sealed)),
+      ]),
+    )
+    SecretDeleted(name:) -> #(
+      "secrets",
+      organisation,
+      "delete",
+      json.object([#("name", json.string(name))]),
     )
     MemberRoleSet(user_id:, role:) -> #(
       "self",
@@ -450,4 +468,63 @@ pub fn update_filesystem_then(conn, organisation, box_id, previous, new, then) {
       pog.TransactionRolledBack(error) -> error
     }
   })
+}
+
+/// Record the event after the latest event of its entity, whichever it is.
+/// It conflicts if another writer records an event of the entity at the same time.
+pub fn append_after_latest(conn, organisation, event) {
+  let row = to_row(event, organisation, None)
+  "INSERT INTO organisation_events (organisation, entity_type, entity_id, kind, previous_seq, payload)
+  SELECT $1, $2, $3, $4,
+    (SELECT max(seq) FROM organisation_events WHERE organisation = $1 AND entity_type = $2 AND entity_id = $3),
+    $5::jsonb
+  RETURNING organisation, entity_type, entity_id, kind, seq, previous_seq, payload::TEXT"
+  |> pog.query()
+  |> pog.parameter(pog.text(row.organisation))
+  |> pog.parameter(pog.text(row.entity))
+  |> pog.parameter(pog.text(row.entity_id))
+  |> pog.parameter(pog.text(row.kind))
+  |> pog.parameter(pog.text(json.to_string(row.payload)))
+  |> pog.returning(row_decoder())
+  |> pog.execute(conn)
+  |> result.try(expected)
+}
+
+/// Whether a query failed because another writer extended the same version of an entity first.
+pub fn is_conflict(error: pog.QueryError) -> Bool {
+  case error {
+    pog.ConstraintViolated(constraint: "entity_version_conflict", ..) -> True
+    _ -> False
+  }
+}
+
+/// Add a secret to the organisation, or replace the secret with the same name.
+/// A sealed value stays in the event that set it, deleting a secret only stops it being read.
+pub fn set_secret(conn, organisation, name, sealed) {
+  append_after_latest(conn, organisation, SecretSet(name:, sealed:))
+}
+
+pub fn delete_secret(conn, organisation, name) {
+  append_after_latest(conn, organisation, SecretDeleted(name:))
+}
+
+/// Every secret of the organisation with its sealed value, in order of name.
+pub fn secrets(conn, organisation) {
+  "SELECT name, sealed FROM (
+  SELECT DISTINCT ON (payload->>'name') payload->>'name' AS name, kind, payload->>'sealed' AS sealed
+  FROM organisation_events
+  WHERE organisation = $1 AND entity_type = 'secrets' AND entity_id = $1
+  ORDER BY payload->>'name', seq DESC
+) latest
+WHERE kind = 'set'
+ORDER BY name"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.returning({
+    use name <- decode.field(0, decode.string)
+    use sealed <- decode.field(1, decode.string)
+    decode.success(#(name, sealed))
+  })
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
 }
