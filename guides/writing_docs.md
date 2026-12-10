@@ -48,8 +48,8 @@ Plain, precise, second person. No marketing voice. State rules as rules
 ## Exercise-first guides
 
 Learning guides (`Start here`, `Language`) follow the exercise-first
-pattern — see `.ai-work/docs-survey/praxis-decision.md` for the verdict
-and the preconditions for full praxis-style lessons:
+pattern (the praxis decision note records the verdict and the
+preconditions for full praxis-style lessons):
 
 1. **Show, then ask.** A short verified example, then an exercise that
    asks the reader to predict and verify the result.
