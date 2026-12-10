@@ -36,3 +36,26 @@ pub fn password_credential(email: String) -> pog.Query(PasswordCredential) {
     decode.success(PasswordCredential(user_id:, encoded_hash:))
   })
 }
+
+/// Record a failed sign in after the user's latest event.
+pub fn sign_in_failed(user_id: String) -> pog.Query(Nil) {
+  "INSERT INTO users_events (id, kind, previous_seq, payload)
+  SELECT $1, 'sign_in_failed', MAX(seq), '{}'::jsonb
+  FROM users_events WHERE id = $1"
+  |> pog.query
+  |> pog.parameter(pog.text(user_id))
+}
+
+/// Every event of the user in order, with when it was recorded in microseconds since the Unix epoch, and its kind.
+pub fn events(user_id: String) -> pog.Query(#(Int, String)) {
+  "SELECT (EXTRACT(EPOCH FROM recorded_at) * 1000000)::BIGINT, kind
+  FROM users_events WHERE id = $1
+  ORDER BY seq"
+  |> pog.query
+  |> pog.parameter(pog.text(user_id))
+  |> pog.returning({
+    use at <- decode.field(0, decode.int)
+    use kind <- decode.field(1, decode.string)
+    decode.success(#(at, kind))
+  })
+}

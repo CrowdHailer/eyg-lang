@@ -2,6 +2,7 @@
 ////
 //// Identities are outside of the organisations and roles/permissions within an organisation
 //// For enterprise that wants control of user accounts and/or audit history over logins it is expected they bring their own auth platform.
+//// Otherwise the history of a user's account, signing up, in and out and failed attempts to sign in, is in their events.
 //// In that case they will not make use of the identity domain at all.
 ////
 //// When a user authenticates their session will track a currently selected organisation, or no organisation if they do not yet have one.
@@ -41,6 +42,15 @@ pub type SignInError {
 
 pub type Session {
   Session(user_id: String, session_token: String)
+}
+
+/// What happened to a user's account.
+pub type Event {
+  SignedUp
+  SignedIn
+  SignedOut
+  /// The password was wrong. An attempt with an email no user has is not recorded.
+  SignInFailed
 }
 
 /// Register a user and return their ID.
@@ -91,7 +101,13 @@ pub fn sign_in(
           )
           case matches {
             True -> issue_session(conn, user_id, encoded_hash)
-            False -> Error(InvalidCredentials)
+            False -> {
+              use Nil <- result.try(
+                data.record_sign_in_failed(conn, user_id)
+                |> result.map_error(SignInDatabaseError),
+              )
+              Error(InvalidCredentials)
+            }
           }
         }
         None -> {
@@ -115,6 +131,25 @@ pub fn sign_out(
   data.revoke_auth_session(conn, token_hash(session_token))
 }
 
+/// Every event of the user in order, with when it was recorded in microseconds since the Unix epoch.
+pub fn history(
+  conn: pog.Connection,
+  user_id: String,
+) -> Result(List(#(Int, Event)), pog.QueryError) {
+  use events <- result.map(data.user_events(conn, user_id))
+  list.filter_map(events, fn(event) {
+    let #(at, kind) = event
+    case kind {
+      "signed_up" -> Ok(#(at, SignedUp))
+      "signed_in" -> Ok(#(at, SignedIn))
+      "signed_out" -> Ok(#(at, SignedOut))
+      "sign_in_failed" -> Ok(#(at, SignInFailed))
+      _ -> Error(Nil)
+    }
+  })
+}
+
+/// Start a session of the user, signing in is recorded with it.
 pub fn issue_session(conn: pog.Connection, user_id, verified_hash) {
   let session_token =
     bit_array.base64_url_encode(crypto.strong_random_bytes(32), False)

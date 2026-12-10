@@ -561,14 +561,36 @@ pub fn password_credential(conn, email) {
 
 pub fn create_auth_session(conn, user_id, verified_hash, token_hash) {
   auth_sessions.create(user_id, verified_hash, token_hash)
-  |> pog.execute(conn)
+  |> after_latest_user_event(conn)
   |> result.try(single)
 }
 
 pub fn revoke_auth_session(conn, token_hash) {
   auth_sessions.delete(token_hash)
-  |> pog.execute(conn)
+  |> after_latest_user_event(conn)
   |> result.map(fn(_) { Nil })
+}
+
+pub fn record_sign_in_failed(conn, user_id) {
+  users.sign_in_failed(user_id)
+  |> after_latest_user_event(conn)
+  |> result.map(fn(_) { Nil })
+}
+
+pub fn user_events(conn, user_id) {
+  users.events(user_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+// An event of a user is recorded after their latest event. Another recorded at the same time conflicts,
+// the query is run again after it. A conflict means the other was recorded, so this ends.
+fn after_latest_user_event(query, conn) {
+  case pog.execute(query, conn) {
+    Error(pog.ConstraintViolated(constraint: "user_version_conflict", ..)) ->
+      after_latest_user_event(query, conn)
+    returned -> returned
+  }
 }
 
 pub fn auth_session_user(conn, token_hash) {
