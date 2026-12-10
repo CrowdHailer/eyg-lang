@@ -47,7 +47,17 @@ jobs:
           otp-version: ${{matrix.otp}}
           gleam-version: ${{matrix.gleam}}
           rebar3-version: ${{matrix.rebar3}}
-      - run: gleam deps download
+      - &download-gleam-deps
+        name: Download Gleam dependencies
+        run: |
+          for attempt in 1 2; do
+            if gleam deps download; then
+              exit 0
+            fi
+            echo "Gleam dependency download failed (attempt $attempt/3); retrying in 60 seconds."
+            sleep 60
+          done
+          gleam deps download
         shell: bash # Required for git deps
         working-directory: packages/${{matrix.package}}
       - name: Manifest is in sync
@@ -114,6 +124,7 @@ jobs:
           otp-version: ${{matrix.otp}}
           gleam-version: ${{matrix.gleam}}
           rebar3-version: ${{matrix.rebar3}}
+      - *download-gleam-deps
       - run: gleam build --warnings-as-errors
         working-directory: packages/${{matrix.package}}  
       - run: gleam dev migrate
@@ -170,9 +181,7 @@ jobs:
         with:
           otp-version: ${{matrix.otp}}
           gleam-version: ${{matrix.gleam}}
-      - run: gleam deps download
-        shell: bash # Required for git deps
-        working-directory: packages/${{matrix.package}}
+      - *download-gleam-deps
       - name: Manifest is in sync
         run: git diff --exit-code manifest.toml
         working-directory: packages/${{matrix.package}}
