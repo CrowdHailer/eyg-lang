@@ -1,6 +1,8 @@
 ---
 name: File resolution
 description: How EYG resolves imports and filesystem paths in CLI programs.
+group: Language
+order: 100
 ---
 
 # File Resolution

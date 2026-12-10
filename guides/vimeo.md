@@ -1,8 +1,10 @@
 ---
 name: vimeo
 description: Work with the Vimeo API to manage videos.
----
-# Vimeo API Skill
+updated: 2026-12-10
+group: Integrations
+order: 550
+---# Vimeo API Skill
 
 Work with the Vimeo API to manage videos and users.
 
@@ -11,6 +13,8 @@ Requests to the API should be made using EYG scripts.
 You have no access to a Vimeo API token.
 Instead, the Vimeo effect with operations should be used.
 
+## Rules
+
 ALWAYS load the `write-eyg` skill before creating a function.
 ALWAYS read the API documentation for the endpoints you will use.
 NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
@@ -18,6 +22,8 @@ NEVER guess an endpoint.
 DONT try to decode JSON. Return the JSON content for the llm to handle.
 
 ## Example Usage
+
+## Example
 
 ```eyg
 let get_user_videos = (_) -> {

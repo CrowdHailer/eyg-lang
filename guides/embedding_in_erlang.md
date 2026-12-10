@@ -1,6 +1,8 @@
 ---
 name: Embedding EYG in Erlang programs
 description: Step by step guide to using EYG types, effects and packages from erlang.
+group: Embedding
+order: 410
 ---
 
 This guide adds EYG scripting to an Erlang application `my_counters`.

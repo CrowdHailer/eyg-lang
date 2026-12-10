@@ -1,17 +1,25 @@
 ---
 name: github
 description: Work with the GitHub API to manage repositories, issues, and other resources.
+updated: 2026-12-10
+group: Integrations
+order: 500
 ---
+# GitHub
 
 The GitHub API is documented at https://docs.github.com/llms.txt
 Requests to the API should be made using EYG scripts.
 You have no access to a GitHub API token.
 Instead, the GitHub effect with operations should be used.
 
+## Rules
+
 ALWAYS load the `write-eyg` skill before creating a function.
 ALWAYS read the API documentation for the endpoints you will use.
 NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
 NEVER guess an endpoint.
+
+## Example
 
 For example:
 

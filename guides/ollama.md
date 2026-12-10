@@ -1,11 +1,17 @@
 ---
 name: ollama
 description: Manage a running ollama instance; start stop and list active models
+updated: 2026-12-10
+group: Integrations
+order: 530
 ---
+# Ollama
 
 Ollama exposes an API to manage it.
 The default port for a locally running ollama instance is 11434.
 An index to the Ollama documentation is available at https://docs.ollama.com/llms.txt
+
+## Procedure
 
 When a user requests information about ollama follow the following steps.
 

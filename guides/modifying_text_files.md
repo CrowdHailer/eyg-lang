@@ -1,6 +1,8 @@
 ---
 name: modifying text files
 description: How to write, append to, and patch file contents using the edit module.
+group: Effects
+order: 240
 ---
 
 The guide describes modifying plain text files using the `edit` module.

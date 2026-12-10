@@ -1,0 +1,64 @@
+---
+name: Writing documentation
+description: How EYG guides are structured, written, and kept honest.
+group: Tooling
+order: 320
+---
+
+# Writing documentation
+
+EYG docs aim for *concise skeletons with honest content*: every page has one
+job, every heading earns its place, and every example is real.
+
+## Frontmatter
+
+Every guide starts with frontmatter (required: `name`, `description`):
+
+```
+---
+name: Writing documentation
+description: One sentence, what the reader can do after reading.
+group: Start here | Language | Effects | Tooling | Embedding | Integrations
+order: 10-999 (reading order within a group; unlisted reads last)
+updated: 2026-12-10 (optional; shown as "Last reviewed" on third-party pages)
+slug: optional; derived from name when absent
+---
+```
+
+## Structure
+
+- **One job per page.** A guide that starts explaining a second topic belongs
+  in its own page, linked from the first.
+- **Headings are the skeleton.** A reader skimming headings should get the
+  page's argument. If a section has no heading it is probably too small; if a
+  heading has no content it is probably too big.
+- **Short paragraphs, no filler.** Prefer trimming and linking over adding
+  prose. Do not restate what adjacent guides already say.
+- **Examples before explanation** where the example is short. Examples must be
+  real EYG (`eyg eval -c '<code>'` runs them); never pseudo-code.
+
+## Voice
+
+Plain, precise, second person. No marketing voice. State rules as rules
+("http.send expects a binary"), not aspirations.
+
+## Reference pages
+
+Reference pages (`builtins_reference`, `cli_effects_reference`) follow one
+template. Every entry documents, in this order:
+
+1. **Name** — the builtin or effect label.
+2. **Signature** — argument and result types in EYG notation.
+3. **Behaviour** — what it does, in one or two sentences.
+4. **Failure modes** — how it fails: an `Error(reason)` result, an unrepresentable
+   integer, an unhandled effect. Fallible builtins return
+   `Ok(value) | Error(reason)`; say what `reason` is.
+5. **Example** — a runnable snippet where the behaviour is not obvious from
+   the signature.
+
+## Keeping docs fresh
+
+- Pages describing third-party services carry `updated:` and are re-reviewed
+  when the service changes.
+- Cross-link: every guide links to the guides a reader would visit next, so no
+  two guides are more than two clicks apart.

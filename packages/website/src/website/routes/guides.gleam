@@ -1,5 +1,8 @@
 import gleam/bit_array
+import gleam/dict
+import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import jot
@@ -19,7 +22,25 @@ import website/routes/common
 import website/routes/home
 
 pub type Guide {
-  Guide(slug: String, name: String, description: String, document: jot.Document)
+  Guide(
+    slug: String,
+    name: String,
+    description: String,
+    group: String,
+    order: Int,
+    updated: Option(String),
+    document: jot.Document,
+  )
+}
+
+// Guides without an explicit order read last, after the curated path.
+const unlisted_order = 1000
+
+fn to_int(text) {
+  case int.parse(text) {
+    Ok(value) -> value
+    Error(Nil) -> unlisted_order
+  }
 }
 
 fn all(root) -> List(Guide) {
@@ -39,13 +60,59 @@ fn all(root) -> List(Guide) {
         |> string.lowercase
         |> string.trim,
       )
+    let group = list.key_find(front, "group") |> result.unwrap("Guides")
+    let order =
+      list.key_find(front, "order")
+      |> result.unwrap("")
+      |> to_int
+    let updated =
+      case list.key_find(front, "updated") {
+        Ok(date) -> Some(date)
+        Error(Nil) -> None
+      }
 
-    Ok(Guide(slug:, name:, description:, document:))
+    Ok(
+      Guide(
+        slug:,
+        name:,
+        description:,
+        group:,
+        order:,
+        updated:,
+        document:,
+      ),
+    )
   })
+  |> list.sort(fn(a, b) { int.compare(a.order, b.order) })
 }
 
 pub fn from_repo() {
   all("../../guides")
+}
+
+/// Guides grouped for the index, in order of their `order:` frontmatter.
+/// Group headings appear in a fixed order; within a group guides are sorted.
+fn grouped() {
+  let groups = [
+    "Start here",
+    "Language",
+    "Effects",
+    "Tooling",
+    "Embedding",
+    "Integrations",
+  ]
+  let by_group = from_repo() |> list.group(fn(guide) { guide.group })
+  list.flat_map(groups, fn(group) {
+    case dict.get(by_group, group) {
+      Ok(guides) ->
+        case guides {
+          [] -> []
+          _ -> [group_section(#(group, guides))]
+        }
+      Error(Nil) -> []
+    }
+  })
+  |> list.flatten
 }
 
 pub fn route() {
@@ -107,12 +174,23 @@ fn index_body() {
           "Static references for installing EYG, writing programs, using effects, and embedding the runtime.",
         ),
       ]),
-      h.div(
-        [a.class("mt-8 grid gap-4 md:grid-cols-2")],
-        list.map(from_repo(), card),
-      ),
+      ..grouped()
     ]),
     components.footer(),
+  ]
+}
+
+fn group_section(pair) {
+  let #(group, guides) = pair
+  [
+    h.h2(
+      [a.class("mt-10 text-2xl font-bold")],
+      [element.text(group)],
+    ),
+    h.div(
+      [a.class("mt-4 grid gap-4 md:grid-cols-2")],
+      list.map(guides, card),
+    ),
   ]
 }
 
@@ -143,15 +221,24 @@ pub fn index_page() {
 }
 
 fn guide_body(guide) {
-  let Guide(document:, ..) = guide
+  let Guide(document:, updated:, ..) = guide
   let content =
     lustre.to_lustre(document, guide_highlight.renderer())(fn(x) { x })
+  let updated_note = case updated {
+    Some(date) ->
+      h.p(
+        [a.class("mt-2 text-sm text-gray-500")],
+        [element.text("Last reviewed " <> date)],
+      )
+    None -> element.none()
+  }
   [
     components.header(),
     h.main([a.class("mx-auto w-full max-w-4xl px-4 pt-20 pb-16")], [
       h.a([a.href("/guides"), a.class("font-bold underline")], [
         element.text("Guides"),
       ]),
+      updated_note,
       h.article([a.class("pamphlet mt-4")], [content]),
     ]),
     components.footer(),

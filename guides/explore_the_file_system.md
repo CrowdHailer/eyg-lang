@@ -1,6 +1,8 @@
 ---
 name: explore the file system
 description: How to list directory contents, find files and read file contents.
+group: Effects
+order: 230
 ---
 
 The guide covers using the `fs` module.

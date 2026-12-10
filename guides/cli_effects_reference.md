@@ -1,6 +1,8 @@
 ---
 name: CLI effects reference
 description: Reference for effects implemented by the eyg CLI .
+group: Effects
+order: 200
 ---
 
 EYG separates the **declaration** of an effect (in your script:

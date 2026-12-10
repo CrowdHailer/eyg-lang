@@ -1,6 +1,8 @@
 ---
 name: json
 description: Encode, decode and parse JSON strings with EYG.
+group: Language
+order: 120
 ---
 
 EYG is a strongly typed language.

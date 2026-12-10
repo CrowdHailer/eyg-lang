@@ -1,6 +1,8 @@
 ---
 name: Advanced effects
 description: Working with effects and handlers to implement state and other patterns.
+group: Effects
+order: 210
 ---
 
 ## Stateful handlers

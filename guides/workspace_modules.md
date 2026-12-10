@@ -1,3 +1,10 @@
+---
+name: Workspace modules
+description: Reference unpublished modules by relative path while developing.
+group: Language
+order: 110
+---
+
 # Workspace modules
 
 During development it is useful to reference an unpublished module that might be mutated as part of the current development.

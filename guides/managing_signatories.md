@@ -1,6 +1,8 @@
 ---
 name: Managing signatories
 description: Create, inspect, protect, and use signatories with the EYG CLI.
+group: Tooling
+order: 310
 ---
 
 A signatory is an identity that signs EYG package releases. The hub uses the

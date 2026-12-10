@@ -1,6 +1,8 @@
 ---
 name: Writing scripts
 description: Write scripts to run on your computer.
+group: Start here
+order: 30
 ---
 
 Make sure you hace the cli installed.

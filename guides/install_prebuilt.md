@@ -1,6 +1,8 @@
 ---
 name: install a prebuilt binary
 description: How to install the eyg CLI from a prebuilt binary.
+group: Start here
+order: 10
 ---
 
 To build from source instead,

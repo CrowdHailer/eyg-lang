@@ -1,6 +1,8 @@
 ---
 name: Builtins reference
 description: Reference of every builtin function defined.
+group: Effects
+order: 220
 ---
 
 Builtins are runtime-provided functionality.

@@ -1,6 +1,8 @@
 ---
 name: Writing tests with aok
 description: Write typed EYG tests with assertions and ordered computer-effect expectations.
+group: Tooling
+order: 300
 ---
 
 ## Writing a test
