@@ -85,5 +85,5 @@ template. Every entry documents, in this order:
 
 ## Where next
 
-- [error index](error-index) — the corpus that keeps error messages honest.
-- [syntax](eyg-syntax-guide) — the language the examples are written in.
+- [error index](/guides/error-index) — the corpus that keeps error messages honest.
+- [syntax](/guides/eyg-syntax-guide) — the language the examples are written in.

@@ -20,7 +20,7 @@ others for printing output.
 The examples import `../eyg_packages/fs/index.eyg`. Relative imports resolve
 from the directory of the source expression, so run these snippets from a
 directory one level below the repository root, or replace the import with a
-hub reference. See [file resolution](file-resolution).
+hub reference. See [file resolution](/guides/file-resolution).
 
 ## List all file paths
 
@@ -106,6 +106,6 @@ match fs.read_range({path, offset, limit}) {
 
 ## Where next
 
-- [modifying text files](modifying-text-files) — write, append and patch with `edit`.
-- [CLI effects reference](cli-effects-reference) — the raw `ReadFile` and
+- [modifying text files](/guides/modifying-text-files) — write, append and patch with `edit`.
+- [CLI effects reference](/guides/cli-effects-reference) — the raw `ReadFile` and
   `ReadDirectory` effects these helpers wrap.

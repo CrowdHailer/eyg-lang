@@ -93,7 +93,7 @@ let lines = [head, ..tail]
 
 ## Where next
 
-- [syntax](eyg-syntax-guide) — how builtins are called (`!name`) in source.
-- [cli effects reference](cli-effects-reference) — runtime behaviour that
+- [syntax](/guides/eyg-syntax-guide) — how builtins are called (`!name`) in source.
+- [cli effects reference](/guides/cli-effects-reference) — runtime behaviour that
   varies by runtime lives in effects, not builtins.
-- [advanced effects](advanced-effects) — handling effects in programs.
+- [advanced effects](/guides/advanced-effects) — handling effects in programs.

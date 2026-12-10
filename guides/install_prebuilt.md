@@ -6,7 +6,7 @@ order: 10
 ---
 
 To build from source instead,
-see the [install from source](install-from-source) guide.
+see the [install from source](/guides/install-from-source) guide.
 
 ## Install with one command (recommended)
 

@@ -16,7 +16,7 @@ todo's, replace markdown sections or other semantic edits to textual files.
 The examples import `../eyg_packages/...`. Relative imports resolve from the
 directory of the source expression, so run these snippets from a directory one
 level below the repository root (for example `packages/`), or replace the
-paths with hub references. See [file resolution](file-resolution).
+paths with hub references. See [file resolution](/guides/file-resolution).
 
 ## Write text
 
@@ -111,9 +111,9 @@ let _ = list.fold(source_files, {}, (path, _) -> {
 
 `list.filter` is partial: `list.filter(predicate)(list)`. There is no `each`
 helper — fold with a discarded accumulator for side effects (see
-[builtins reference](builtins-reference), "Common idioms").
+[builtins reference](/guides/builtins-reference), "Common idioms").
 
 ## Where next
 
-- [explore the file system](explore-the-file-system) — the `fs` module used above.
-- [file resolution](file-resolution) — how import and file paths resolve.
+- [explore the file system](/guides/explore-the-file-system) — the `fs` module used above.
+- [file resolution](/guides/file-resolution) — how import and file paths resolve.

@@ -59,11 +59,11 @@ an invalid key the status is `401`.
 For richer queries, extend the JSON body — Tavily accepts `query`,
 `search_depth` (`"basic"` or `"advanced"`), `max_results`, and
 `include_answer`. Build the body with
-[json encoding](json) rather than string concatenation once the query is
+[json encoding](/guides/json) rather than string concatenation once the query is
 dynamic.
 
 ## Where next
 
 - [http fetch](http-fetch) — the request builder API (`http.post` and
   friends) that wraps `Fetch`.
-- [json](json) — decoding the JSON response.
+- [json](/guides/json) — decoding the JSON response.

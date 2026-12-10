@@ -91,4 +91,4 @@ Only the fields listed above are decoded; unknown fields are ignored.
 ## Where next
 
 - [http fetch](http-fetch) — the request builder API used above.
-- [json](json) — decoding JSON responses in detail.
+- [json](/guides/json) — decoding JSON responses in detail.

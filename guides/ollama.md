@@ -68,10 +68,10 @@ let request = {
 perform Fetch(request)
 ```
 
-Decode the response with the [json package](json); the API documentation
+Decode the response with the [json package](/guides/json); the API documentation
 lists the remaining endpoints (`/api/generate`, `/api/chat`, `/api/pull`).
 
 ## Where next
 
 - [http fetch](http-fetch) — the request builder API that wraps `Fetch`.
-- [json](json) — decoding the JSON responses.
+- [json](/guides/json) — decoding the JSON responses.

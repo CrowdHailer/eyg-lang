@@ -258,7 +258,7 @@ This function type checks the source in an environment with only the `Log` effec
 
 ## Where next
 
-- [embedding in erlang](embedding-eyg-in-erlang-programs) — the same toolkit
+- [embedding in erlang](/guides/embedding-eyg-in-erlang-programs) — the same toolkit
   from Erlang.
-- [cli effects reference](cli-effects-reference) — the effect set the CLI
+- [cli effects reference](/guides/cli-effects-reference) — the effect set the CLI
   embeds handle.

@@ -144,5 +144,5 @@ project's internal roadmap.
 
 ## Where next
 
-- [syntax](eyg-syntax-guide) — package references and publishing.
-- [writing scripts](writing-scripts) — what signatories sign.
+- [syntax](/guides/eyg-syntax-guide) — package references and publishing.
+- [writing scripts](/guides/writing-scripts) — what signatories sign.

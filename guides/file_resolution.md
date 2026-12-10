@@ -61,6 +61,6 @@ This reads `config.json` relative to the current working directory.
 
 ## Where next
 
-- [syntax](eyg-syntax-guide) — package references and named packages.
-- [CLI effects reference](cli-effects-reference) — `CWD`, `ReadFile` and the
+- [syntax](/guides/eyg-syntax-guide) — package references and named packages.
+- [CLI effects reference](/guides/cli-effects-reference) — `CWD`, `ReadFile` and the
   path resolution rules for file effects.

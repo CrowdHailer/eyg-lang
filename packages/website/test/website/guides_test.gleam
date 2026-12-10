@@ -2,6 +2,7 @@ import gleam/int
 import gleam/list
 import gleam/string
 import gleeunit/should
+import pamphlet
 import simplifile
 
 // Gate for guide markdown tables.
@@ -17,15 +18,152 @@ import simplifile
 //   2. rows of one table disagree on cell count (unescaped pipe splitting
 //      a cell, or a malformed row).
 
+// Gate for guide markdown links.
+//
+// Guide pages are served under /guides/<slug>/ (trailing slash in the
+// browser), so a relative link like `](eyg-syntax-guide)` resolves against
+// the page's own directory and 404s. Every guide-to-guide link must be the
+// absolute site path `/guides/<slug>` (or an anchor / external URL), and the
+// slug must exist — slugs derive from the frontmatter `name` exactly as
+// guides.gleam derives them.
+pub fn guide_links_resolve_test() {
+  let assert Ok(paths) = simplifile.get_files("../../guides")
+  let guides =
+    paths
+    |> list.filter(fn(path) { string.ends_with(path, ".md") })
+  let slugs =
+    guides
+    |> list.filter_map(fn(path) {
+      let assert Ok(text) = simplifile.read(path)
+      let #(front, _) = pamphlet.parse(text)
+      case list.key_find(front, "name") {
+        Ok(name) ->
+          Ok(
+            name
+            |> string.replace(" ", "-")
+            |> string.replace("_", "-")
+            |> string.lowercase
+            |> string.trim,
+          )
+        Error(Nil) -> Error(Nil)
+      }
+    })
+  let problems =
+    guides
+    |> list.map(fn(path) {
+      let assert Ok(text) = simplifile.read(path)
+      check_links(path, numbered(string.split(text, "\n")), slugs)
+    })
+    |> list.flatten
+  problems |> should.equal([])
+}
+
+fn check_links(
+  path: String,
+  lines: List(#(Int, String)),
+  slugs: List(String),
+) -> List(String) {
+  check_links_loop(lines, False, path, slugs, [])
+}
+
+fn check_links_loop(
+  lines: List(#(Int, String)),
+  in_fence: Bool,
+  path: String,
+  slugs: List(String),
+  problems: List(String),
+) -> List(String) {
+  case lines {
+    [] -> list.reverse(problems)
+    [#(n, line), ..rest] -> {
+      let in_fence = case string.starts_with(line, "```") {
+        True -> !in_fence
+        False -> in_fence
+      }
+      let problems = case in_fence {
+        True -> problems
+        False ->
+          check_line_targets(path, n, string.to_graphemes(line), slugs, [])
+          |> list.append(problems)
+      }
+      check_links_loop(rest, in_fence, path, slugs, problems)
+    }
+  }
+}
+
+// Finds every `](target)` in one line of markdown and classifies the target.
+fn check_line_targets(
+  path: String,
+  n: Int,
+  chars: List(String),
+  slugs: List(String),
+  problems: List(String),
+) -> List(String) {
+  case chars {
+    [] -> problems
+    ["]", "(", ..rest] -> {
+      let #(target, rest) = take_until_close_paren(rest, [], "")
+      let problems = case classify_link_target(target, slugs) {
+        Ok(Nil) -> problems
+        Error(reason) -> [
+          problem(path, n, "link '" <> target <> "': " <> reason),
+          ..problems
+        ]
+      }
+      check_line_targets(path, n, rest, slugs, problems)
+    }
+    [_c, ..rest] -> check_line_targets(path, n, rest, slugs, problems)
+  }
+}
+
+fn take_until_close_paren(
+  chars: List(String),
+  acc: List(String),
+  target: String,
+) -> #(String, List(String)) {
+  case chars {
+    [] -> #(target, [])
+    [")", ..rest] -> #(target, rest)
+    [c, ..rest] ->
+      take_until_close_paren(rest, [c, ..acc], string.concat([target, c]))
+  }
+}
+
+fn classify_link_target(
+  target: String,
+  slugs: List(String),
+) -> Result(Nil, String) {
+  case target {
+    "http" <> _ -> Ok(Nil)
+    "mailto:" <> _ -> Ok(Nil)
+    "#" <> _ -> Ok(Nil)
+    "/guides" -> Ok(Nil)
+    "/guides/" <> slug ->
+      case list.contains(slugs, slug) {
+        True -> Ok(Nil)
+        False ->
+          Error(
+            "unknown guide slug '" <> slug <> "' (no guide page derives it)",
+          )
+      }
+    _ ->
+      Error(
+        "relative link: must be absolute (/guides/<slug>), an anchor (#..) "
+        <> "or an external URL — relative links break under trailing-slash URLs",
+      )
+  }
+}
+
 pub fn guide_tables_are_well_formed_test() {
   let assert Ok(paths) = simplifile.get_files("../../guides")
-  let problems = paths
-  |> list.filter(fn(path) { string.ends_with(path, ".md") })
-  |> list.map(fn(path) {
-    let assert Ok(text) = simplifile.read(path)
-    scan_lines(path, numbered(string.split(text, "\n")))
-  })
-  |> list.flatten
+  let problems =
+    paths
+    |> list.filter(fn(path) { string.ends_with(path, ".md") })
+    |> list.map(fn(path) {
+      let assert Ok(text) = simplifile.read(path)
+      scan_lines(path, numbered(string.split(text, "\n")))
+    })
+    |> list.flatten
   problems |> should.equal([])
 }
 
@@ -44,10 +182,7 @@ fn number_loop(
   }
 }
 
-fn scan_lines(
-  path: String,
-  lines: List(#(Int, String)),
-) -> List(String) {
+fn scan_lines(path: String, lines: List(#(Int, String))) -> List(String) {
   scan_loop(lines, False, False, 0, path, [])
 }
 
@@ -74,47 +209,29 @@ fn scan_loop(
                 True ->
                   case scan_row(string.to_graphemes(line)) {
                     Error(reason) ->
-                      scan_loop(
-                        rest,
-                        False,
-                        True,
-                        0,
-                        path,
-                        [problem(path, n, reason), ..problems],
-                      )
+                      scan_loop(rest, False, True, 0, path, [
+                        problem(path, n, reason),
+                        ..problems
+                      ])
                     Ok(cells) -> {
                       let count = list.length(cells)
                       case in_table, count == expected {
                         False, _ ->
                           scan_loop(rest, False, True, count, path, problems)
                         True, True ->
-                          scan_loop(
-                            rest,
-                            False,
-                            True,
-                            expected,
-                            path,
-                            problems,
-                          )
+                          scan_loop(rest, False, True, expected, path, problems)
                         True, False ->
-                          scan_loop(
-                            rest,
-                            False,
-                            True,
-                            expected,
-                            path,
-                            [
-                              problem(
-                                path,
-                                n,
-                                "table row has "
+                          scan_loop(rest, False, True, expected, path, [
+                            problem(
+                              path,
+                              n,
+                              "table row has "
                                 <> int.to_string(count)
                                 <> " cells, expected "
                                 <> int.to_string(expected),
-                              ),
-                              ..problems,
-                            ],
-                          )
+                            ),
+                            ..problems
+                          ])
                       }
                     }
                   }
@@ -143,8 +260,7 @@ fn scan_row_loop(
   cells: List(String),
 ) -> Result(List(String), String) {
   case chars {
-    [] ->
-      Ok(list.reverse([string.concat(list.reverse(buffer)), ..cells]))
+    [] -> Ok(list.reverse([string.concat(list.reverse(buffer)), ..cells]))
     ["`", ..rest] -> scan_row_loop(rest, !in_code, buffer, cells)
     ["\\", "|", ..rest] ->
       case in_code {
@@ -159,12 +275,10 @@ fn scan_row_loop(
       case in_code {
         True -> scan_row_loop(rest, in_code, ["|", ..buffer], cells)
         False ->
-          scan_row_loop(
-            rest,
-            in_code,
-            [],
-            [string.concat(list.reverse(buffer)), ..cells],
-          )
+          scan_row_loop(rest, in_code, [], [
+            string.concat(list.reverse(buffer)),
+            ..cells
+          ])
       }
     [c, ..rest] -> scan_row_loop(rest, in_code, [c, ..buffer], cells)
   }

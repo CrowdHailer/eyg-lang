@@ -6,7 +6,7 @@ order: 30
 ---
 
 Make sure you have the CLI installed — see
-[first program](first-program) or [install from source](install-from-source).
+[first program](/guides/first-program) or [install from source](/guides/install-from-source).
 
 Save the hello world example below as `hello.eyg`:
 
@@ -78,5 +78,5 @@ general. Type check your whole project, application and scripts with
 
 ## Where next
 
-- [CLI effects reference](cli-effects-reference) — what scripts can do.
-- [Writing tests with aok](writing-tests-with-aok) — test your scripts.
+- [CLI effects reference](/guides/cli-effects-reference) — what scripts can do.
+- [Writing tests with aok](/guides/writing-tests-with-aok) — test your scripts.

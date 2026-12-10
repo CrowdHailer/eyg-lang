@@ -139,13 +139,13 @@ let tests = [
 ```
 
 Extend the list with your own exercises; see
-[writing tests with aok](writing-tests-with-aok) for assertions and effect
+[writing tests with aok](/guides/writing-tests-with-aok) for assertions and effect
 expectations.
 
 ## Where next
 
-- [locate me](locate-me) — a worked example decoding a real API response.
-- [writing tests with aok](writing-tests-with-aok) — assertions and ordered
+- [locate me](/guides/locate-me) — a worked example decoding a real API response.
+- [writing tests with aok](/guides/writing-tests-with-aok) — assertions and ordered
   effect expectations.
-- [CLI effects reference](cli-effects-reference) — the raw `DecodeJSON`
+- [CLI effects reference](/guides/cli-effects-reference) — the raw `DecodeJSON`
   effect these helpers wrap.

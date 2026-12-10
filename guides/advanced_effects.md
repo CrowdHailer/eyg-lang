@@ -164,7 +164,7 @@ The full examples on this page are also checked into the repository
 
 ## Where next
 
-- [cli effects reference](cli-effects-reference) — the effects handlers
+- [cli effects reference](/guides/cli-effects-reference) — the effects handlers
   intercept.
-- [writing tests with aok](writing-tests-with-aok) — deterministic tests via
+- [writing tests with aok](/guides/writing-tests-with-aok) — deterministic tests via
   effect expectations.

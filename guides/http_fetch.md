@@ -50,6 +50,6 @@ let response = result.expect(http.send(post_to_example("/comment", "EYG is great
 
 ## Where next
 
-- [CLI effects reference](cli-effects-reference) — `Fetch` is the runtime
+- [CLI effects reference](/guides/cli-effects-reference) — `Fetch` is the runtime
 effect `http.send` builds on; this page documents the package API.
-- [locate me](locate-me) — a worked example decoding a JSON response.
+- [locate me](/guides/locate-me) — a worked example decoding a JSON response.

@@ -17,7 +17,7 @@ or handle the token.
 **Runtime:** this effect exists in the eyg.run web workspace. It is *not*
 implemented by the CLI — from a script on your computer, call the API with
 `Fetch` and your own token instead (see
-[CLI effects reference](cli-effects-reference), "Authenticated services").
+[CLI effects reference](/guides/cli-effects-reference), "Authenticated services").
 
 ## Operations
 
@@ -77,7 +77,7 @@ let get_repository = ({owner, repo}) -> {
 
 ## Where next
 
-- [dnsimple](dnsimple) and [vimeo](vimeo) — the other spotless services.
+- [dnsimple](/guides/dnsimple) and [vimeo](/guides/vimeo) — the other spotless services.
 - [http fetch](http-fetch) — building requests for services without an
   effect.
-- [json](json) — decoding the JSON responses.
+- [json](/guides/json) — decoding the JSON responses.

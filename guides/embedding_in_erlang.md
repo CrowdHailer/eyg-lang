@@ -219,7 +219,7 @@ To expose more of your application, add effect handlers and their corresponding 
 
 ## Where next
 
-- [embedding in gleam](embedding-eyg-in-gleam-programs) — the same toolkit
+- [embedding in gleam](/guides/embedding-eyg-in-gleam-programs) — the same toolkit
   from Gleam.
-- [cli effects reference](cli-effects-reference) — the effect set to handle
+- [cli effects reference](/guides/cli-effects-reference) — the effect set to handle
   next.

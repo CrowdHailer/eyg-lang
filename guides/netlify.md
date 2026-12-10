@@ -56,5 +56,5 @@ an invalid one the status is `401`.
 
 - [http fetch](http-fetch) — the request builder API (`http.get` and
   friends) that wraps `Fetch`.
-- [locate me](locate-me) — a worked example decoding a JSON response.
-- [json](json) — decoding JSON responses.
+- [locate me](/guides/locate-me) — a worked example decoding a JSON response.
+- [json](/guides/json) — decoding JSON responses.

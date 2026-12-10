@@ -13,7 +13,7 @@ order: 15
 curl -fsSL https://eyg.run/install | bash
 ```
 
-From source instead? See [installing from source](install-from-source).
+From source instead? See [installing from source](/guides/install-from-source).
 
 ## Your first expression
 
@@ -24,7 +24,7 @@ eyg eval -c '!int_add(1, 2)'
 ```
 
 The `!name` syntax calls a builtin. Builtins are runtime-provided
-functionality; [the full reference](builtins-reference) lists every one.
+functionality; [the full reference](/guides/builtins-reference) lists every one.
 
 ## Bindings and functions
 
@@ -54,7 +54,7 @@ greet("world")
 `eyg run` executes a program for its effects; anything you want to see on
 screen must go through `StandardOut` (or another I/O effect). To write a
 reusable program that takes arguments and returns an exit status, write a
-script module — see [writing scripts](writing-scripts).
+script module — see [writing scripts](/guides/writing-scripts).
 
 ## Deciding things
 
@@ -74,11 +74,11 @@ perform StandardOut(describe(5))
 '
 ```
 
-When a message confuses you, the [error index](error-index) has the program and
+When a message confuses you, the [error index](/guides/error-index) has the program and
 the exact message for every known failure.
 
 ## Where next
 
-- [Syntax](eyg-syntax-guide) — the whole language in one page.
-- [Writing scripts](writing-scripts) — programs that do real work.
-- [CLI effects](cli-effects-reference) — files, time, prompts and more.
+- [Syntax](/guides/eyg-syntax-guide) — the whole language in one page.
+- [Writing scripts](/guides/writing-scripts) — programs that do real work.
+- [CLI effects](/guides/cli-effects-reference) — files, time, prompts and more.

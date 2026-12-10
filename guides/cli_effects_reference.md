@@ -344,7 +344,7 @@ The eyg.run web runtime instead provides OAuth-managed service effects via
 OAuth flow and caches the token, and the request is rewritten to the
 service's API host with the bearer token attached. The web runtime supports
 `DNSimple`, `GitHub` and `Vimeo`; see the
-[integration guides](github) for each service.
+[integration guides](/guides/github) for each service.
 
 From the CLI, call a service API directly with `Fetch` and supply the token
 yourself — for example, read it from the environment:
@@ -372,6 +372,6 @@ match perform Fetch(request) {
 
 ## Where next
 
-- [builtins reference](builtins-reference) — pure runtime functions.
-- [advanced effects](advanced-effects) — handling effects in your programs.
-- [writing scripts](writing-scripts) — packaging effects into scripts.
+- [builtins reference](/guides/builtins-reference) — pure runtime functions.
+- [advanced effects](/guides/advanced-effects) — handling effects in your programs.
+- [writing scripts](/guides/writing-scripts) — packaging effects into scripts.

@@ -60,7 +60,7 @@ let greet = (name) -> {
 ```
 
 Each helper on the `expect` module corresponds to an effect available when running from the CLI.
-See the full [CLI effects reference](cli-effects-reference).
+See the full [CLI effects reference](/guides/cli-effects-reference).
 
 ### Exiting
 
@@ -87,8 +87,8 @@ Use `debug(tests, n)` to run the single test named `n` without catching abort.
 
 ## Where next
 
-- [modifying text files](modifying-text-files) and
-  [explore the file system](explore-the-file-system) — effects tests usually
+- [modifying text files](/guides/modifying-text-files) and
+  [explore the file system](/guides/explore-the-file-system) — effects tests usually
   exercise.
-- [CLI effects reference](cli-effects-reference) — the effect shapes
+- [CLI effects reference](/guides/cli-effects-reference) — the effect shapes
   `expect.*` helpers correspond to.

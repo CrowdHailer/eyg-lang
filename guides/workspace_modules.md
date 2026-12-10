@@ -58,5 +58,5 @@ Addresses must be string literals, there is no support for dynamic import
 
 ## Where next
 
-- [file resolution](file-resolution) — how relative paths resolve at runtime.
-- [syntax](eyg-syntax-guide) — named packages and content references.
+- [file resolution](/guides/file-resolution) — how relative paths resolve at runtime.
+- [syntax](/guides/eyg-syntax-guide) — named packages and content references.
