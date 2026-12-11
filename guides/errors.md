@@ -13,9 +13,10 @@ Regenerate: `eyg run spec/error_corpus/generate_index.eyg`
 Every entry is a real failing EYG program and the message it produces.
 The corpus is the test fixture that keeps messages honest.
 
-Ids come from the corpus table in `spec/error_corpus/README.md`. A letter
-a or b after an id means one defect pinned by two commands, for example
-`C7a` is the `run` command on C7's program.
+A letter a or b after an id means one defect pinned under two
+commands, so `C7a` is C7's program run through the `run` command.
+A `.run` suffix means the same input pinned through a second command,
+so `D1.run` is D1's input driven by `run`.
 
 An entry can repeat under a descriptive heading. That repetition is the
 pin's own title, kept as a second index into it.
@@ -27,7 +28,7 @@ let x 5
 ```
 
 > error: expected `=` after let binding name at position 6
-> hint: let bindings use the form `let name = expression`, names are lower snake_case such as `star_count`
+> hint: let bindings use the form `let name = expression`, names are lower snake\_case such as `star_count`
 
 ## A2 — `eval`
 
@@ -36,7 +37,7 @@ let x 5
 ```
 
 > error: unexpected `+` at position 2 — the expression is complete but there are leftover tokens
-> hint: EYG uses function calls for operations (e.g. !int_add(a, b)), not infix operators
+> hint: EYG uses function calls for operations (e.g. !int\_add(a, b)), not infix operators
 
 ## A3 — `eval`
 
@@ -99,7 +100,7 @@ let x = "café"  let y 5
 ```
 
 > error: expected `=` after let binding name at position 23
-> hint: let bindings use the form `let name = expression`, names are lower snake_case such as `star_count`
+> hint: let bindings use the form `let name = expression`, names are lower snake\_case such as `star_count`
 
 ## B1 — `check`
 
@@ -107,8 +108,8 @@ let x = "café"  let y 5
 missing_thing
 ```
 
-> error: missing variable 'missing_thing'
-> hint: check 'missing_thing' is defined
+> error: missing variable 'missing\_thing'
+> hint: check 'missing\_thing' is defined
 
 ## B2 — `check`
 
@@ -143,10 +144,10 @@ perform Log("x")
 let a = missing_x  let b = missing_y  a
 ```
 
-> error: missing variable 'missing_x'
-> hint: check 'missing_x' is defined
-> error: missing variable 'missing_y'
-> hint: check 'missing_y' is defined
+> error: missing variable 'missing\_x'
+> hint: check 'missing\_x' is defined
+> error: missing variable 'missing\_y'
+> hint: check 'missing\_y' is defined
 
 ## B6 — `check`
 
@@ -221,7 +222,7 @@ go(1)
 {"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"a","f":{"0":"b","l":"int_add"},"a":{"0":"i","v":1}}}
 ```
 
-> error: unhandled effect Log(!int_add(1))
+> error: unhandled effect Log(!int\_add(1))
 > hint: handle this effect or run the program in a runtime that supports it
 
 ## D3 — `run`
@@ -291,7 +292,7 @@ let c = 1
 unused_value
 ```
 
-> error: variable undefined: unused_value
+> error: variable undefined: unused\_value
 > hint: check the variable name or add a `let` binding before it is used
 
 ## G4 — `run`
@@ -439,5 +440,5 @@ let c = 1
 unused_value
 ```
 
-> error: variable undefined: unused_value
+> error: variable undefined: unused\_value
 > hint: check the variable name or add a `let` binding before it is used

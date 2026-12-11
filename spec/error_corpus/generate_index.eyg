@@ -99,26 +99,55 @@ let program_of = (text) -> {
   }
 }
 
+// Escape underscores outside code spans. Unescaped, markdown reads them as
+// emphasis and eats them (missing_thing rendered as missing<em>thing</em>).
+// Inside backticks a backslash would render literally, so code spans are
+// passed through untouched: segments between backticks alternate code and
+// non-code, starting with non-code.
+let escape_outside_code = !fix((self, text) -> {
+  match !string_split_once(text, "`") {
+    Error(_) -> { !string_replace(text, "_", "\\_") }
+    Ok({pre, post}) -> {
+      let head_out = !string_replace(pre, "_", "\\_")
+      match !string_split_once(post, "`") {
+        Error(_) -> {
+          // an unmatched backtick: treat the remainder as code
+          !string_append(!string_append(head_out, "`"), post)
+        }
+        Ok({pre: code, post: rest}) -> {
+          let tail = self(rest)
+          let with_open = !string_append(head_out, "`")
+          let with_code = !string_append(with_open, code)
+          let with_close = !string_append(with_code, "`")
+          !string_append(with_close, tail)
+        }
+      }
+    }
+  }
+})
+
 // The message lines of a pin: `error:` and `hint:` lines, plus the `info:`
 // lines that carry a hint-less outcome such as the silent-program notice.
 let messages_of = (text) -> {
   let lines = to_lines(text)
-  list.filter((line) -> {
-    match !string_starts_with(line, "error:") {
-      True(_) -> { True({}) }
-      False(_) -> {
-        match !string_starts_with(line, "hint:") {
-          True(_) -> { True({}) }
-          False(_) -> {
-            match !string_starts_with(line, "info:") {
-              True(_) -> { True({}) }
-              False(_) -> { False({}) }
+  let kept =
+    list.filter((line) -> {
+      match !string_starts_with(line, "error:") {
+        True(_) -> { True({}) }
+        False(_) -> {
+          match !string_starts_with(line, "hint:") {
+            True(_) -> { True({}) }
+            False(_) -> {
+              match !string_starts_with(line, "info:") {
+                True(_) -> { True({}) }
+                False(_) -> { False({}) }
+              }
             }
           }
         }
       }
-    }
-  }, lines)
+    }, lines)
+  list.map(kept, escape_outside_code)
 }
 
 let command_of = (id) -> {
@@ -287,15 +316,20 @@ let intro =
 let intro =
   !string_append(
     intro,
-    "Ids come from the corpus table in `spec/error_corpus/README.md`. A letter\n"
+    "A letter a or b after an id means one defect pinned under two\n"
   )
 let intro =
   !string_append(
     intro,
-    "a or b after an id means one defect pinned by two commands, for example\n"
+    "commands, so `C7a` is C7's program run through the `run` command.\n"
   )
 let intro =
-  !string_append(intro, "`C7a` is the `run` command on C7's program.\n\n")
+  !string_append(
+    intro,
+    "A `.run` suffix means the same input pinned through a second command,\n"
+  )
+let intro =
+  !string_append(intro, "so `D1.run` is D1's input driven by `run`.\n\n")
 let intro =
   !string_append(
     intro,
