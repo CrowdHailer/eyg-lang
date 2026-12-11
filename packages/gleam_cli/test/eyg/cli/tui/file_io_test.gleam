@@ -1,10 +1,15 @@
 import eyg/cli/tui/helpers as h
+import eyg/cli/tui/references
 import eyg/cli/tui/state
+import eyg/interpreter/value
+import gleam/dict
 import gleam/option.{Some}
+import gleam/set
 import gleam/string
 import loam/sandbox
 import loam/sandbox/fs
 import morph/buffer
+import touch_grass/source
 
 fn project() {
   sandbox.sandbox()
@@ -68,4 +73,27 @@ pub fn directories_are_rejected_and_cancel_preserves_the_draft_test() {
   let assert #(state, []) = h.key(state, "esc")
   assert state.Navigating == state.mode
   assert initial.buffer == state.buffer
+}
+
+// A loaded draft is a fresh origin: import tracking of the previous draft
+// is stale and must not carry over to the new one.
+pub fn loading_a_file_resets_stale_draft_state_test() {
+  let initial = state.init([], h.execute_state()) |> h.with_code("1")
+  let assert #(state, [listing]) = h.key(initial, "O")
+  let #(state, sandbox) = h.drain(state, [listing], project())
+  let stale_key = #(source.Inline, "old.eyg")
+  let stale =
+    state.State(
+      ..state,
+      imports: dict.from_list([#(stale_key, references.Unreadable("stale"))]),
+      import_values: dict.from_list([#(stale_key, value.Integer(42))]),
+      dependencies: set.from_list([references.Import(stale_key)]),
+    )
+  let assert #(state, []) = h.paste(stale, "draft.eyg")
+  let assert #(state, [read]) = h.key(state, "enter")
+  let #(state, _) = h.drain(state, [read], sandbox)
+  assert Some("Loaded draft.eyg") == state.message
+  assert dict.is_empty(state.imports)
+  assert dict.is_empty(state.import_values)
+  assert set.is_empty(state.dependencies)
 }
