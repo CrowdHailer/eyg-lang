@@ -168,7 +168,7 @@ Before running an EYG we can check that it has no runtime errors.
 The type inferences is sound, any program that passes type checking has no runtime errors.
 An effect context is passed to type checking ensuring that a program has no errors including trying to call effects that are unavailable.
 
-In this type checking loop we start with a pure context and extend it with just the the `Log` effect.
+In this type checking loop we start with a pure context and extend it with just the `Log` effect.
 
 ```erlang
 type_check(Source) ->

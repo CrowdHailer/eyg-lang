@@ -45,6 +45,6 @@ Unpublished releases are identified by the `import` keyword.
 
 ```eyg
 let relative = import "./index.eyg.json"
-let absoulute = import "/lib/http.eyg.json"
+let absolute = import "/lib/http.eyg.json"
 ```
 Addresses must be string literals, there is no support for dynamic import
