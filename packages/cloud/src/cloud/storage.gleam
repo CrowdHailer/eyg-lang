@@ -78,6 +78,14 @@ pub fn box_terminals(context: Context, box_id) {
   data.box_terminals(context.conn, context.organisation, box_id)
 }
 
+pub fn box_chats(context: Context, box_id) {
+  data.box_chats(context.conn, context.organisation, box_id)
+}
+
+pub fn chat_history(context: Context, chat_id) {
+  data.chat_history(context.conn, context.organisation, chat_id)
+}
+
 pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
 }

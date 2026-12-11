@@ -58,6 +58,12 @@ Code that ends with assignments leaves its variables for the code sent after it.
 Its events record the code and the responses to its requests, the variables are found by running earlier code again with the recorded responses.
 Packages must be pinned to a version and module, `@name:version:cid`, they are found on the hub when code is checked.
 
+## Chats
+
+A chat with an llm about a box starts with the first message sent to it.
+The llm's tool calls run at the same time, each in a terminal of its own in the box.
+A chat has no process, whoever sends a message to a chat that has replied asks the llm until it replies again, see `cloud/assistance.gleam`.
+
 ## Connections
 
 Data sources that are cached/pulled

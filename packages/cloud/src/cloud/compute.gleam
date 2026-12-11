@@ -68,6 +68,7 @@ import cloud/storage/data
 import cloud/storage/data/terminals
 import gleam/bool
 import gleam/dict.{type Dict}
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -294,12 +295,25 @@ pub fn attach_terminal(
   context: storage.Context,
   box_id: String,
 ) -> Result(Pointer, box.BoxError) {
+  attach_named_terminal(context, box_id, uuid.to_string(uuid.v4()))
+}
+
+/// Attach a terminal with an id chosen by the caller, such as for a tool call.
+/// A terminal with the id is already attached if the result is `Outdated`.
+pub fn attach_named_terminal(
+  context: storage.Context,
+  box_id: String,
+  terminal_id: String,
+) -> Result(Pointer, box.BoxError) {
   use _revision <- result.try(box.latest(context, box_id))
-  let terminal_id = uuid.to_string(uuid.v4())
   let event = data.TerminalAttached(terminal_id:, box_id:)
   case storage.append_event(context, event, None) {
     Ok(row) -> Ok(Pointer(terminal_id, sequence: row.seq))
-    Error(reason) -> Error(box.database_error(reason))
+    Error(reason) ->
+      case data.is_conflict(reason) {
+        True -> Error(box.Outdated)
+        False -> Error(box.database_error(reason))
+      }
   }
 }
 
@@ -313,6 +327,54 @@ pub fn submit_code(
   code: String,
 ) -> Result(Int, terminal.Error) {
   terminal.submit_code(terminals, context, terminal_id, cursor, code)
+}
+
+/// What the code sent to a terminal returned or why it failed,
+/// and the terminal's cursor after it.
+pub type Ran {
+  Ran(cursor: Int, outcome: Result(String, String))
+}
+
+/// Submit code, see `submit_code`, and wait for what it returns.
+/// The caller is subscribed to the terminal until its process stops, run code from a process of its own.
+pub fn run_code(
+  terminals: terminal.Terminals,
+  context,
+  terminal_id: String,
+  cursor: Int,
+  code: String,
+) -> Result(Ran, terminal.Error) {
+  let updates = process.new_subject()
+  use Nil <- result.try(terminal.subscribe(
+    terminals,
+    context,
+    terminal_id,
+    cursor,
+    updates,
+  ))
+  use submitted <- result.map(terminal.submit_code(
+    terminals,
+    context,
+    terminal_id,
+    cursor,
+    code,
+  ))
+  await_outcome(updates, submitted)
+}
+
+// Code can make slow requests.
+const await_limit = 3_600_000
+
+fn await_outcome(updates, submitted) {
+  case process.receive(updates, await_limit) {
+    Ok(#(sequence, event)) if sequence > submitted ->
+      case outcome(event) {
+        Some(outcome) -> Ran(sequence, outcome)
+        None -> await_outcome(updates, submitted)
+      }
+    Ok(_) -> await_outcome(updates, submitted)
+    Error(Nil) -> Ran(submitted, Error("the code did not finish in an hour"))
+  }
 }
 
 /// Stop any work a terminal is currently doing.

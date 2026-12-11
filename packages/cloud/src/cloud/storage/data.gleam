@@ -1,4 +1,5 @@
 import cloud/storage/data/auth_sessions
+import cloud/storage/data/chats
 import cloud/storage/data/members
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
@@ -10,6 +11,8 @@ import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
+import overlay/llm/chat
+import overlay/llm/tool
 import pog
 import youid/uuid
 
@@ -62,6 +65,23 @@ pub type Event {
   TerminalHalted(terminal_id: String)
   /// The variables of earlier code are cleared, code sent after this starts without them.
   TerminalCleared(terminal_id: String)
+  // The events of a chat, see `cloud/storage/data/chats`.
+  /// The first message for the llm, which starts a chat about a box.
+  ChatStarted(chat_id: String, box_id: String, llm: String, message: String)
+  /// A message for the llm.
+  MessageSent(chat_id: String, message: String)
+  /// The llm's completion, recorded as soon as it is received. Its tool calls run next.
+  CompletionReceived(chat_id: String, completion: chat.Completion(tool.Call))
+  /// What a tool call came to, as the llm is told it.
+  ToolCallReturned(
+    chat_id: String,
+    call: String,
+    result: Result(String, String),
+  )
+  /// The llm could not be asked, the turn ends and the llm is told why on the next turn.
+  CompletionFailed(chat_id: String, reason: String)
+  /// The turn was stopped. Tool calls that had not returned are recorded as cancelled before it.
+  ChatCancelled(chat_id: String)
 }
 
 fn to_row(
@@ -169,6 +189,47 @@ fn to_row(
       "cleared",
       json.object([]),
     )
+    ChatStarted(chat_id:, box_id:, llm:, message:) -> #(
+      "chat",
+      chat_id,
+      "started",
+      json.object([
+        #("box_id", json.string(box_id)),
+        #("llm", json.string(llm)),
+        #("message", json.string(message)),
+      ]),
+    )
+    MessageSent(chat_id:, message:) -> #(
+      "chat",
+      chat_id,
+      "sent",
+      json.object([#("message", json.string(message))]),
+    )
+    CompletionReceived(chat_id:, completion:) -> #(
+      "chat",
+      chat_id,
+      "replied",
+      json.object([#("completion", chats.completion_to_json(completion))]),
+    )
+    ToolCallReturned(chat_id:, call:, result:) -> #(
+      "chat",
+      chat_id,
+      "returned",
+      json.object([
+        #("call", json.string(call)),
+        case result {
+          Ok(text) -> #("value", json.string(text))
+          Error(reason) -> #("error", json.string(reason))
+        },
+      ]),
+    )
+    CompletionFailed(chat_id:, reason:) -> #(
+      "chat",
+      chat_id,
+      "failed",
+      json.object([#("reason", json.string(reason))]),
+    )
+    ChatCancelled(chat_id:) -> #("chat", chat_id, "cancelled", json.object([]))
   }
   InsertEvent(
     organisation:,
@@ -380,6 +441,20 @@ WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1"
 
 pub fn box_terminals(conn, organisation, box_id) {
   terminals.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The chats started in a box, the most recently started first.
+pub fn box_chats(conn, organisation, box_id) {
+  chats.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The events of a chat, oldest first, each with its sequence.
+pub fn chat_history(conn, organisation, chat_id) {
+  chats.history(organisation, chat_id)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
 }
