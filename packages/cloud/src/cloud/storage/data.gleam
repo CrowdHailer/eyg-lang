@@ -5,6 +5,7 @@ import cloud/storage/data/terminals
 import cloud/storage/data/users
 import gleam/dynamic
 import gleam/dynamic/decode
+import gleam/http/response.{type Response}
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -38,6 +39,13 @@ pub type Event {
     root: v1.Cid,
     merged: Int,
     next: terminals.Next,
+  )
+  /// The response to the request the code made, or why there is none.
+  /// The code continues against the files of the box at revision `base`.
+  TerminalResumed(
+    terminal_id: String,
+    base: Int,
+    response: Result(Response(BitArray), String),
   )
 }
 
@@ -94,6 +102,18 @@ fn to_row(
         #("merged", json.int(merged)),
         #("root", json.string(v1.to_string(root))),
         #("next", terminals.next_to_json(next)),
+      ]),
+    )
+    TerminalResumed(terminal_id:, base:, response:) -> #(
+      "terminal",
+      terminal_id,
+      "resumed",
+      json.object([
+        #("base", json.int(base)),
+        case response {
+          Ok(response) -> #("response", terminals.response_json(response))
+          Error(reason) -> #("error", json.string(reason))
+        },
       ]),
     )
   }

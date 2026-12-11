@@ -23,6 +23,9 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
+import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
+import gleam/httpc
 import gleam/io
 import gleam/list
 import gleam/option.{Some}
@@ -34,6 +37,7 @@ import pog
 import reki
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
+import touch_grass/fetch
 import touch_grass/file_system.{resolve_path} as _
 import touch_grass/flip
 import touch_grass/harness/computer
@@ -189,19 +193,29 @@ fn do_cycle_check(visited, path, acc) {
   }
 }
 
-/// Results and errors are returned as strings
-/// TODO better errors
-pub fn run(source: Node, cached) -> Result(String, String) {
-  case run_loop(block.execute(source, []), cached) {
-    Ok(#(value, _scope)) ->
-      Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
-    Error(debug) -> Error(execute.describe_debug(debug))
-  }
+/// Code runs until it finishes or makes a request.
+pub type Run {
+  /// What the code returned or why it failed.
+  Finished(Result(String, String))
+  /// The code is waiting for the response to a request, `resume` continues it with the response.
+  Fetching(
+    request: Request(BitArray),
+    resume: fn(Result(Response(BitArray), String)) -> Run,
+  )
 }
 
-fn run_loop(return, cached) {
+/// Results and errors are returned as strings
+/// TODO better errors
+pub fn run(source: Node, cached) -> Run {
+  run_loop(block.execute(source, []), cached)
+}
+
+fn run_loop(return, cached) -> Run {
   case return {
-    Ok(value) -> Ok(value)
+    Ok(#(value, _scope)) ->
+      Finished(Ok(
+        value |> option.map(agent.inspect_result) |> option.unwrap(""),
+      ))
     Error(#(reason, meta, env, k) as debug) ->
       case reason {
         break.UnhandledEffect(label, input) -> {
@@ -212,10 +226,16 @@ fn run_loop(return, cached) {
             Ok(effect) -> {
               case perform(effect) {
                 Resume(value:) -> run_loop(block.resume(value, env, k), cached)
-                Unimplemented -> Error(debug)
+                Fetch(request) ->
+                  Fetching(request, fn(response) {
+                    block.resume(fetch.encode(response), env, k)
+                    |> run_loop(cached)
+                  })
+                Unimplemented -> Finished(Error(execute.describe_debug(debug)))
               }
             }
-            Error(break) -> Error(#(break, meta, env, k))
+            Error(break) ->
+              Finished(Error(execute.describe_debug(#(break, meta, env, k))))
           }
         }
         break.UndefinedReference(ir.Relative(location:)) -> {
@@ -226,13 +246,15 @@ fn run_loop(return, cached) {
           let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
           run_loop(block.resume(value, env, k), cached)
         }
-        _ -> Error(debug)
+        _ -> Finished(Error(execute.describe_debug(debug)))
       }
   }
 }
 
 pub type Effect {
   Resume(value: state.Value(source.Location))
+  // The request is sent once it is committed.
+  Fetch(Request(BitArray))
   Unimplemented
 }
 
@@ -247,7 +269,7 @@ fn perform(effect: computer.Effect) {
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
-    computer.Fetch(_) -> Unimplemented
+    computer.Fetch(request) -> Fetch(request)
     computer.Flip -> flip()
     computer.Hash(input) -> hash(input)
     computer.MakeDirectory(path: _) -> Unimplemented
@@ -405,7 +427,7 @@ fn do_replay(rest, seq, working) {
     [#(seq, event), ..rest] -> {
       let working = case event {
         terminals.Attached(..) -> False
-        terminals.CodeSubmitted(..) -> True
+        terminals.CodeSubmitted(..) | terminals.Resumed(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
             terminals.Fetch(_) -> True
@@ -434,15 +456,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           False -> Ok(Nil)
         })
         // The box can move in the background
-        use snapshot <- result.try(
-          box.latest(context, box_id) |> result.map_error(BoxError),
-        )
-
-        let base =
-          option.unwrap(
-            snapshot,
-            box.Snapshot(seq: 0, root: file_system.empty_dir()),
-          )
+        use base <- result.try(head(context, box_id))
         // Result is ignored handled by the process.send(reply)
         // First event is always attached
         use #(source, cached) <- result.try(
@@ -467,31 +481,10 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       let state = case result {
         Ok(#(source, base, cached, state)) -> {
           process.send(reply, Ok(state.previous))
-          let outcome = run(source, cached)
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
-          // echo outcome
-          // TODO run the code
-          // save with the latest box
           // update filesystem/then is the process of using a transaction
-          // TODO equivalent of publish
-          let next = case outcome {
-            Ok(value) -> terminals.Concluded(Ok(value))
-            Error(reason) -> terminals.Concluded(Error(reason))
-          }
-          let merged = base.seq
-          let unchanged = base.root
-
-          // TODO don't save box event if no fs root
-          let committed =
-            terminals.CheckpointCommitted(root: unchanged, merged:, next:)
-          case record(state, committed) {
-            Ok(state) -> state
-            Error(reason) -> {
-              io.println_error(string.inspect(reason))
-              state
-            }
-          }
+          continue(state, base, run(source, cached))
         }
         Error(reason) -> {
           process.send(reply, Error(reason))
@@ -538,6 +531,52 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
   }
 }
 
+// Code runs against the latest files of the box, a box without files has an empty directory.
+fn head(context, box_id) {
+  use snapshot <- result.map(
+    box.latest(context, box_id) |> result.map_error(BoxError),
+  )
+  option.unwrap(snapshot, box.Snapshot(seq: 0, root: file_system.empty_dir()))
+}
+
+// What the code does next is committed, a request is sent once it is committed
+// and the code continues with its response against the latest files of the box.
+fn continue(state: Worker, base: box.Snapshot, run) -> Worker {
+  let next = case run {
+    Finished(outcome) -> terminals.Concluded(outcome)
+    Fetching(request:, ..) -> terminals.Fetch(request)
+  }
+  // TODO don't save box event if no fs root
+  let committed =
+    terminals.CheckpointCommitted(root: base.root, merged: base.seq, next:)
+  let continued = {
+    use state <- result.try(
+      record(state, committed) |> result.map_error(DatabaseError),
+    )
+    case run {
+      Finished(_) -> Ok(state)
+      Fetching(request:, resume:) -> {
+        let response =
+          httpc.send_bits(request) |> result.map_error(string.inspect)
+        use base <- result.try(head(state.context, state.box_id))
+        let resumed = terminals.Resumed(base: base.seq, response:)
+        use state <- result.map(
+          record(state, resumed) |> result.map_error(DatabaseError),
+        )
+        continue(state, base, resume(response))
+      }
+    }
+  }
+  case continued {
+    Ok(state) -> state
+    // The code has not finished, nothing more can be sent to the terminal.
+    Error(reason) -> {
+      io.println_error(string.inspect(reason))
+      Worker(..state, working: True)
+    }
+  }
+}
+
 // Record the event after the terminal's last and send it to the subscribers.
 fn record(state: Worker, event) {
   let stored = write(state.id, event)
@@ -558,5 +597,7 @@ fn write(terminal_id, event) {
       data.CodeSubmitted(terminal_id:, base:, code:)
     terminals.CheckpointCommitted(root:, merged:, next:) ->
       data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
+    terminals.Resumed(base:, response:) ->
+      data.TerminalResumed(terminal_id:, base:, response:)
   }
 }

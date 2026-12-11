@@ -4,7 +4,9 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
+import cloud/web
 import gleam/erlang/process
+import gleam/http
 import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/string
@@ -159,6 +161,55 @@ pub fn subscribe_to_a_terminal_test() {
   let assert Ok(#(_, terminals.CheckpointCommitted(..))) =
     process.receive(later, 1000)
   let assert Error(Nil) = process.receive(later, 100)
+}
+
+pub fn fetch_from_a_terminal_test() {
+  let context = helpers.context()
+  let port = web.start()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+
+  let code = web.get(port, "/hello")
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  assert !status.working
+  let assert Ok([
+    _,
+    _,
+    #(_, terminals.CheckpointCommitted(next: terminals.Fetch(request), ..)),
+    #(_, terminals.Resumed(base: 0, response: Ok(response))),
+    #(_, terminals.CheckpointCommitted(next: terminals.Concluded(Ok(body)), ..)),
+  ]) = storage.terminal_history(context, terminal_id)
+  assert http.Get == request.method
+  assert "/hello" == request.path
+  assert <<"/hello">> == response.body
+  assert "/hello" == body
+}
+
+pub fn a_failed_request_is_a_value_for_the_code_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+
+  // Nothing listens on port 1.
+  let code = web.get(1, "/")
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let _ = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([
+    _,
+    _,
+    _,
+    #(_, terminals.Resumed(response: Error(recorded), ..)),
+    #(
+      _,
+      terminals.CheckpointCommitted(next: terminals.Concluded(Ok(reason)), ..),
+    ),
+  ]) = storage.terminal_history(context, terminal_id)
+  assert recorded == reason
 }
 
 fn attached_terminal(context) {
