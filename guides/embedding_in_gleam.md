@@ -20,7 +20,7 @@ This scripting can be for simple configuration or a rich plugin or modding syste
 
 ## Getting started
 
-EYG's toolkit consists of a set of composable parts; these examples need all the following parts.
+EYG's toolkit consists of a set of composable parts. These examples need all of the following parts.
 
 ```sh
 gleam add eyg_analysis eyg_interpreter eyg_parser touch_grass
@@ -64,7 +64,7 @@ This is all the code required to implement an EYG runner in Gleam.
 
 - The module `eyg/interpreter/expression` is imported as `r` for runner. The interpreter library also exposes a block interpreter that can be used to implement shells/REPLs; that is out of scope for this guide.
 - EYG code can be written using a structural editor rather than writing text files. In that case you wouldn't need the parser but would need to check out the  `tree` module for decoding the JSON version of the intermediate representation (IR)
-- The `loop` function is a recursive loop that will call itself to handle effects and imports. this pure config example does not need them; they are introduced shortly
+- The `loop` function is a recursive loop that will call itself to handle effects and imports. This pure config example does not need them yet. They are introduced shortly.
 
 ## My first effect
 
@@ -226,7 +226,7 @@ Using encode and decode from the `touch_grass/fetch` module will ensure that you
 
 ## Typing effects
 
-The introduction called EYG type safe; type checking has not been mentioned yet.
+The introduction called EYG type safe, but we have not mentioned type checking yet.
 The runners so far have all returned a result to handle the case of the program erroring.
 
 EYG implements sound structural type inference including inference of all effect types.

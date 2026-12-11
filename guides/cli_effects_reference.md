@@ -10,17 +10,20 @@ EYG separates the **declaration** of an effect (in your script:
 The CLI in this repository ([`packages/gleam_cli`](https://github.com/CrowdHailer/eyg-lang/tree/main/packages/gleam_cli))
 implements the effects below.
 
-Examples on this page perform effects, so verify them with `eyg run -c '
-<code>'`; `eyg eval` does not run effects. `Abort` is handled by the runtime
-rather than listed as an effect below, so snippets that perform `Abort`
-pass `eyg run` but not `eyg check`.
+The examples on this page perform effects, which you can verify with
+`eyg run -c '<code>'` because `eyg eval` does not run effects. The `Abort`
+effect is handled by the runtime instead of being listed below, so a snippet
+that performs `Abort` passes `eyg run` but not `eyg check`.
 
 ## File system
 
-Relative filesystem paths are resolved from directory of the source expression that performs the effect.
-Inline code, code from stdin and the REPL resolve relative paths from the current working directory.
-Shared and published modules have no source directory, a relative path from them will always fail.
-Use `perform CWD({})` to build an absolute path for reading relative to a scripts running location.
+A relative filesystem path is resolved from the directory of the source
+expression that performs the effect. Inline code, code from stdin, and the
+REPL have no source directory, so their relative paths resolve from the
+current working directory instead. Shared and published modules have no
+source directory either, so a relative path from them always fails. If you
+want to read relative to where a script runs, use `perform CWD({})` to build
+an absolute path.
 
 ### `ReadFile`
 
@@ -40,7 +43,7 @@ match perform ReadFile({path: "data.txt", offset: 0, limit: 1000000}) {
 
 | Field | Type | Notes |
 |---|---|---|
-| `path` | `String` | Absolute or relative to the source expressions directory |
+| `path` | `String` | Absolute, or relative to the source expression's directory |
 | `offset` | `Int` | Byte offset to start reading from |
 | `limit` | `Int` | Maximum bytes to read |
 
@@ -58,9 +61,9 @@ Returns `Result({}, String)`.
 
 ### `DeleteFile`
 
-Delete a file at the given path. Deleting a file that does not exist
-is an error, surfaced via the `Result` return type — callers that
-want delete-idempotency should match `Error(_)` and ignore.
+Delete a file at the given path. Deleting a file that does not exist is
+an error, and it comes back through the `Result` return type. If you want
+delete to be idempotent, match `Error(_)` and ignore it.
 
 ```eyg
 perform DeleteFile("scratch.txt")
@@ -80,8 +83,9 @@ Returns `Result({}, String)`.
 
 ### `MakeDirectory`
 
-Create a directory and every missing directory above it.
-Relative paths use the same source-expression directory rules as the other file effects.
+Create a directory and every missing directory above it. Relative paths
+follow the same source-expression directory rules as the other file
+effects.
 
 ```eyg
 match perform MakeDirectory("build/output") {
@@ -105,35 +109,35 @@ match perform ReadDirectory(".") {
 
 Returns `Result(List({name: String, type: Directory({}) | File({size: Int})}), String)`.
 
-For a recursive walk, see
-[`eyg_packages/fs/index.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/eyg_packages/fs/index.eyg)'s `list` and
-`list_files` helpers.
+For a recursive walk, see the `list` and `list_files` helpers in
+[`eyg_packages/fs/index.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/eyg_packages/fs/index.eyg).
 
 ### `CWD`
 
-Return the Current Working Directory (CWD) where the `eyg` process was started.
+Return the current working directory (CWD) where the `eyg` process was
+started.
 
 ```eyg
 let cwd = perform CWD({})
 ```
 
-Argument is unit (`{}`). Returns `Ok(String) | Error({})`.
+The argument is unit (`{}`). It returns `Ok(String) | Error({})`.
 
 ## I/O
 
 ### `Now`
 
-Returns the current wall-clock time as Unix epoch milliseconds.
+Return the current wall-clock time as Unix epoch milliseconds.
 
 ```eyg
 let millis = perform Now({})
 ```
 
-Argument is unit (`{}`). Returns `Int`.
+The argument is unit (`{}`). It returns an `Int`.
 
 ### `StandardOut`
 
-Write a string to stdout. No newline is added.
+Write a string to stdout. It does not add a newline.
 
 ```eyg
 perform StandardOut("hello\n")
@@ -153,8 +157,8 @@ Returns `{}`.
 
 ### `StandardIn`
 
-Read everything given to the program on standard input.
-The bytes are read to the end rather than one line at a time.
+Read everything given to the program on standard input. The bytes are read
+to the end rather than one line at a time.
 
 ```eyg
 match perform StandardIn({}) {
@@ -168,12 +172,13 @@ match perform StandardIn({}) {
 }
 ```
 
-Argument is unit (`{}`). Returns `Ok(Binary) | Error(String)`.
+The argument is unit (`{}`). It returns `Ok(Binary) | Error(String)`.
 
 ### `Exit`
 
-Stop the process immediately with an integer status.
-A script's final integer value is already its status, this effect is for a program that exits early.
+Stop the process immediately with an integer status. A script's final
+integer value is already its status, so this effect is for a program that
+exits early.
 
 ```eyg
 perform Exit(1)
@@ -190,7 +195,8 @@ Returns a uniformly random integer greater than or equal to 0 and less than max.
 let dice = !int_add(perform Random(6), 1)
 ```
 
-Argument is `Int` (the exclusive upper bound). Returns `Int`.
+The argument is an `Int` that acts as the exclusive upper bound. It
+returns an `Int`.
 
 ### `Flip`
 
@@ -203,18 +209,18 @@ match perform Flip({}) {
 }
 ```
 
-Argument is unit (`{}`). Returns `True({}) | False({})`.
+The argument is unit (`{}`). It returns `True({}) | False({})`.
 
 ### `Sleep`
 
-Suspends the script for the given number of milliseconds.
-Other effects in flight still progress.
+Suspend the script for the given number of milliseconds. Other effects in
+flight still progress.
 
 ```eyg
 let _ = perform Sleep(1000)  // wait 1 second
 ```
 
-Argument is `Int` (milliseconds). Returns unit (`{}`).
+The argument is an `Int` number of milliseconds. It returns unit (`{}`).
 
 ### `Env`
 
@@ -227,7 +233,8 @@ match perform Env("HOME") {
 }
 ```
 
-Argument is `String` (the variable name). Returns `Option(String)`.
+The argument is a `String` naming the variable. It returns
+`Option(String)`.
 
 ## Network
 
@@ -269,7 +276,8 @@ match perform DecodeJSON(!string_to_binary("{\"x\": 1}")) {
 
 Each event's `term` is one of: `True | False | Null | Integer i | String s | Number {sign, integer, decimal, exponent} | Array | Object | Field name`.
 
-`Number` holds any number with a fraction or exponent, `-23.05e1` is `Number({sign: Negative({}), integer: 23, decimal: {numerator: 5, size: 2}, exponent: 1})`.
+`Number` holds any number with a fraction or exponent. For example,
+`-23.05e1` is `Number({sign: Negative({}), integer: 23, decimal: {numerator: 5, size: 2}, exponent: 1})`.
 
 ### `EYGParse`
 
@@ -282,9 +290,10 @@ match perform EYGParse("let x = 1\nx") {
 }
 ```
 
-Argument is `String`. Returns `Ok(List(AstNode)) | Error(String)`.
-AST nodes appear in pre-order and their fixed-arity children follow them in the
-list. The CLI accepts both text syntax and DAG JSON through this effect.
+The argument is a `String`. It returns `Ok(List(AstNode)) | Error(String)`.
+AST nodes appear in pre-order, and their fixed-arity children follow them in
+the list. The CLI accepts both text syntax and DAG JSON through this
+effect.
 
 ## Cryptography
 
@@ -316,8 +325,8 @@ let key = match perform CreateKey(Eddsa({})) {
 
 The request is an open algorithm variant. Currently the CLI supports
 `Eddsa({})`, which generates an Ed25519 key and returns
-`Ok(Eddsa({kty: "OKP", crv: "Ed25519", x, d}))`; `x` is the raw public key and
-`d` is the raw private seed as binaries.
+`Ok(Eddsa({kty: "OKP", crv: "Ed25519", x, d}))`. The `x` field is the raw
+public key and the `d` field is the raw private seed, both as binaries.
 
 ### `Sign`
 
@@ -330,24 +339,24 @@ match perform Sign({key: key, data: !string_to_binary("message")}) {
 }
 ```
 
-Returns `Result(Binary, String)`. The signature is the raw Ed25519 signature
-binary; invalid key material is returned as `Error(reason)` rather than
-crashing the host runtime.
+It returns `Result(Binary, String)`. The signature is the raw Ed25519
+signature binary. Invalid key material comes back as `Error(reason)` rather
+than crashing the host runtime.
 
 ## Authenticated services
 
-The CLI has no authenticated-service effects: `perform GitHub(...)`,
+The CLI has no authenticated-service effects, so `perform GitHub(...)`,
 `perform DNSimple(...)` and similar fail with `unhandled effect`.
 
-The eyg.run web runtime instead provides OAuth-managed service effects via
-[spotless](https://hex.pm/packages/spotless): the first use performs the
-OAuth flow and caches the token, and the request is rewritten to the
-service's API host with the bearer token attached. The web runtime supports
-`DNSimple`, `GitHub` and `Vimeo`; see the
+The eyg.run web runtime is different. It provides OAuth-managed service
+effects through [spotless](https://hex.pm/packages/spotless). The first use
+performs the OAuth flow and caches the token, and the request is rewritten
+to the service's API host with the bearer token attached. The web runtime
+supports `DNSimple`, `GitHub` and `Vimeo`. See the
 [integration guides](/guides/github) for each service.
 
 From the CLI, call a service API directly with `Fetch` and supply the token
-yourself — for example, read it from the environment:
+yourself. For example, you can read it from the environment:
 
 ```eyg
 let token = match perform Env("GITHUB_TOKEN") {
