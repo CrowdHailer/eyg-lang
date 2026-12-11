@@ -63,6 +63,14 @@ pub type Effect(t) {
   Done(t)
 }
 
+pub fn get(cid) {
+  Get(cid, Done)
+}
+
+pub fn put(entry) {
+  Put(entry, Done)
+}
+
 /// Compose effectful operations. Every completed value is passed to `next`,
 /// including errors when the value is a Result.
 pub fn then(effect: Effect(a), next: fn(a) -> Effect(b)) -> Effect(b) {
