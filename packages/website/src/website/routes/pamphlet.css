@@ -97,6 +97,12 @@
   color: #374151;
 }
 
+/* Messages inside blockquotes keep their line breaks: the error index
+   quotes one `error:`/`hint:` line per source line. */
+.pamphlet blockquote p {
+  white-space: pre-line;
+}
+
 .pamphlet hr {
   margin-top: 2rem;
   margin-bottom: 2rem;
