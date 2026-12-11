@@ -13,6 +13,13 @@ Regenerate: `eyg run spec/error_corpus/generate_index.eyg`
 Every entry is a real failing EYG program and the message it produces.
 The corpus is the test fixture that keeps messages honest.
 
+Ids come from the corpus table in `spec/error_corpus/README.md`. A letter
+a or b after an id means one defect pinned by two commands, for example
+`C7a` is the `run` command on C7's program.
+
+An entry can repeat under a descriptive heading. That repetition is the
+pin's own title, kept as a second index into it.
+
 ## A1 — `eval`
 
 ```eyg
@@ -211,7 +218,8 @@ go(1)
 ## D2 — `run`
 
 ```eyg
-{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"a","f":{"0":"b","l":"int_add"},"a":{"0":"i","v":1}}}```
+{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"a","f":{"0":"b","l":"int_add"},"a":{"0":"i","v":1}}}
+```
 
 > error: unhandled effect Log(!int_add(1))
 > hint: handle this effect or run the program in a runtime that supports it
@@ -219,7 +227,8 @@ go(1)
 ## D3 — `run`
 
 ```eyg
-{"0":".","i":"./missing.eyg.json"}```
+{"0":".","i":"./missing.eyg.json"}
+```
 
 > error: the program could not load a module it depends on
 > hint: check that the module exists and the import path is correct
@@ -227,7 +236,8 @@ go(1)
 ## D4 — `run`
 
 ```eyg
-{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"s","v":"x"}}```
+{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"s","v":"x"}}
+```
 
 > error: unhandled effect 'Log'
 > hint: handle this effect or run the program in a runtime that supports it
@@ -323,12 +333,14 @@ go(1)
 !int_add(1)(2)
 ```
 
+> info: the program produced nothing
 > hint: the program performed no effect, so it had nothing to show - print a value with perform StandardOut, or perform another effect
 
 ## D1.run — `run`
 
 ```eyg
-{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"s","v":"x"}}```
+{"0":"a","f":{"0":"p","l":"Log"},"a":{"0":"s","v":"x"}}
+```
 
 > error: unhandled effect Log("x")
 > hint: handle this effect or run the program in a runtime that supports it

@@ -99,7 +99,8 @@ let program_of = (text) -> {
   }
 }
 
-// The error:/hint: lines of the message.
+// The message lines of a pin: `error:` and `hint:` lines, plus the `info:`
+// lines that carry a hint-less outcome such as the silent-program notice.
 let messages_of = (text) -> {
   let lines = to_lines(text)
   list.filter((line) -> {
@@ -108,7 +109,12 @@ let messages_of = (text) -> {
       False(_) -> {
         match !string_starts_with(line, "hint:") {
           True(_) -> { True({}) }
-          False(_) -> { False({}) }
+          False(_) -> {
+            match !string_starts_with(line, "info:") {
+              True(_) -> { True({}) }
+              False(_) -> { False({}) }
+            }
+          }
         }
       }
     }
@@ -180,7 +186,14 @@ let section_of = (text) -> {
   let head = !string_append(head, " — `")
   let head = !string_append(head, command_of(id))
   let head = !string_append(head, "`\n\n")
+  // The closing fence must start on its own line: pins can end without a
+  // trailing newline, and ```eyg...``` on one line renders as plain text.
   let body = !string_append("```eyg\n", program)
+  let body =
+    match !string_ends_with(body, "\n") {
+      True(_) -> { body }
+      False(_) -> { !string_append(body, "\n") }
+    }
   let body = !string_append(body, "```\n\n")
   let tail =
     list.fold(
@@ -269,8 +282,27 @@ let intro =
 let intro =
   !string_append(
     intro,
-    "The corpus is the test fixture that keeps messages honest.\n"
+    "The corpus is the test fixture that keeps messages honest.\n\n"
   )
+let intro =
+  !string_append(
+    intro,
+    "Ids come from the corpus table in `spec/error_corpus/README.md`. A letter\n"
+  )
+let intro =
+  !string_append(
+    intro,
+    "a or b after an id means one defect pinned by two commands, for example\n"
+  )
+let intro =
+  !string_append(intro, "`C7a` is the `run` command on C7's program.\n\n")
+let intro =
+  !string_append(
+    intro,
+    "An entry can repeat under a descriptive heading. That repetition is the\n"
+  )
+let intro =
+  !string_append(intro, "pin's own title, kept as a second index into it.\n")
 
 let body =
   list.fold(
