@@ -528,6 +528,41 @@ fn content() {
       // prerequisit - build on compact format
     ),
     Feature(
+      "signatory-management-commands",
+      "Signatory management commands",
+      [
+        [
+          t.text(
+            "Signatory management should be possible without reading or moving credential files directly.",
+          ),
+          t.text(
+            "The complete proposed user-facing command set covers creating and registering a signatory, choosing the signer explicitly when publishing, renaming local aliases, and removing local credentials.",
+          ),
+        ],
+        [
+          t.text("Key management commands are proposed as "),
+          t.code("eyg signatory key add"),
+          t.text(", "),
+          t.code("list"),
+          t.text(", "),
+          t.code("revoke"),
+          t.text(", and "),
+          t.code("rotate"),
+          t.text("."),
+        ],
+        [
+          t.text(
+            "Backup and restore commands must avoid writing private keys to standard output, must create files with owner-only permissions, and should support encrypted backups.",
+          ),
+          t.text(
+            "Removal and key revocation must clearly distinguish local credential changes from persistent hub history.",
+          ),
+        ],
+      ],
+      "the proposed signatory command set is implemented, with owner-only permissions for credential files.",
+      Pending,
+    ),
+    Feature(
       "property-test-editor-navigation",
       "Property test editor navigation",
       [

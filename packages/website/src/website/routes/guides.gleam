@@ -2,7 +2,6 @@ import gleam/bit_array
 import gleam/dict
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import jot
@@ -15,7 +14,6 @@ import mysig/route as route_builder
 import pamphlet
 import pamphlet/djot
 import pamphlet/lustre
-import shellout
 import simplifile
 import website/components
 import website/guide_highlight
@@ -29,66 +27,12 @@ pub type Guide {
     description: String,
     group: String,
     order: Int,
-    // Derived from git history at build time (see git_last_modified);
-    // never from frontmatter.
-    updated: Option(String),
     document: jot.Document,
   )
 }
 
 // Guides without an explicit order read last, after the curated path.
 const unlisted_order = 1000
-
-// The freshness note on a guide page is derived from git history (the last
-// commit touching the file), never a hand-written frontmatter date: a stale
-// manual stamp erodes trust in the project, not just the page. When git
-// history is unavailable or untrustworthy (no repo, shallow clone, missing
-// git) the page renders no date rather than a wrong one.
-fn git_last_modified(path) -> Option(String) {
-  let shallow =
-    shellout.command(
-      run: "git",
-      with: ["rev-parse", "--is-shallow-repository"],
-      in: ".",
-      opt: [],
-    )
-  case shallow {
-    Ok(text) ->
-      case string.trim(text) {
-        "true" -> None
-        _ ->
-          case shellout.command(
-            run: "git",
-            with: ["log", "-1", "--format=%cs", "--", path],
-            in: ".",
-            opt: [],
-          ) {
-            Ok(text) ->
-              case is_date(string.trim(text)) {
-                True -> Some(string.trim(text))
-                False -> None
-              }
-            Error(_) -> None
-          }
-      }
-    Error(_) -> None
-  }
-}
-
-// A committer date in `%cs` form: exactly YYYY-MM-DD.
-fn is_date(text) -> Bool {
-  let chars = string.to_graphemes(text)
-  case chars {
-    [y1, y2, y3, y4, "-", m1, m2, "-", d1, d2] ->
-      list.all([y1, y2, y3, y4, m1, m2, d1, d2], fn(c) {
-        case c {
-          "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" -> True
-          _ -> False
-        }
-      })
-    _ -> False
-  }
-}
 
 fn to_int(text) {
   case int.parse(text) {
@@ -125,7 +69,6 @@ fn all(root) -> List(Guide) {
       description:,
       group:,
       order:,
-      updated: git_last_modified(path),
       document:,
     ))
   })
@@ -261,23 +204,15 @@ pub fn index_page() {
 }
 
 fn guide_body(guide) {
-  let Guide(document:, updated:, ..) = guide
+  let Guide(document:, ..) = guide
   let content =
     lustre.to_lustre(document, guide_highlight.renderer())(fn(x) { x })
-  let updated_note = case updated {
-    Some(date) ->
-      h.p([a.class("mt-2 text-sm text-gray-500")], [
-        element.text("Last updated " <> date),
-      ])
-    None -> element.none()
-  }
   [
     components.header(),
     h.main([a.class("mx-auto w-full max-w-4xl px-4 pt-20 pb-16")], [
       h.a([a.href("/guides"), a.class("font-bold underline")], [
         element.text("Guides"),
       ]),
-      updated_note,
       h.article([a.class("pamphlet mt-4")], [content]),
     ]),
     components.footer(),

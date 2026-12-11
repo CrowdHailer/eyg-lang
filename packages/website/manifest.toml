@@ -96,7 +96,6 @@ ogre = { version = ">= 1.1.0 and < 2.0.0" }
 pal = { path = "../pal" }
 pamphlet = { git = "https://github.com/crowdhailer/pamphlet", ref = "750623b" }
 plinth = { version = ">= 0.10.2 and < 1.0.0" }
-shellout = { version = ">= 1.8.0 and < 2.0.0" }
 simplifile = { version = ">= 2.4.0 and < 3.0.0" }
 snag = { version = ">= 1.2.0 and < 2.0.0" }
 spotless = { version = ">= 7.0.0 and < 8.0.0" }
