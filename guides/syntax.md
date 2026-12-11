@@ -418,7 +418,7 @@ It starts with `#` followed by a valid base32-encoded CID.
 
 ---
 
-### Named packages
+### Package reference
 
 A package reference starts with `@`. Three forms are accepted:
 
@@ -464,16 +464,17 @@ The imported value is the module's exported value (usually a record of functions
 
 ```eyg
 let fs = import "../eyg_packages/fs/index.eyg"
-let {list} = @standard
+let {list} = import "../eyg_packages/standard/index.eyg.json"
 
 let files = fs.list_files({root: ".", ignore: [".git"]})
 let gleam_files = list.filter(
-  (path) -> { !string_ends_with(path, ".gleam") }
-)(files)
+  (path) -> { !string_ends_with(path, ".gleam") },
+  files
+)
 gleam_files
 ```
 
-The `../eyg_packages/...` import assumes a source file one level below the
+The `../eyg_packages/...` imports assume a source file one level below the
 repository root; `@standard` is the hub reference to the standard package.
 
 ## Complete Example: Pattern Matching
