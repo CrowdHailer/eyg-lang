@@ -1,5 +1,6 @@
 import cloud/compute
 import cloud/compute/terminal
+import cloud/file_system
 import cloud/helpers
 import cloud/storage
 import cloud/storage/data
@@ -11,7 +12,7 @@ import gleam/list
 import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/string
-import reki
+import multiformats/cid/v1
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -19,7 +20,10 @@ pub fn can_use_effects_test() {
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
   let code = "perform CWD({})"
 
   let assert Ok(seq) =
@@ -61,7 +65,10 @@ pub fn read_import_from_box_test() {
     compute.attach_terminal(context, box.entity_id)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
 
   let code = "let x = import \"/src/main.eyg\"\n!int_add(x, 1)"
 
@@ -89,7 +96,10 @@ pub fn optimistic_concurrency_check_failed_for_submission_test() {
   let compute.Pointer(id: terminal_id, sequence: _) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
   let code = "3"
   let cursor = 1
   let assert Error(reason) =
@@ -102,7 +112,10 @@ pub fn parse_error_test() {
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
   let code = "}"
   let assert Error(reason) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
@@ -112,10 +125,9 @@ pub fn parse_error_test() {
 
 pub fn submit_to_a_terminal_that_does_not_exist_test() {
   let context = helpers.context()
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
   let assert Error(terminal.TerminalNotFound) =
-    terminal.submit_code(registry, context, "missing", 0, "3")
+    terminal.submit_code(terminals, context, "missing", 0, "3")
 }
 
 // Code that was running when its worker stopped, such as when the service stopped, has not finished.
@@ -126,7 +138,10 @@ pub fn submit_while_earlier_code_has_not_finished_test() {
   let assert Ok(row) = storage.append_event(context, event, Some(sequence))
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
   let assert Error(terminal.StillWorking) =
     process.call(worker, 5000, terminal.SubmitCode(_, row.seq, "2"))
 }
@@ -134,18 +149,17 @@ pub fn submit_while_earlier_code_has_not_finished_test() {
 pub fn subscribe_to_a_terminal_test() {
   let context = helpers.context()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
   let updates = process.new_subject()
   let assert Ok(Nil) =
-    terminal.subscribe(registry, context, terminal_id, 0, updates)
+    terminal.subscribe(terminals, context, terminal_id, 0, updates)
   let assert Ok(#(attached, terminals.Attached(..))) =
     process.receive(updates, 1000)
   assert attached == sequence
 
   let assert Ok(submitted) =
-    terminal.submit_code(registry, context, terminal_id, sequence, "1")
+    terminal.submit_code(terminals, context, terminal_id, sequence, "1")
   let assert Ok(#(sequence, terminals.CodeSubmitted(code: "1", ..))) =
     process.receive(updates, 1000)
   assert sequence == submitted
@@ -157,7 +171,7 @@ pub fn subscribe_to_a_terminal_test() {
   // A later subscriber is sent the events after its cursor.
   let later = process.new_subject()
   let assert Ok(Nil) =
-    terminal.subscribe(registry, context, terminal_id, submitted, later)
+    terminal.subscribe(terminals, context, terminal_id, submitted, later)
   let assert Ok(#(_, terminals.CheckpointCommitted(..))) =
     process.receive(later, 1000)
   let assert Error(Nil) = process.receive(later, 100)
@@ -168,7 +182,10 @@ pub fn fetch_from_a_terminal_test() {
   let port = web.start()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
 
   let code = web.get(port, "/hello")
   let assert Ok(_) =
@@ -192,7 +209,10 @@ pub fn a_failed_request_is_a_value_for_the_code_test() {
   let context = helpers.context()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
 
   // Nothing listens on port 1.
   let code = web.get(1, "/")
@@ -217,14 +237,13 @@ pub fn halt_a_terminal_waiting_for_a_response_test() {
   let arrived = process.new_subject()
   let port = web.holding(arrived)
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
   let code = web.get(port, "/hold")
   let assert Ok(_) =
-    terminal.submit_code(registry, context, terminal_id, sequence, code)
+    terminal.submit_code(terminals, context, terminal_id, sequence, code)
   let assert Ok(release) = process.receive(arrived, 1000)
-  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok(Nil) = terminal.halt(terminals, context, terminal_id)
   process.send(release, Nil)
 
   let assert Ok([
@@ -234,33 +253,31 @@ pub fn halt_a_terminal_waiting_for_a_response_test() {
     #(halted, terminals.Halted),
   ]) = storage.terminal_history(context, terminal_id)
   let assert Ok(_) =
-    terminal.submit_code(registry, context, terminal_id, halted, "1")
+    terminal.submit_code(terminals, context, terminal_id, halted, "1")
 }
 
 // Code that runs forever is halted.
 pub fn halt_code_that_does_not_finish_test() {
   let context = helpers.context()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
   let code = "let loop = !fix((loop, x) -> { loop(x) })\nloop({})"
   let assert Ok(_) =
-    terminal.submit_code(registry, context, terminal_id, sequence, code)
-  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+    terminal.submit_code(terminals, context, terminal_id, sequence, code)
+  let assert Ok(Nil) = terminal.halt(terminals, context, terminal_id)
   let assert Ok([_, _, #(halted, terminals.Halted)]) =
     storage.terminal_history(context, terminal_id)
   let assert Ok(_) =
-    terminal.submit_code(registry, context, terminal_id, halted, "1")
+    terminal.submit_code(terminals, context, terminal_id, halted, "1")
 }
 
 pub fn halt_a_terminal_that_is_not_running_test() {
   let context = helpers.context()
   let compute.Pointer(id: terminal_id, ..) = attached_terminal(context)
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
-  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok(Nil) = terminal.halt(terminals, context, terminal_id)
   let assert Ok([_]) = storage.terminal_history(context, terminal_id)
 }
 
@@ -270,14 +287,13 @@ pub fn halt_code_that_did_not_finish_test() {
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
   let event = data.CodeSubmitted(terminal_id:, base: 0, code: "1")
   let assert Ok(_) = storage.append_event(context, event, Some(sequence))
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
-  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok(Nil) = terminal.halt(terminals, context, terminal_id)
   let assert Ok([_, _, #(halted, terminals.Halted)]) =
     storage.terminal_history(context, terminal_id)
   let assert Ok(_) =
-    terminal.submit_code(registry, context, terminal_id, halted, "1")
+    terminal.submit_code(terminals, context, terminal_id, halted, "1")
 }
 
 pub fn code_has_the_variables_of_earlier_code_test() {
@@ -321,10 +337,9 @@ pub fn clear_the_variables_of_a_terminal_test() {
     process.call(worker, 5000, terminal.SubmitCode(_, cleared, "x"))
 
   // A new worker starts without the cleared variables.
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
   let assert Error(terminal.CodeError(_)) =
-    terminal.submit_code(registry, context, terminal_id, cleared, "x")
+    terminal.submit_code(terminals, context, terminal_id, cleared, "x")
 }
 
 pub fn earlier_requests_are_not_sent_again_test() {
@@ -347,9 +362,96 @@ pub fn earlier_requests_are_not_sent_again_test() {
   let assert Error(Nil) = process.receive(arrived, 100)
 }
 
+const write_a =
+  "perform WriteFile({path: \"/a.txt\", contents: !string_to_binary(\"a\")})"
+
+const read_a = "perform ReadFile({path: \"/a.txt\", offset: 0, limit: 100})"
+
+pub fn read_and_write_files_from_a_terminal_test() {
+  let context = helpers.context()
+  let #(box_id, compute.Pointer(id: terminal_id, sequence:)) =
+    box_terminal(context)
+  let worker = start(context, terminal_id)
+  let assert #(cursor, Ok("Ok(Binary(1 bytes): YQ==)")) =
+    send(
+      worker,
+      context,
+      terminal_id,
+      sequence,
+      "let _ = " <> write_a <> "\n" <> read_a,
+    )
+  // The box has the file the code wrote.
+  let assert Ok([revision]) = storage.get_box_revisions(context, box_id)
+  let assert Ok(#(root, <<>>)) = v1.from_string(revision.root)
+  assert Ok(Ok(<<"a">>))
+    == storage.run(context, file_system.read(root, "/a.txt"))
+
+  // Later code reads the files as they are when it is sent.
+  let assert Ok(_) = write(context, box_id, revision.seq, "a.txt", "b")
+  let assert #(_, Ok("Ok(Binary(1 bytes): Yg==)")) =
+    send(worker, context, terminal_id, cursor, read_a)
+  let assert Ok(history) = storage.terminal_history(context, terminal_id)
+  let assert [#(_, terminals.CodeSubmitted(base:, ..)), _] =
+    list.drop(history, 3)
+  assert base > revision.seq
+}
+
+pub fn earlier_code_reads_the_files_it_read_before_test() {
+  let context = helpers.context()
+  let #(box_id, compute.Pointer(id: terminal_id, sequence:)) =
+    box_terminal(context)
+  let worker = start(context, terminal_id)
+  let assert #(cursor, Ok("Ok({})")) =
+    send(worker, context, terminal_id, sequence, write_a)
+  let assert #(cursor, Ok("")) =
+    send(worker, context, terminal_id, cursor, "let x = " <> read_a)
+  let assert Ok([revision]) = storage.get_box_revisions(context, box_id)
+  let assert Ok(_) = write(context, box_id, revision.seq, "a.txt", "b")
+
+  // A new worker runs the code that read the file again, against the files it read before.
+  let worker = start(context, terminal_id)
+  let assert #(_, Ok("Ok(Binary(1 bytes): YQ==)")) =
+    send(worker, context, terminal_id, cursor, "x")
+}
+
+pub fn files_are_committed_when_code_fails_test() {
+  let context = helpers.context()
+  let #(box_id, compute.Pointer(id: terminal_id, sequence:)) =
+    box_terminal(context)
+  let worker = start(context, terminal_id)
+  let code = "let _ = " <> write_a <> "\nperform Sleep(1)"
+  let assert #(_, Error(_)) = send(worker, context, terminal_id, sequence, code)
+  let assert Ok([_]) = storage.get_box_revisions(context, box_id)
+}
+
+pub fn rejected_changes_stop_the_code_before_its_request_test() {
+  let context = helpers.context()
+  let port = web.start()
+  let #(box_id, compute.Pointer(id: terminal_id, sequence:)) =
+    box_terminal(context)
+  let worker = start(context, terminal_id)
+  let invalid =
+    "perform WriteFile({path: \"/main.eyg\", contents: !string_to_binary(\"import \\\"./missing.eyg\\\"\")})"
+  let code = "let _ = " <> invalid <> "\n" <> web.get(port, "/")
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = finished(worker)
+  assert !status.working
+  let assert Ok([
+    _,
+    _,
+    #(_, terminals.CheckpointRejected(reason:, next: terminals.Fetch(_), ..)),
+  ]) = storage.terminal_history(context, terminal_id)
+  assert string.starts_with(reason, "/main.eyg: ")
+  assert Ok([]) == storage.get_box_revisions(context, box_id)
+}
+
 fn start(context, terminal_id) {
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
+      context,
+    )
   worker
 }
 
@@ -384,6 +486,7 @@ fn finished(worker) {
 fn wait_for_end(updates) {
   case process.receive(updates, 5000) {
     Ok(#(_, terminals.CheckpointCommitted(next: terminals.Concluded(_), ..)))
+    | Ok(#(_, terminals.CheckpointRejected(..)))
     | Ok(#(_, terminals.Halted)) -> Nil
     Ok(_) -> wait_for_end(updates)
     Error(Nil) -> panic as "the code did not finish"
@@ -391,7 +494,21 @@ fn wait_for_end(updates) {
 }
 
 fn attached_terminal(context) {
+  box_terminal(context).1
+}
+
+fn box_terminal(context) {
   let assert Ok(box_id) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, box_id)
-  head
+  #(box_id, head)
+}
+
+// Write a file to the box, as a user does.
+fn write(context, box_id, seq, file, contents) {
+  compute.edit_file(
+    context,
+    helpers.hub(),
+    compute.Pointer(box_id, seq),
+    compute.write(_, [file], <<contents:utf8>>),
+  )
 }

@@ -53,6 +53,17 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
   )
 }
 
+pub fn update_filesystem_then(context: Context, box_id, previous, root, then) {
+  data.update_filesystem_then(
+    context.conn,
+    context.organisation,
+    box_id,
+    previous,
+    root,
+    then,
+  )
+}
+
 pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
 }

@@ -1,5 +1,6 @@
 import cloud/apex/context
 import cloud/apex/router
+import cloud/compute/terminal
 import cloud/config
 import cloud/identity
 import cloud/storage
@@ -18,6 +19,7 @@ import multiformats/base32
 import ogre/operation
 import ogre/origin
 import pog
+import reki
 
 @external(erlang, "cloud_ffi", "identity")
 fn unsafe_global_name(atom: Atom) -> Name(a)
@@ -104,4 +106,11 @@ pub fn email() {
 
 pub fn password() {
   base32.encode(crypto.strong_random_bytes(15))
+}
+
+/// Terminals whose workers are started under a registry of their own.
+pub fn terminals() {
+  let terminals = terminal.new(hub())
+  let assert Ok(_) = reki.start(terminals.registry)
+  terminals
 }

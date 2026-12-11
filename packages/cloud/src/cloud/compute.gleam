@@ -63,7 +63,6 @@
 
 import cloud/compute/box
 import cloud/compute/terminal
-import cloud/compute/validity
 import cloud/storage
 import cloud/storage/data
 import gleam/bool
@@ -73,7 +72,6 @@ import gleam/result
 import multiformats/cid/v1
 import ogre/origin
 import pog
-import reki
 import simplifile
 import unixfs
 import unixfs/mfs
@@ -107,7 +105,7 @@ pub fn create_unnamed_box(
     root.content_type != unixfs.dag_pb_code,
     Error(box.Invalid(["Expected a directory root"])),
   )
-  use Nil <- result.try(check(context, hub, root))
+  use Nil <- result.try(box.check(context, hub, root))
   storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
   |> result.map_error(box.database_error)
 }
@@ -195,13 +193,13 @@ pub fn delete(root, path) {
 fn publish_revision(context, hub, id, base, ours, attempts) {
   use head <- result.try(box.latest(context, id))
   let current = option.map(head, fn(head) { head.root })
-  use root <- result.try(merge(context, base, ours, current))
+  use root <- result.try(box.merge(context, base, ours, current))
   let cid = v1.to_string(root)
   case head {
     // TODO test if no changes then there is no event created
     Some(head) if root == head.root -> Ok(data.Revision(head.seq, cid))
     _ -> {
-      use Nil <- result.try(check(context, hub, root))
+      use Nil <- result.try(box.check(context, hub, root))
       let previous = option.map(head, fn(head) { head.seq })
       case storage.update_filesystem(context, id, previous, root) {
         Ok(row) -> Ok(data.Revision(row.seq, cid))
@@ -216,34 +214,6 @@ fn publish_revision(context, hub, id, base, ours, attempts) {
         Error(error) -> Error(box.database_error(error))
       }
     }
-  }
-}
-
-fn merge(context, base, ours, current) {
-  // Root sizes are not used in directory links; only their CIDs matter here.
-  let stored = mfs.Stored(_, 0)
-  let effect =
-    mfs.merge(
-      option.map(base, stored),
-      Some(stored(ours)),
-      option.map(current, stored),
-    )
-  use merged <- result.try(
-    storage.run(context, effect) |> result.map_error(box.Failed),
-  )
-  case merged {
-    Ok(Some(root)) -> Ok(root.cid)
-    _ -> Error(box.Conflict)
-  }
-}
-
-fn check(context, hub, root) {
-  use errors <- result.try(
-    validity.check(context, root, hub) |> result.map_error(box.Failed),
-  )
-  case errors {
-    [] -> Ok(Nil)
-    _ -> Error(box.Invalid(errors))
   }
 }
 
@@ -272,21 +242,21 @@ pub fn attach_terminal(
 /// Start a terminal on a box
 /// POST /box_/:box_id/terminals
 pub fn submit_code(
-  registry: reki.Registry(String, terminal.Message),
+  terminals: terminal.Terminals,
   context,
   terminal_id: String,
   cursor: Int,
   code: String,
 ) -> Result(Int, terminal.Error) {
-  terminal.submit_code(registry, context, terminal_id, cursor, code)
+  terminal.submit_code(terminals, context, terminal_id, cursor, code)
 }
 
 /// Stop any work a terminal is currently doing.
 /// This commits an event into the terminal history so it is not restarted
 pub fn halt_terminal(
-  registry: reki.Registry(String, terminal.Message),
+  terminals: terminal.Terminals,
   context,
   terminal_id: String,
 ) -> Result(Nil, terminal.Error) {
-  terminal.halt(registry, context, terminal_id)
+  terminal.halt(terminals, context, terminal_id)
 }

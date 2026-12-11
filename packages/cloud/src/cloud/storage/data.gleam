@@ -40,6 +40,14 @@ pub type Event {
     merged: Int,
     next: terminals.Next,
   )
+  /// The files the code left conflict with the box at revision `head`, or are not valid.
+  CheckpointRejected(
+    terminal_id: String,
+    root: v1.Cid,
+    head: Int,
+    reason: String,
+    next: terminals.Next,
+  )
   /// The response to the request the code made, or why there is none.
   /// The code continues against the files of the box at revision `base`.
   TerminalResumed(
@@ -105,6 +113,17 @@ fn to_row(
       json.object([
         #("merged", json.int(merged)),
         #("root", json.string(v1.to_string(root))),
+        #("next", terminals.next_to_json(next)),
+      ]),
+    )
+    CheckpointRejected(terminal_id:, root:, head:, reason:, next:) -> #(
+      "terminal",
+      terminal_id,
+      "checkpoint_rejected",
+      json.object([
+        #("head", json.int(head)),
+        #("root", json.string(v1.to_string(root))),
+        #("reason", json.string(reason)),
         #("next", terminals.next_to_json(next)),
       ]),
     )
@@ -407,4 +426,28 @@ pub fn update_filesystem(conn, organisation, box_id, previous, new) {
     BoxFilesystemUpdated(box_id:, root: new),
     previous,
   )
+}
+
+/// Update the files of a box and record the event that follows from the new revision, in one transaction.
+/// `then` is given the sequence of the revision and returns the event with the sequence it follows.
+/// Returns the rows of the revision and the event, either both are recorded or neither.
+pub fn update_filesystem_then(conn, organisation, box_id, previous, new, then) {
+  pog.transaction(conn, fn(conn) {
+    use revision <- result.try(update_filesystem(
+      conn,
+      organisation,
+      box_id,
+      previous,
+      new,
+    ))
+    let #(event, previous) = then(revision.seq)
+    append_event(conn, organisation, event, previous)
+    |> result.map(fn(row) { #(revision, row) })
+  })
+  |> result.map_error(fn(error) {
+    case error {
+      pog.TransactionQueryError(error) -> error
+      pog.TransactionRolledBack(error) -> error
+    }
+  })
 }

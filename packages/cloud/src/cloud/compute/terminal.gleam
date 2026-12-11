@@ -23,6 +23,7 @@ import eyg/parser
 import eyg/parser/parser as syntax
 import filepath
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
@@ -36,13 +37,18 @@ import gleam/otp/actor
 import gleam/pair
 import gleam/result
 import gleam/string
+import multiformats/cid/v1
+import ogre/origin
 import overlay/agent
 import pog
 import reki
+import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
 import touch_grass/fetch
 import touch_grass/file_system.{resolve_path} as _
+import touch_grass/file_system/read_file
+import touch_grass/file_system/write_file
 import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
@@ -255,25 +261,28 @@ fn do_cycle_check(visited, path, acc) {
   }
 }
 
-/// Code runs until it finishes or makes a request.
+/// Code runs until it finishes or makes a request, with the files it leaves at `root`.
 pub type Run {
   /// What the code returned, with the variables it leaves, or why it failed.
-  Finished(Result(#(String, Scope), String))
-  /// The code is waiting for the response to a request, `resume` continues it with the response.
+  Finished(outcome: Result(#(String, Scope), String), root: v1.Cid)
+  /// The code is waiting for the response to a request,
+  /// `resume` continues it with the response against the files at a root.
   Fetching(
     request: Request(BitArray),
-    resume: fn(Result(Response(BitArray), String)) -> Run,
+    root: v1.Cid,
+    resume: fn(Result(Response(BitArray), String), v1.Cid) -> Run,
   )
 }
 
 /// Results and errors are returned as strings
 /// TODO better errors
 /// Code runs with the variables of `scope`, `types` are the types of the variables it leaves, see `check`.
-pub fn run(source: Node, cached, scope: Scope, types) -> Run {
-  run_loop(block.execute(source, scope.values), cached, types)
+/// Code reads and writes the files at `root`.
+pub fn run(source: Node, cached, scope: Scope, types, root, context) -> Run {
+  run_loop(block.execute(source, scope.values), cached, types, root, context)
 }
 
-fn run_loop(return, cached, types) -> Run {
+fn run_loop(return, cached, types, root, context) -> Run {
   case return {
     Ok(#(value, values)) ->
       Finished(
@@ -281,6 +290,7 @@ fn run_loop(return, cached, types) -> Run {
           value |> option.map(agent.inspect_result) |> option.unwrap(""),
           Scope(values:, types:),
         )),
+        root,
       )
     Error(#(reason, meta, env, k) as debug) ->
       case reason {
@@ -290,19 +300,25 @@ fn run_loop(return, cached, types) -> Run {
           let effect = computer.cast(label, input)
           case effect {
             Ok(effect) -> {
-              case perform(effect) {
-                Resume(value:) ->
-                  run_loop(block.resume(value, env, k), cached, types)
+              case perform(effect, root, context) {
+                Resume(value:, root:) ->
+                  block.resume(value, env, k)
+                  |> run_loop(cached, types, root, context)
                 Fetch(request) ->
-                  Fetching(request, fn(response) {
+                  Fetching(request, root, fn(response, root) {
                     block.resume(fetch.encode(response), env, k)
-                    |> run_loop(cached, types)
+                    |> run_loop(cached, types, root, context)
                   })
-                Unimplemented -> Finished(Error(execute.describe_debug(debug)))
+                Abort(reason) -> Finished(Error(reason), root)
+                Unimplemented ->
+                  Finished(Error(execute.describe_debug(debug)), root)
               }
             }
             Error(break) ->
-              Finished(Error(execute.describe_debug(#(break, meta, env, k))))
+              Finished(
+                Error(execute.describe_debug(#(break, meta, env, k))),
+                root,
+              )
           }
         }
         break.UndefinedReference(ir.Relative(location:)) -> {
@@ -311,76 +327,101 @@ fn run_loop(return, cached, types) -> Run {
           let dir = source.base(origin, "/")
           let assert Ok(path) = resolve_path(dir, location)
           let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
-          run_loop(block.resume(value, env, k), cached, types)
+          run_loop(block.resume(value, env, k), cached, types, root, context)
         }
-        _ -> Finished(Error(execute.describe_debug(debug)))
+        _ -> Finished(Error(execute.describe_debug(debug)), root)
       }
   }
 }
 
 pub type Effect {
-  Resume(value: state.Value(source.Location))
+  Resume(value: state.Value(source.Location), root: v1.Cid)
   // The request is sent once it is committed.
   Fetch(Request(BitArray))
+  // The files cannot be reached, the code stops.
+  Abort(String)
   Unimplemented
 }
 
-fn perform(effect: computer.Effect) {
+fn perform(effect: computer.Effect, root, context) {
   case effect {
     computer.AppendFile(_) -> Unimplemented
     computer.CreateKey(_) -> Unimplemented
-    computer.Cwd -> cwd()
-    computer.DecodeJson(bytes) -> decode_json(bytes)
+    computer.Cwd -> Resume(v.ok(v.String("/")), root)
+    computer.DecodeJson(bytes) -> Resume(decode_json.sync(bytes), root)
     computer.DeleteFile(path: _) -> Unimplemented
     computer.Env(name: _) -> Unimplemented
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
     computer.Fetch(request) -> Fetch(request)
-    computer.Flip -> flip()
-    computer.Hash(input) -> hash(input)
+    computer.Flip -> Resume(flip.encode(flip.sync()), root)
+    computer.Hash(input) -> Resume(hash(input), root)
     computer.MakeDirectory(path: _) -> Unimplemented
-    computer.Now -> now()
-    computer.Random(input) -> random(input)
+    computer.Now -> Resume(now.encode(now.sync()), root)
+    computer.Random(max) -> Resume(random.encode(random.sync(max)), root)
     computer.ReadDirectory(path: _) -> Unimplemented
-    computer.ReadFile(_) -> Unimplemented
+    computer.ReadFile(input) ->
+      case
+        storage.run(
+          context,
+          file_system.read_range(root, input.path, input.offset, input.limit),
+        )
+      {
+        Ok(read) ->
+          read
+          |> result.map_error(simplifile.describe_error)
+          |> read_file.encode
+          |> Resume(root)
+        Error(reason) -> Abort(reason)
+      }
     computer.Sign(_) -> Unimplemented
     computer.Sleep(_) -> Unimplemented
     computer.StandardError(_) -> Unimplemented
     computer.StandardIn -> Unimplemented
     computer.StandardOut(_) -> Unimplemented
-    computer.WriteFile(_) -> Unimplemented
+    computer.WriteFile(input) ->
+      case
+        storage.run(
+          context,
+          file_system.write(root, input.path, input.contents),
+        )
+      {
+        Ok(Ok(root)) -> Resume(write_file.encode(Ok(Nil)), root)
+        // A file that cannot be written is a value for the code, the files are unchanged.
+        Ok(Error(reason)) ->
+          Error(simplifile.describe_error(reason))
+          |> write_file.encode
+          |> Resume(root)
+        Error(reason) -> Abort(reason)
+      }
   }
-}
-
-fn cwd() {
-  Resume(v.ok(v.String("/")))
-}
-
-fn decode_json(bytes) {
-  Resume(decode_json.sync(bytes))
-}
-
-fn flip() {
-  Resume(flip.encode(flip.sync()))
 }
 
 fn hash(input) {
   let hash.Input(algorithm: hash.Sha256, bytes:) = input
-  Resume(hash.encode(crypto.hash(crypto.Sha256, bytes)))
+  hash.encode(crypto.hash(crypto.Sha256, bytes))
 }
 
-fn now() {
-  Resume(now.encode(now.sync()))
+/// The workers of running terminals, by terminal id.
+/// Files changed by code are checked with the packages published to `hub`.
+pub type Terminals {
+  Terminals(registry: reki.Registry(String, Message), hub: origin.Origin)
 }
 
-fn random(max) {
-  Resume(random.encode(random.sync(max)))
+/// Call once, when the service starts.
+pub fn new(hub) {
+  Terminals(registry: reki.new(), hub:)
+}
+
+/// Workers are started under the registry, which is supervised.
+pub fn supervised(terminals: Terminals) {
+  reki.supervised(terminals.registry)
 }
 
 // Worker init args
 pub type InitArgs {
-  InitArgs(terminal_id: String)
+  InitArgs(terminal_id: String, hub: origin.Origin)
 }
 
 pub type Message {
@@ -404,7 +445,7 @@ pub type Message {
   Responded(
     task: process.Pid,
     response: Result(Response(BitArray), String),
-    resume: fn(Result(Response(BitArray), String)) -> Run,
+    resume: fn(Result(Response(BitArray), String), v1.Cid) -> Run,
   )
 }
 
@@ -418,36 +459,36 @@ pub fn start_worker(init_args, context) {
   |> actor.start()
 }
 
-pub fn submit_code(registry, context, terminal_id, cursor, code) {
-  use worker <- result.try(get_worker(registry, context, terminal_id))
+pub fn submit_code(terminals, context, terminal_id, cursor, code) {
+  use worker <- result.try(get_worker(terminals, context, terminal_id))
   process.call(worker, 5000, SubmitCode(_, cursor, code))
 }
 
 /// Send each event of the terminal after `after`, with its sequence, to the subscriber,
 /// then each event as it is recorded, until the subscriber's process stops.
-pub fn subscribe(registry, context, terminal_id, after, subscriber) {
-  use worker <- result.try(get_worker(registry, context, terminal_id))
+pub fn subscribe(terminals, context, terminal_id, after, subscriber) {
+  use worker <- result.try(get_worker(terminals, context, terminal_id))
   process.call(worker, 5000, Subscribe(_, subscriber, after))
 }
 
 /// Stop the code running in the terminal, such as code waiting for a response.
 /// A terminal that is not running has nothing to halt.
-pub fn halt(registry, context, terminal_id) {
-  use worker <- result.try(get_worker(registry, context, terminal_id))
+pub fn halt(terminals, context, terminal_id) {
+  use worker <- result.try(get_worker(terminals, context, terminal_id))
   process.call(worker, 5000, Halt)
 }
 
 /// Clear the variables of earlier code, code sent after this starts without them.
 /// Like submitting code it is sent after the cursor, the cursor after it is returned.
-pub fn clear(registry, context, terminal_id, cursor) {
-  use worker <- result.try(get_worker(registry, context, terminal_id))
+pub fn clear(terminals, context, terminal_id, cursor) {
+  use worker <- result.try(get_worker(terminals, context, terminal_id))
   process.call(worker, 5000, Clear(_, cursor))
 }
 
 // Reki links to children and will shut them down if reki shuts them down
-fn get_worker(registry, context, terminal_id) {
-  reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
-    start_worker(InitArgs(terminal_id:), context)
+fn get_worker(terminals: Terminals, context, terminal_id) {
+  reki.lookup_or_start(terminals.registry, terminal_id, fn(terminal_id) {
+    start_worker(InitArgs(terminal_id:, hub: terminals.hub), context)
   })
   |> result.map_error(fn(reason) {
     case reason {
@@ -469,6 +510,7 @@ pub type Worker {
     previous: Int,
     working: Bool,
     context: storage.Context,
+    hub: origin.Origin,
     subscribers: List(process.Subject(#(Int, terminals.Event))),
     self: process.Subject(Message),
     // Code runs, and requests are sent, in a task linked to the worker so the code can be halted.
@@ -479,7 +521,7 @@ pub type Worker {
 }
 
 fn init(self, context, init_args) {
-  let InitArgs(terminal_id:) = init_args
+  let InitArgs(terminal_id:, hub:) = init_args
   case storage.terminal_history(context, terminal_id) {
     Ok(history) ->
       case replay(history) {
@@ -491,6 +533,7 @@ fn init(self, context, init_args) {
               previous:,
               working:,
               context:,
+              hub:,
               subscribers: [],
               self:,
               task: None,
@@ -524,7 +567,10 @@ fn do_replay(rest, seq, working) {
   case rest {
     [#(seq, event), ..rest] -> {
       let working = case event {
-        terminals.Attached(..) | terminals.Halted | terminals.Cleared -> False
+        terminals.Attached(..)
+        | terminals.Halted
+        | terminals.Cleared
+        | terminals.CheckpointRejected(..) -> False
         terminals.CodeSubmitted(..) | terminals.Resumed(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
@@ -578,7 +624,11 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           )) -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
           Error(reason) -> Error(DatabaseError(reason))
         })
-        Ok(#(base, state, fn() { run(source, cached, scope, types) }))
+        Ok(
+          #(base, state, fn() {
+            run(source, cached, scope, types, base.root, context)
+          }),
+        )
       }
       // Can end in a bad
 
@@ -641,7 +691,9 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         use state <- result.map(
           record(state, resumed) |> result.map_error(DatabaseError),
         )
-        start_task(state, fn(task) { Ran(task, base, resume(response)) })
+        start_task(state, fn(task) {
+          Ran(task, base, resume(response, base.root))
+        })
       }
       actor.continue(stuck(state, resumed))
     }
@@ -718,6 +770,7 @@ fn earlier_scope(context, terminal_id, box_id) {
         #(scope, [])
       }
       terminals.CheckpointCommitted(next: terminals.Concluded(Error(_)), ..)
+      | terminals.CheckpointRejected(..)
       | terminals.Halted -> Ok(#(scope, []))
       terminals.Cleared -> Ok(#(empty_scope(), []))
       _ -> Ok(replay)
@@ -733,17 +786,21 @@ fn rerun(context, box_id, scope: Scope, events) {
       use #(source, cached, types) <- result.try(
         check(code, scope.types, root, context) |> result.map_error(CodeError),
       )
-      answer(run(source, cached, scope, types), responses)
+      run(source, cached, scope, types, root, context)
+      |> answer(context, box_id, responses)
     }
     _ -> Error(CodeError("earlier code cannot be run again"))
   }
 }
 
-fn answer(run, responses) {
+// Earlier code continues against the files it continued against before.
+fn answer(run, context, box_id, responses) {
   case run, responses {
-    Finished(Ok(#(_, scope))), [] -> Ok(scope)
-    Fetching(resume:, ..), [terminals.Resumed(response:, ..), ..responses] ->
-      answer(resume(response), responses)
+    Finished(Ok(#(_, scope)), _), [] -> Ok(scope)
+    Fetching(resume:, ..), [terminals.Resumed(base:, response:), ..responses] -> {
+      use root <- result.try(root_at(context, box_id, base))
+      answer(resume(response, root), context, box_id, responses)
+    }
     _, _ -> Error(CodeError("earlier code ran differently"))
   }
 }
@@ -751,7 +808,7 @@ fn answer(run, responses) {
 // The files of the box at a revision, a box without revisions has an empty directory.
 fn root_at(context, box_id, base) {
   case base {
-    0 -> Ok(file_system.empty_dir())
+    0 -> empty(context)
     _ ->
       case storage.get_box_revision(context, box_id, base) {
         Ok(Some(revision)) ->
@@ -764,39 +821,126 @@ fn root_at(context, box_id, base) {
 
 // Code runs against the latest files of the box, a box without files has an empty directory.
 fn head(context, box_id) {
-  use snapshot <- result.map(
+  use snapshot <- result.try(
     box.latest(context, box_id) |> result.map_error(BoxError),
   )
-  option.unwrap(snapshot, box.Snapshot(seq: 0, root: file_system.empty_dir()))
+  case snapshot {
+    Some(snapshot) -> Ok(snapshot)
+    None -> result.map(empty(context), box.Snapshot(seq: 0, root: _))
+  }
 }
 
-// What the code does next is committed, a request is sent once it is committed
+// The empty directory is stored so code can write files into it.
+fn empty(context) {
+  storage.run(context, file_system.empty())
+  |> result.map_error(fn(reason) { BoxError(box.Failed(reason)) })
+}
+
+// The files the code leaves and what it does next are committed, a request is sent once it is committed
 // and the code continues with its response against the latest files of the box.
 fn continue(state: Worker, base: box.Snapshot, run) -> Worker {
   let next = case run {
-    Finished(outcome) -> terminals.Concluded(result.map(outcome, pair.first))
+    Finished(outcome:, ..) ->
+      terminals.Concluded(result.map(outcome, pair.first))
     Fetching(request:, ..) -> terminals.Fetch(request)
   }
-  // TODO don't save box event if no fs root
-  let committed =
-    terminals.CheckpointCommitted(root: base.root, merged: base.seq, next:)
   let continued = {
-    use state <- result.map(
-      record(state, committed) |> result.map_error(DatabaseError),
-    )
-    case run {
-      Finished(Ok(#(_, scope))) ->
+    use #(state, committed) <- result.map(commit(
+      state,
+      base,
+      run.root,
+      next,
+      merge_attempts,
+    ))
+    case committed, run {
+      True, Finished(outcome: Ok(#(_, scope)), ..) ->
         Worker(..state, working: False, task: None, scope: Some(scope))
-      Finished(Error(_)) -> Worker(..state, working: False, task: None)
-      Fetching(request:, resume:) ->
+      True, Fetching(request:, resume:, ..) ->
         start_task(state, fn(task) {
           let response =
             httpc.send_bits(request) |> result.map_error(string.inspect)
           Responded(task, response, resume)
         })
+      // Code that failed, or files that were rejected, leave the variables as they were.
+      _, _ -> Worker(..state, working: False, task: None)
     }
   }
   stuck(state, continued)
+}
+
+const merge_attempts = 10
+
+// The files the code leaves are merged into the latest files of the box and checked,
+// the new revision of the box and the checkpoint are recorded in one transaction.
+// Files that conflict or are not valid are rejected, the code does not continue.
+fn commit(state: Worker, base: box.Snapshot, root, next, attempts) {
+  let Worker(context:, box_id:, ..) = state
+  let committed = fn(merged) {
+    terminals.CheckpointCommitted(root:, merged:, next:)
+  }
+  let recorded = fn(event, committed) {
+    use state <- result.map(
+      record(state, event) |> result.map_error(DatabaseError),
+    )
+    #(state, committed)
+  }
+  use <- bool.lazy_guard(root == base.root, fn() {
+    recorded(committed(base.seq), True)
+  })
+  use head <- result.try(
+    box.latest(context, box_id) |> result.map_error(BoxError),
+  )
+  let current = option.map(head, fn(head) { head.root })
+  let previous = option.map(head, fn(head) { head.seq })
+  let merged = option.unwrap(previous, 0)
+  let reject = fn(reason) {
+    terminals.CheckpointRejected(root:, head: merged, reason:, next:)
+    |> recorded(False)
+  }
+  // The code started from an empty directory when the box had no files.
+  let ancestor = case base.seq {
+    0 -> None
+    _ -> Some(base.root)
+  }
+  case box.merge(context, ancestor, root, current) {
+    Error(box.Conflict) ->
+      reject("the files changed conflict with changes to the box")
+    Error(reason) -> Error(BoxError(reason))
+    Ok(box_root) if Some(box_root) == current ->
+      recorded(committed(merged), True)
+    Ok(box_root) ->
+      case box.check(context, state.hub, box_root) {
+        Error(box.Invalid(errors)) -> reject(string.join(errors, "\n"))
+        Error(reason) -> Error(BoxError(reason))
+        Ok(Nil) -> {
+          let then = fn(merged) {
+            #(write(state.id, committed(merged)), Some(state.previous))
+          }
+          case
+            storage.update_filesystem_then(
+              context,
+              box_id,
+              previous,
+              box_root,
+              then,
+            )
+          {
+            Ok(#(revision, row)) ->
+              Ok(#(published(state, row.seq, committed(revision.seq)), True))
+            // The box changed since it was read, the files are merged again.
+            Error(pog.ConstraintViolated(
+              constraint: "entity_version_conflict",
+              ..,
+            )) ->
+              case attempts {
+                1 -> reject("the box changed too often to merge the files")
+                _ -> commit(state, base, root, next, attempts - 1)
+              }
+            Error(reason) -> Error(DatabaseError(reason))
+          }
+        }
+      }
+  }
 }
 
 // Code that cannot continue has not finished, nothing more can be sent to the terminal until it is halted.
@@ -825,8 +969,12 @@ fn record(state: Worker, event) {
     stored,
     Some(state.previous),
   ))
-  list.each(state.subscribers, process.send(_, #(row.seq, event)))
-  Worker(..state, previous: row.seq)
+  published(state, row.seq, event)
+}
+
+fn published(state: Worker, seq, event) {
+  list.each(state.subscribers, process.send(_, #(seq, event)))
+  Worker(..state, previous: seq)
 }
 
 // The event as it is stored with the events of the organisation.
@@ -837,6 +985,8 @@ fn write(terminal_id, event) {
       data.CodeSubmitted(terminal_id:, base:, code:)
     terminals.CheckpointCommitted(root:, merged:, next:) ->
       data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
+    terminals.CheckpointRejected(root:, head:, reason:, next:) ->
+      data.CheckpointRejected(terminal_id:, root:, head:, reason:, next:)
     terminals.Resumed(base:, response:) ->
       data.TerminalResumed(terminal_id:, base:, response:)
     terminals.Halted -> data.TerminalHalted(terminal_id:)

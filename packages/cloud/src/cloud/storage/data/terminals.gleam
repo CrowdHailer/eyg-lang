@@ -48,6 +48,9 @@ pub type Event {
   // TODO rename as source
   CodeSubmitted(base: Int, code: String)
   CheckpointCommitted(root: v1.Cid, merged: Int, next: Next)
+  /// The files the code left at `root` conflict with the box at revision `head`, or are not valid.
+  /// The code does not continue.
+  CheckpointRejected(root: v1.Cid, head: Int, reason: String, next: Next)
   /// The response to the request the code made, or why there is none.
   /// The code continues against the files of the box at revision `base`.
   Resumed(base: Int, response: Result(Response(BitArray), String))
@@ -130,6 +133,14 @@ fn event_decoder(kind) {
       use merged <- decode.field("merged", decode.int)
       use next <- decode.field("next", next_decoder())
       decode.success(CheckpointCommitted(root:, merged:, next:))
+    }
+    "checkpoint_rejected" -> {
+      use root <- decode.field("root", decode.string)
+      let assert Ok(#(root, _)) = v1.from_string(root)
+      use head <- decode.field("head", decode.int)
+      use reason <- decode.field("reason", decode.string)
+      use next <- decode.field("next", next_decoder())
+      decode.success(CheckpointRejected(root:, head:, reason:, next:))
     }
     "resumed" -> {
       use base <- decode.field("base", decode.int)

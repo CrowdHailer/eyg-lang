@@ -21,7 +21,6 @@ import midas/effect
 import mist
 import multiformats/cid/v1
 import ogre/origin
-import reki
 import unixfs/mfs
 
 pub fn create_box_test() {
@@ -181,12 +180,11 @@ pub fn start_a_terminal_with_pure_code_test() {
   let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
     compute.attach_terminal(context, box_id)
 
-  let registry = reki.new()
-  let assert Ok(_) = reki.start(registry)
+  let terminals = helpers.terminals()
 
   let code = "let x = 2\n!int_add(x, 1)"
   let assert Ok(_seq) =
-    compute.submit_code(registry, context, terminal_id, sequence, code)
+    compute.submit_code(terminals, context, terminal_id, sequence, code)
   // Sleep needed for async processing an access to the DB
   process.sleep(1000)
 
