@@ -55,7 +55,6 @@ pub type Node =
 pub fn check(code: String, root, context) -> Result(_, String) {
   use source <- result.try(source.parse(code, source.Inline))
   let #(analysis, cached) = type_check(source, root, context)
-  // I don't actually need cached BECAUSE if I keep using the same root we'll find the same files
   case infer.all_errors(analysis) {
     [] -> Ok(#(source, cached))
     [_, ..] -> Error("type errors")
@@ -79,7 +78,6 @@ fn check_loop(step, dir, visited, cached, root, context) -> #(_, _) {
     infer.Lookup(reference, resume) -> {
       // Always start at the top level in check loop
       let result = lookup_type(reference, dir, visited, cached, root, context)
-      // TODO put module in cache
       let #(type_, cached) = case result {
         Ok(#(module, cached)) -> #(Ok(module.type_), cached)
         Error(Nil) -> #(Error(Nil), cached)
@@ -90,7 +88,6 @@ fn check_loop(step, dir, visited, cached, root, context) -> #(_, _) {
   }
 }
 
-// TODO implement caching
 // TODO share this code with execute
 fn lookup_type(reference, dir, visited, cached, root, context) {
   case reference {
@@ -102,51 +99,56 @@ fn lookup_type(reference, dir, visited, cached, root, context) {
         cycle_check(visited, path) |> result.replace_error(Nil),
       )
 
-      use bytes <- result.try(
-        case
-          storage.run(
-            context,
-            mfs.read(
-              root,
-              // TODO remove this list.filter and split to somewhere better
-              string.split(path, "/") |> list.filter(fn(part) { part != "" }),
-            ),
-          )
-        {
-          Ok(Ok(bytes)) -> Ok(bytes)
-          _ -> Error(Nil)
-        },
-      )
-      use code <- result.try(bit_array.to_string(bytes))
-      use source <- result.try(
-        // Make sure to use the resolved path
-        source.parse_input(code, source.File(path))
-        |> result.replace_error(Nil),
-      )
-      let #(analysis, cached) =
-        infer.pure()
-        |> infer.check(source)
-        |> check_loop(
-          // TODO replace filepath with unixfs helpers
-          filepath.directory_name(path),
-          [path, ..visited],
-          cached,
-          root,
-          context,
-        )
-      case infer.all_errors(analysis) {
-        [] -> {
-          let assert Ok(value) =
-            pure_loop(expression.execute(source, []), cached)
-          let module = cache.Module(value:, type_: infer.poly_type(analysis))
-          let cached = dict.insert(cached, path, module)
-          Ok(#(module, cached))
-        }
-
-        [_, ..] -> Error(Nil)
+      case dict.get(cached, path) {
+        Ok(module) -> Ok(#(module, cached))
+        Error(Nil) -> load_module(path, visited, cached, root, context)
       }
     }
     _ -> Error(Nil)
+  }
+}
+
+fn load_module(path, visited, cached, root, context) {
+  use bytes <- result.try(
+    case
+      storage.run(
+        context,
+        mfs.read(
+          root,
+          // TODO remove this list.filter and split to somewhere better
+          string.split(path, "/") |> list.filter(fn(part) { part != "" }),
+        ),
+      )
+    {
+      Ok(Ok(bytes)) -> Ok(bytes)
+      _ -> Error(Nil)
+    },
+  )
+  use code <- result.try(bit_array.to_string(bytes))
+  use source <- result.try(
+    // Make sure to use the resolved path
+    source.parse_input(code, source.File(path)) |> result.replace_error(Nil),
+  )
+  let #(analysis, cached) =
+    infer.pure()
+    |> infer.check(source)
+    |> check_loop(
+      // TODO replace filepath with unixfs helpers
+      filepath.directory_name(path),
+      [path, ..visited],
+      cached,
+      root,
+      context,
+    )
+  case infer.all_errors(analysis) {
+    [] -> {
+      let assert Ok(value) = pure_loop(expression.execute(source, []), cached)
+      let module = cache.Module(value:, type_: infer.poly_type(analysis))
+      let cached = dict.insert(cached, path, module)
+      Ok(#(module, cached))
+    }
+
+    [_, ..] -> Error(Nil)
   }
 }
 
