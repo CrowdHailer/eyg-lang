@@ -51,6 +51,8 @@ pub type Event {
   /// The response to the request the code made, or why there is none.
   /// The code continues against the files of the box at revision `base`.
   Resumed(base: Int, response: Result(Response(BitArray), String))
+  /// The code stopped before it finished, such as while it waited for a response.
+  Halted
 }
 
 pub type Next {
@@ -137,6 +139,7 @@ fn event_decoder(kind) {
       )
       decode.success(Resumed(base:, response:))
     }
+    "halted" -> decode.success(Halted)
     _ -> decode.failure(Attached(""), "terminal event kind")
   }
 }

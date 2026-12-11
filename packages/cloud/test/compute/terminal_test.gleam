@@ -23,8 +23,7 @@ pub fn can_use_effects_test() {
 
   let assert Ok(seq) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
-  // GetStatus forces current processing to finish.
-  let status = process.call(worker, 5000, terminal.GetStatus)
+  let status = finished(worker)
   assert status.head > seq
   assert !status.working
   let assert Ok([_attach, _submitted, commit]) =
@@ -67,7 +66,7 @@ pub fn read_import_from_box_test() {
 
   let assert Ok(seq) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
-  let status = process.call(worker, 5000, terminal.GetStatus)
+  let status = finished(worker)
   assert status.head > seq
   assert !status.working
   let assert Ok([_attach, _submitted, commit]) =
@@ -173,7 +172,7 @@ pub fn fetch_from_a_terminal_test() {
   let code = web.get(port, "/hello")
   let assert Ok(_) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
-  let status = process.call(worker, 5000, terminal.GetStatus)
+  let status = finished(worker)
   assert !status.working
   let assert Ok([
     _,
@@ -198,7 +197,7 @@ pub fn a_failed_request_is_a_value_for_the_code_test() {
   let code = web.get(1, "/")
   let assert Ok(_) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
-  let _ = process.call(worker, 5000, terminal.GetStatus)
+  let _ = finished(worker)
   let assert Ok([
     _,
     _,
@@ -210,6 +209,98 @@ pub fn a_failed_request_is_a_value_for_the_code_test() {
     ),
   ]) = storage.terminal_history(context, terminal_id)
   assert recorded == reason
+}
+
+pub fn halt_a_terminal_waiting_for_a_response_test() {
+  let context = helpers.context()
+  let arrived = process.new_subject()
+  let port = web.holding(arrived)
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
+  let code = web.get(port, "/hold")
+  let assert Ok(_) =
+    terminal.submit_code(registry, context, terminal_id, sequence, code)
+  let assert Ok(release) = process.receive(arrived, 1000)
+  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  process.send(release, Nil)
+
+  let assert Ok([
+    _,
+    _,
+    #(_, terminals.CheckpointCommitted(next: terminals.Fetch(_), ..)),
+    #(halted, terminals.Halted),
+  ]) = storage.terminal_history(context, terminal_id)
+  let assert Ok(_) =
+    terminal.submit_code(registry, context, terminal_id, halted, "1")
+}
+
+// Code that runs forever is halted.
+pub fn halt_code_that_does_not_finish_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
+  let code = "let loop = !fix((loop, x) -> { loop(x) })\nloop({})"
+  let assert Ok(_) =
+    terminal.submit_code(registry, context, terminal_id, sequence, code)
+  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok([_, _, #(halted, terminals.Halted)]) =
+    storage.terminal_history(context, terminal_id)
+  let assert Ok(_) =
+    terminal.submit_code(registry, context, terminal_id, halted, "1")
+}
+
+pub fn halt_a_terminal_that_is_not_running_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, ..) = attached_terminal(context)
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
+  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok([_]) = storage.terminal_history(context, terminal_id)
+}
+
+// Code that stopped without finishing, such as when the service stopped, is halted so more code can be sent.
+pub fn halt_code_that_did_not_finish_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let event = data.CodeSubmitted(terminal_id:, base: 0, code: "1")
+  let assert Ok(_) = storage.append_event(context, event, Some(sequence))
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
+  let assert Ok(Nil) = terminal.halt(registry, context, terminal_id)
+  let assert Ok([_, _, #(halted, terminals.Halted)]) =
+    storage.terminal_history(context, terminal_id)
+  let assert Ok(_) =
+    terminal.submit_code(registry, context, terminal_id, halted, "1")
+}
+
+// Wait for the code running in the terminal to finish.
+fn finished(worker) {
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  case status.working {
+    False -> status
+    True -> {
+      let updates = process.new_subject()
+      let assert Ok(Nil) =
+        process.call(worker, 5000, terminal.Subscribe(_, updates, status.head))
+      wait_for_end(updates)
+      process.call(worker, 5000, terminal.GetStatus)
+    }
+  }
+}
+
+fn wait_for_end(updates) {
+  case process.receive(updates, 5000) {
+    Ok(#(_, terminals.CheckpointCommitted(next: terminals.Concluded(_), ..)))
+    | Ok(#(_, terminals.Halted)) -> Nil
+    Ok(_) -> wait_for_end(updates)
+    Error(Nil) -> panic as "the code did not finish"
+  }
 }
 
 fn attached_terminal(context) {

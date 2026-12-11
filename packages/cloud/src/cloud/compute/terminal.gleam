@@ -28,7 +28,7 @@ import gleam/http/response.{type Response}
 import gleam/httpc
 import gleam/io
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
@@ -329,6 +329,15 @@ pub type Message {
     after: Int,
   )
   SubscriberDown(process.Down)
+  Halt(reply: process.Subject(Result(Nil, Error)))
+  // A task ran code until it finished or made a request.
+  Ran(task: process.Pid, base: box.Snapshot, run: Run)
+  // A task received the response to a request, or why there is none.
+  Responded(
+    task: process.Pid,
+    response: Result(Response(BitArray), String),
+    resume: fn(Result(Response(BitArray), String)) -> Run,
+  )
 }
 
 pub type Status {
@@ -351,6 +360,13 @@ pub fn submit_code(registry, context, terminal_id, cursor, code) {
 pub fn subscribe(registry, context, terminal_id, after, subscriber) {
   use worker <- result.try(get_worker(registry, context, terminal_id))
   process.call(worker, 5000, Subscribe(_, subscriber, after))
+}
+
+/// Stop the code running in the terminal, such as code waiting for a response.
+/// A terminal that is not running has nothing to halt.
+pub fn halt(registry, context, terminal_id) {
+  use worker <- result.try(get_worker(registry, context, terminal_id))
+  process.call(worker, 5000, Halt)
 }
 
 // Reki links to children and will shut them down if reki shuts them down
@@ -379,10 +395,12 @@ pub type Worker {
     working: Bool,
     context: storage.Context,
     subscribers: List(process.Subject(#(Int, terminals.Event))),
+    self: process.Subject(Message),
+    // Code runs, and requests are sent, in a task linked to the worker so the code can be halted.
+    task: Option(process.Pid),
   )
 }
 
-// Worker doesn't need reference to self
 fn init(self, context, init_args) {
   let InitArgs(terminal_id:) = init_args
   case storage.terminal_history(context, terminal_id) {
@@ -397,6 +415,8 @@ fn init(self, context, init_args) {
               working:,
               context:,
               subscribers: [],
+              self:,
+              task: None,
             )
           let selector =
             process.new_selector()
@@ -426,7 +446,7 @@ fn do_replay(rest, seq, working) {
   case rest {
     [#(seq, event), ..rest] -> {
       let working = case event {
-        terminals.Attached(..) -> False
+        terminals.Attached(..) | terminals.Halted -> False
         terminals.CodeSubmitted(..) | terminals.Resumed(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
@@ -484,7 +504,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
           // update filesystem/then is the process of using a transaction
-          continue(state, base, run(source, cached))
+          start_task(state, fn(task) { Ran(task, base, run(source, cached)) })
         }
         Error(reason) -> {
           process.send(reply, Error(reason))
@@ -528,6 +548,48 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       actor.continue(Worker(..state, subscribers:))
     }
     SubscriberDown(process.PortDown(..)) -> actor.continue(state)
+    Ran(task:, base:, run:) if Some(task) == state.task ->
+      actor.continue(continue(state, base, run))
+    Responded(task:, response:, resume:) if Some(task) == state.task -> {
+      let resumed = {
+        use base <- result.try(head(state.context, state.box_id))
+        let resumed = terminals.Resumed(base: base.seq, response:)
+        use state <- result.map(
+          record(state, resumed) |> result.map_error(DatabaseError),
+        )
+        start_task(state, fn(task) { Ran(task, base, resume(response)) })
+      }
+      actor.continue(stuck(state, resumed))
+    }
+    // A task that was halted.
+    Ran(..) | Responded(..) -> actor.continue(state)
+    Halt(reply:) -> {
+      case state.task {
+        Some(task) -> {
+          process.unlink(task)
+          process.kill(task)
+        }
+        None -> Nil
+      }
+      let state = Worker(..state, task: None)
+      case state.working {
+        False -> {
+          process.send(reply, Ok(Nil))
+          actor.continue(state)
+        }
+        True ->
+          case record(state, terminals.Halted) {
+            Ok(state) -> {
+              process.send(reply, Ok(Nil))
+              actor.continue(Worker(..state, working: False))
+            }
+            Error(reason) -> {
+              process.send(reply, Error(DatabaseError(reason)))
+              actor.continue(state)
+            }
+          }
+      }
+    }
   }
 }
 
@@ -550,31 +612,38 @@ fn continue(state: Worker, base: box.Snapshot, run) -> Worker {
   let committed =
     terminals.CheckpointCommitted(root: base.root, merged: base.seq, next:)
   let continued = {
-    use state <- result.try(
+    use state <- result.map(
       record(state, committed) |> result.map_error(DatabaseError),
     )
     case run {
-      Finished(_) -> Ok(state)
-      Fetching(request:, resume:) -> {
-        let response =
-          httpc.send_bits(request) |> result.map_error(string.inspect)
-        use base <- result.try(head(state.context, state.box_id))
-        let resumed = terminals.Resumed(base: base.seq, response:)
-        use state <- result.map(
-          record(state, resumed) |> result.map_error(DatabaseError),
-        )
-        continue(state, base, resume(response))
-      }
+      Finished(_) -> Worker(..state, working: False, task: None)
+      Fetching(request:, resume:) ->
+        start_task(state, fn(task) {
+          let response =
+            httpc.send_bits(request) |> result.map_error(string.inspect)
+          Responded(task, response, resume)
+        })
     }
   }
+  stuck(state, continued)
+}
+
+// Code that cannot continue has not finished, nothing more can be sent to the terminal until it is halted.
+fn stuck(state, continued) {
   case continued {
     Ok(state) -> state
-    // The code has not finished, nothing more can be sent to the terminal.
     Error(reason) -> {
       io.println_error(string.inspect(reason))
-      Worker(..state, working: True)
+      Worker(..state, working: True, task: None)
     }
   }
+}
+
+// The task sends what it does to the worker, and does nothing more once it is halted.
+fn start_task(state: Worker, task: fn(process.Pid) -> Message) -> Worker {
+  let self = state.self
+  let pid = process.spawn(fn() { process.send(self, task(process.self())) })
+  Worker(..state, working: True, task: Some(pid))
 }
 
 // Record the event after the terminal's last and send it to the subscribers.
@@ -599,5 +668,6 @@ fn write(terminal_id, event) {
       data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
     terminals.Resumed(base:, response:) ->
       data.TerminalResumed(terminal_id:, base:, response:)
+    terminals.Halted -> data.TerminalHalted(terminal_id:)
   }
 }

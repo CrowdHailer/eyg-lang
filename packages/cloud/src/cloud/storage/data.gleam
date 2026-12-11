@@ -47,6 +47,8 @@ pub type Event {
     base: Int,
     response: Result(Response(BitArray), String),
   )
+  /// The code stopped before it finished, such as while it waited for a response.
+  TerminalHalted(terminal_id: String)
 }
 
 fn to_row(
@@ -115,6 +117,12 @@ fn to_row(
           Error(reason) -> #("error", json.string(reason))
         },
       ]),
+    )
+    TerminalHalted(terminal_id:) -> #(
+      "terminal",
+      terminal_id,
+      "halted",
+      json.object([]),
     )
   }
   InsertEvent(
