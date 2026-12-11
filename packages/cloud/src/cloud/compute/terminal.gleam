@@ -49,6 +49,10 @@ pub type Error {
   BoxError(box.BoxError)
   ConcurrencyCheckFailed(head: Int, cursor: Int)
   DatabaseError(pog.QueryError)
+  // Code sent earlier has not finished, such as when the service stopped while it ran.
+  StillWorking
+  TerminalNotFound
+  WorkerNotStarted(actor.StartError)
 }
 
 /// Code that is checked, ready to run.
@@ -310,7 +314,7 @@ pub fn start_worker(init_args, context) {
 }
 
 pub fn submit_code(registry, context, terminal_id, cursor, code) {
-  let assert Ok(worker) = get_worker(registry, context, terminal_id)
+  use worker <- result.try(get_worker(registry, context, terminal_id))
   process.call(worker, 5000, SubmitCode(_, cursor, code))
 }
 
@@ -319,7 +323,16 @@ fn get_worker(registry, context, terminal_id) {
   reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
     start_worker(InitArgs(terminal_id:), context)
   })
+  |> result.map_error(fn(reason) {
+    case reason {
+      actor.InitFailed(reason) if reason == not_found -> TerminalNotFound
+      _ -> WorkerNotStarted(reason)
+    }
+  })
 }
+
+// Why a worker is not started for a terminal without events.
+const not_found = "terminal not found"
 
 // Internal worker process
 
@@ -337,24 +350,25 @@ pub type Worker {
 fn init(self, context, init_args) {
   let InitArgs(terminal_id:) = init_args
   case storage.terminal_history(context, terminal_id) {
-    Ok(history) -> {
-      let #(box_id, #(previous, working)) = replay(history)
-      let state =
-        Worker(id: terminal_id, box_id:, previous:, working:, context:)
-      Ok(actor.initialised(state) |> actor.returning(self))
-    }
+    Ok(history) ->
+      case replay(history) {
+        Ok(#(box_id, #(previous, working))) -> {
+          let state =
+            Worker(id: terminal_id, box_id:, previous:, working:, context:)
+          Ok(actor.initialised(state) |> actor.returning(self))
+        }
+        Error(Nil) -> Error(not_found)
+      }
     Error(_) -> Error("unable to fetch history")
   }
 }
 
-// TODO make private
-pub fn replay(history) {
+// The first event of a terminal is always attached, a terminal without events does not exist.
+fn replay(history) {
   case history {
-    [#(seq, terminals.Attached(box_id:)), ..rest] -> #(
-      box_id,
-      do_replay(rest, seq, False),
-    )
-    _ -> panic as "first event should always be attached"
+    [#(seq, terminals.Attached(box_id:)), ..rest] ->
+      Ok(#(box_id, do_replay(rest, seq, False)))
+    _ -> Error(Nil)
   }
 }
 
@@ -386,10 +400,10 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           False -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
         })
 
-        case working {
-          False -> Nil
-          True -> panic as "still working"
-        }
+        use Nil <- result.try(case working {
+          True -> Error(StillWorking)
+          False -> Ok(Nil)
+        })
         // The box can move in the background
         use snapshot <- result.try(
           box.latest(context, box_id) |> result.map_error(BoxError),
@@ -409,8 +423,15 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
         use row <- result.try(
-          storage.append_event(context, event, Some(previous))
-          |> result.map_error(DatabaseError),
+          case storage.append_event(context, event, Some(previous)) {
+            Ok(row) -> Ok(row)
+            // Another event followed the cursor first.
+            Error(pog.ConstraintViolated(
+              constraint: "entity_version_conflict",
+              ..,
+            )) -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
+            Error(reason) -> Error(DatabaseError(reason))
+          },
         )
         Ok(#(source, base, cached, row))
       }

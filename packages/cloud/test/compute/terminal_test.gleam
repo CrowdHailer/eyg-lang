@@ -2,11 +2,13 @@ import cloud/compute
 import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
+import cloud/storage/data
 import cloud/storage/data/terminals
 import gleam/erlang/process
 import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/string
+import reki
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -104,6 +106,27 @@ pub fn parse_error_test() {
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
   let assert terminal.CodeError(message) = reason
   assert string.contains(message, "unexpected `}`")
+}
+
+pub fn submit_to_a_terminal_that_does_not_exist_test() {
+  let context = helpers.context()
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+  let assert Error(terminal.TerminalNotFound) =
+    terminal.submit_code(registry, context, "missing", 0, "3")
+}
+
+// Code that was running when its worker stopped, such as when the service stopped, has not finished.
+pub fn submit_while_earlier_code_has_not_finished_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let event = data.CodeSubmitted(terminal_id:, base: 0, code: "1")
+  let assert Ok(row) = storage.append_event(context, event, Some(sequence))
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+  let assert Error(terminal.StillWorking) =
+    process.call(worker, 5000, terminal.SubmitCode(_, row.seq, "2"))
 }
 
 fn attached_terminal(context) {
