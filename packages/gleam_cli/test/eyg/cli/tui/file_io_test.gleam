@@ -85,9 +85,7 @@ pub fn loading_a_file_that_does_not_parse_reports_the_error_test() {
 
 /// Escaping the load picker changes nothing: the mode returns to Navigating
 /// and the draft buffer is untouched (compared by equality, not just by
-/// message). NOTE: on the full branch a directory entry opens the directory
-/// instead of being rejected; that behaviour lives on feat/tui-picker-
-/// directories, which reworks this test.
+/// message).
 pub fn directories_are_rejected_and_cancel_preserves_the_draft_test() {
   let initial = state.init([], h.execute_state()) |> h.with_code("1")
   let assert #(state, [listing]) = h.key(initial, "O")
@@ -98,11 +96,10 @@ pub fn directories_are_rejected_and_cancel_preserves_the_draft_test() {
   assert initial.buffer == state.buffer
 }
 
-/// Review advisory N7: a loaded draft is a fresh origin, so the previous
-/// draft's state must not leak into it. Seeds the state with stale
-/// `imports`/`import_values`/`dependencies` (keyed by an old origin, so they
-/// cannot collide but would linger until quit), then loads a file and
-/// asserts all three are reset.
+/// A loaded draft is a fresh origin, so the previous draft's state must not
+/// leak into it. Seeds the state with stale `imports`, `import_values` and
+/// `dependencies` (keyed by an old origin, so they cannot collide but would
+/// linger until quit), then loads a file and asserts all three are reset.
 pub fn loading_a_file_resets_stale_draft_state_test() {
   let initial = state.init([], h.execute_state()) |> h.with_code("1")
   let assert #(state, [listing]) = h.key(initial, "O")
