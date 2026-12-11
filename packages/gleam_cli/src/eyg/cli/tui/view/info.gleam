@@ -71,7 +71,8 @@ pub fn status(state: state.State) -> List(span.Line) {
     | state.FreeInput(..)
     | state.PickSingle(..)
     | state.PickRelease(..)
-    | state.PickImport(..) ->
+    | state.PickImport(..)
+    | state.LoadFile(..) ->
       case state.message, state.empty_draft(state) {
         None, True -> empty_status(state)
         None, False if state.buffer.analysis == None ->

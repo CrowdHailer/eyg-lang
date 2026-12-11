@@ -1,0 +1,16 @@
+---
+version: 2.0.2
+title: highlighting_covers_token_classes_test
+file: ./test/eyg/cli/tui/view_test.gleam
+test_name: highlighting_covers_token_classes_test
+---
+[1mctrl+q[0m[90m quit               [0m[1mright[0m[90m move right          [0m[1mleft[0m[90m move left            [0m  
+[1mup[0m[90m move up                [0m[1mdown[0m[90m move down            [0m[1mq[0m[90m import file             [0m  
+[1mS[0m[90m save to file            [0m[1mO[0m[90m load from file          [0m[1mw[0m[90m call                    [0m  
+[1mE[0m[90m assign before           [0m[1me[0m[90m assign                  [0m[1mR[0m[90m create empty record     [0m  
+[1mr[0m[90m create record           [0m[1mt[0m[90m tag                     [0m[90m[2my copy                    [0m  
+[90m[2mY paste                   i insert                  [0m[1mo[0m[90m overwrite               [0m  
+[1mp[0m[90m perform                 [0m[1ma[0m[90m increase selection      [0m[1ms[0m[90m insert string           [0m  
+[1md[0m[90m delete                  [0m[1mf[0m[90m create function         [0m[1mg[0m[90m select field            [0m  
+[1mh[0m[90m insert handle           [0m[1mj[0m[90m insert builtin          [0m[90m[2mk toggle                  [0m  
+[31m!2 [0m· [33mneeds: 0[0m                                                                   

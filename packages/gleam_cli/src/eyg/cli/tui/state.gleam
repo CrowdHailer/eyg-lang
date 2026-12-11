@@ -11,6 +11,7 @@ import eyg/interpreter/break
 import eyg/interpreter/state as istate
 import eyg/interpreter/value
 import eyg/ir/tree as ir
+import eyg/parser
 import gleam/bit_array
 import gleam/dict
 import gleam/int
@@ -25,6 +26,8 @@ import morph/analysis
 import morph/buffer.{type Buffer}
 import morph/command
 import morph/editable as e
+import morph/lustre/frame
+import morph/lustre/render
 import morph/manipulation as m
 import morph/picker
 import morph/projection
@@ -64,6 +67,8 @@ pub type Mode {
     listed: String,
     entries: List(files.Entry),
   )
+  // Browsing the working directory to replace the draft with a file's source.
+  LoadFile(box: combobox.Combobox, listed: String, entries: List(files.Entry))
   // Browsing history, newest first. Expanded entries collapse on leaving.
   History(selected: Int, code: set.Set(Int), effects: set.Set(Int))
   Running(
@@ -90,6 +95,8 @@ pub type InputKind {
   // PickRelease(m.Rebuild(ir.Release))
   EnterText(m.Rebuild(String))
   EnterInteger(m.Rebuild(Int))
+  // Writing the draft's source to the entered path.
+  SaveFile
   ReplyStandardIn(
     // active: Active,
     env: istate.Env(source.Location),
@@ -112,6 +119,8 @@ pub type Message {
     key: references.FileKey,
     result: Result(ir.Node(source.Location), String),
   )
+  FileRead(path: String, result: Result(String, String))
+  FileWritten(path: String, result: Result(Nil, String))
 }
 
 /// Use the same configuration for rendering and editing the input.
@@ -135,6 +144,7 @@ pub fn input_widget(kind: InputKind) -> input.InputWidget {
           Error(_) -> Error("Enter a valid cid")
         }
       })
+    SaveFile -> input.input_new("Save to")
   }
   |> input.with_error_color(style.Indexed(1))
 }
@@ -183,7 +193,7 @@ pub fn repl_context(
   |> infer.with_effects(effect_types())
 }
 
-fn effect_types() {
+pub fn effect_types() {
   [
     #(abort.label, #(abort.lift(), abort.lower())),
     ..interface.types(computer.effects())
@@ -234,6 +244,17 @@ fn transition(state: State, event: Event) {
         }
         _ -> #(state, [])
       }
+    _, Task(FileRead(path, result)) -> load_file_result(state, path, result)
+    _, Task(FileWritten(path, result)) -> #(
+      State(
+        ..state,
+        message: Some(case result {
+          Ok(Nil) -> "Saved " <> path
+          Error(reason) -> "Could not save " <> path <> ": " <> reason
+        }),
+      ),
+      [],
+    )
     Running(active: _, env: _, k: _, occured:), Input(backend.KeyPress("esc"))
     ->
       history.Aborted("Cancelled")
@@ -274,6 +295,34 @@ fn transition(state: State, event: Event) {
       let items = files.choices(listed, box.input.value, entries)
       let box = combobox.Combobox(..box, items:)
       #(State(..state, mode: PickImport(box, rebuild, listed, entries)), [])
+    }
+    LoadFile(box, listed, entries), Input(event) ->
+      case combobox.update(event, box) {
+        combobox.Cancelled -> #(State(..state, mode: Navigating), [])
+        combobox.Selected(path) -> start_load(state, path)
+        combobox.Updated(box) -> {
+          let directory = files.directory(box.input.value)
+          case directory == listed {
+            True -> {
+              let items = files.choices(listed, box.input.value, entries)
+              let box = combobox.Combobox(..box, items:)
+              #(State(..state, mode: LoadFile(box, listed, entries)), [])
+            }
+            False -> {
+              let box = combobox.Combobox(..box, items: [])
+              #(State(..state, mode: LoadFile(box, directory, [])), [
+                list_directory(directory),
+              ])
+            }
+          }
+        }
+      }
+    LoadFile(box, listed, _), Task(DirectoryListed(directory, entries))
+      if directory == listed
+    -> {
+      let items = files.choices(listed, box.input.value, entries)
+      let box = combobox.Combobox(..box, items:)
+      #(State(..state, mode: LoadFile(box, listed, entries)), [])
     }
     Navigating, Input(backend.KeyPress(key:)) -> command_key_press(state, key)
     History(selected:, code:, effects:), Input(backend.KeyPress(key:)) -> #(
@@ -390,6 +439,12 @@ fn submit_input(
         system.Done(standard_in.encode(Ok(bit_array.from_string(value))))
       after_perform(reply, "StandardIn", value.unit(), env, k, state, occured)
     }
+    SaveFile -> #(State(..state, mode: Navigating), [
+      system.map(system.write_file(value, draft_source(state)), FileWritten(
+        path: value,
+        result: _,
+      )),
+    ])
   }
 }
 
@@ -409,6 +464,8 @@ fn command_key_press(
     "down" -> navigate(state, "move down", buffer.down)
     // "Q" -> link_filesystem(state)
     "q" -> import_input(state)
+    "S" -> save_input(state)
+    "O" -> load_input(state)
     "w" -> edit(state, m.call_with())
     "E" -> edit(state, m.assign_before())
     "e" -> edit(state, m.assign())
@@ -651,6 +708,105 @@ fn import_input(state: State) {
   }
 }
 
+/// Choose a file whose source replaces the draft.
+fn load_input(state: State) {
+  let mode = LoadFile(combobox.new([]), "", [])
+  #(State(..state, mode:), [list_directory("")])
+}
+
+fn start_load(state: State, path: String) {
+  let path = string.trim(path)
+  case path == "" || string.ends_with(path, "/") {
+    True -> #(fail(state, "Choose a file to load"), [])
+    False -> #(State(..state, mode: Navigating), [
+      system.map(system.read_file(path), FileRead(path: path, result: _)),
+    ])
+  }
+}
+
+fn load_file_result(
+  state: State,
+  path: String,
+  result: Result(String, String),
+) {
+  case result {
+    Error(reason) -> #(
+      fail(state, "Could not load " <> path <> ": " <> reason),
+      [],
+    )
+    Ok(code) ->
+      case parse_draft(code) {
+        Error(reason) -> #(fail(state, reason), [])
+        Ok(buffer) -> #(
+          State(
+            ..state,
+            buffer: buffer,
+            // The previous draft's import tracking is stale; a new draft
+            // starts clean.
+            imports: dict.new(),
+            import_values: dict.new(),
+            dependencies: set.new(),
+            message: Some("Loaded " <> path),
+          ),
+          [],
+        )
+      }
+  }
+}
+
+/// Parse file contents the way the shell parses input.
+fn parse_draft(code: String) -> Result(Buffer, String) {
+  case parser.block_from_string(code) {
+    Ok(#(#(assignments, tail), _)) -> {
+      let tail = option.unwrap(tail, #(ir.Vacant, #(0, 0)))
+      let exp =
+        list.fold_right(assignments, tail, fn(acc, assignment) {
+          let #(label, value, at) = assignment
+          #(ir.Let(label, value, acc), at)
+        })
+      Ok(buffer.from_source(exp))
+    }
+    Error(reason) -> Error(parser.format_error(reason, code))
+  }
+}
+
+fn save_input(state: State) {
+  case empty_draft(state) {
+    True -> #(fail(state, "write a program first"), [])
+    False -> #(
+      State(..state, mode: FreeInput(input.state_from_string(""), SaveFile)),
+      [],
+    )
+  }
+}
+
+/// The draft as EYG source text: the same structural rendering the editor
+/// shows, flattened to lines. Holes are saved as the literal `Vacant`.
+fn draft_source(state: State) -> String {
+  let expression = projection.rebuild(state.buffer.projection)
+  expression
+  |> render.statements([])
+  |> list.flat_map(frame_lines)
+  |> string.join("\n")
+  |> string.append("\n")
+}
+
+fn frame_lines(frame: frame.Frame) -> List(String) {
+  case frame {
+    frame.Inline(spans) -> [spans_text(spans)]
+    frame.Statements(inner) -> list.flat_map(inner, frame_lines)
+    frame.Multiline(pre, inner, post) ->
+      list.append(
+        [spans_text(pre)],
+        list.append(list.flat_map(inner, frame_lines), [spans_text(post)]),
+      )
+  }
+}
+
+fn spans_text(spans: List(frame.Span)) -> String {
+  list.map(spans, fn(span) { span.text }) |> string.join("")
+}
+
 fn list_directory(directory) {
   files.list(directory) |> system.map(DirectoryListed(directory, _))
 }
@@ -666,7 +822,7 @@ fn import_file(state: State, rebuild, path) {
   }
 }
 
-fn packages(state: State) {
+pub fn packages(state: State) {
   state.execute_state.cache.packages
   |> dict.to_list
   |> list.map(fn(entry) { #(entry.0, entry.1.version) })
