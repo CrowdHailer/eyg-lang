@@ -3,6 +3,7 @@ import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/option
+import gleam/result
 import gleam/string
 import ogre/operation
 
@@ -126,6 +127,105 @@ pub fn delete_entry_response(response: response.Response(BitArray)) {
         Error(_) -> Error("failed to decode")
       }
     _ -> Error("unexpected status: " <> int.to_string(response.status))
+  }
+}
+
+// terminals
+
+/// Attach a terminal to the box, code is sent to it with a submission.
+pub fn attach_terminal_operation(token, box) {
+  operation.post("/boxes/" <> box <> "/terminals")
+  |> authenticate(token)
+}
+
+/// The terminal, without code.
+pub fn attach_terminal_response(response: response.Response(BitArray)) {
+  expect(response, 201, schema.terminal_decoder())
+}
+
+pub fn list_terminals_operation(token, box) {
+  operation.get("/boxes/" <> box <> "/terminals")
+  |> authenticate(token)
+}
+
+pub fn list_terminals_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.terminals_decoder())
+}
+
+/// The terminal and each piece of code sent to it.
+pub fn get_terminal_operation(token, id) {
+  operation.get("/terminals/" <> id)
+  |> authenticate(token)
+}
+
+pub fn get_terminal_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.terminal_decoder())
+}
+
+/// Run code in the terminal, with the variables of earlier code.
+/// The cursor is the sequence of the terminal's last event the caller has seen.
+pub fn submit_operation(token, id, cursor, submission) {
+  operation.post("/terminals/" <> id <> "/submissions")
+  |> authenticate(token)
+  |> set_json(schema.send_code_to_json(schema.SendCode(cursor:, submission:)))
+}
+
+/// The submission is accepted once it is recorded, this is its event's sequence.
+/// What the code returns is streamed with the terminal's events.
+pub fn submit_response(response: response.Response(BitArray)) {
+  expect(response, 202, schema.cursor_decoder())
+}
+
+/// The events of the terminal after the cursor, then each event as it is recorded, as server-sent events.
+pub fn terminal_events_operation(token, id, cursor) {
+  operation.get("/terminals/" <> id <> "/events")
+  |> operation.set_query([#("after", int.to_string(cursor))])
+  |> authenticate(token)
+}
+
+/// The sequence and the event of a streamed event of a terminal.
+pub fn terminal_event(
+  id: option.Option(String),
+  name: option.Option(String),
+  data: String,
+) -> Result(#(Int, schema.TerminalEvent), String) {
+  use sequence <- result.try(
+    option.to_result(id, Nil)
+    |> result.try(int.parse)
+    |> result.replace_error("the event has no sequence"),
+  )
+  let decoder = schema.terminal_event_decoder(option.unwrap(name, ""))
+  use event <- result.map(
+    json.parse(data, decoder) |> result.replace_error("failed to decode"),
+  )
+  #(sequence, event)
+}
+
+/// Stop the code running in the terminal.
+pub fn halt_terminal_operation(token, id) {
+  operation.post("/terminals/" <> id <> "/halt")
+  |> authenticate(token)
+}
+
+/// Clear the variables of the code sent to the terminal.
+pub fn clear_terminal_operation(token, id, cursor) {
+  operation.post("/terminals/" <> id <> "/clear")
+  |> authenticate(token)
+  |> set_json(schema.cursor_to_json(schema.Cursor(cursor)))
+}
+
+/// The cursor to send the next code after.
+pub fn clear_terminal_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.cursor_decoder())
+}
+
+// The body of a response with the status.
+fn expect(response: response.Response(BitArray), status, decoder) {
+  case response.status == status {
+    True ->
+      json.parse_bits(response.body, decoder)
+      |> result.replace_error("failed to decode")
+    False -> Error("unexpected status: " <> int.to_string(response.status))
   }
 }
 

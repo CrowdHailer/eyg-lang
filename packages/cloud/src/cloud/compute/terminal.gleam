@@ -448,10 +448,14 @@ fn hash(input) {
   hash.encode(crypto.hash(crypto.Sha256, bytes))
 }
 
-/// The workers of running terminals, by terminal id.
+/// The workers of running terminals, by organisation and terminal id.
+/// A worker only reads and writes the events of the organisation it was started for.
 /// Files changed by code are checked with the packages published to `hub`.
 pub type Terminals {
-  Terminals(registry: reki.Registry(String, Message), hub: origin.Origin)
+  Terminals(
+    registry: reki.Registry(#(String, String), Message),
+    hub: origin.Origin,
+  )
 }
 
 /// Call once, when the service starts.
@@ -531,8 +535,9 @@ pub fn clear(terminals, context, terminal_id, cursor) {
 }
 
 // Reki links to children and will shut them down if reki shuts them down
-fn get_worker(terminals: Terminals, context, terminal_id) {
-  reki.lookup_or_start(terminals.registry, terminal_id, fn(terminal_id) {
+fn get_worker(terminals: Terminals, context: storage.Context, terminal_id) {
+  let key = #(context.organisation, terminal_id)
+  reki.lookup_or_start(terminals.registry, key, fn(_) {
     start_worker(InitArgs(terminal_id:, hub: terminals.hub), context)
   })
   |> result.map_error(fn(reason) {

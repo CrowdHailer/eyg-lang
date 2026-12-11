@@ -1,6 +1,7 @@
 import cloud/apex/api/server
 import cloud/apex/boxes
 import cloud/apex/identity
+import cloud/apex/terminals
 import cloud/compute
 import gleam/bool
 import gleam/int
@@ -43,6 +44,34 @@ pub fn route(context) {
       _ -> string.split(path, "/")
     }
     boxes.get_entry(ctx.request, cid, path, context)
+  })
+  |> controller.get("/boxes/:id/terminals", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    terminals.list(ctx.request, box, context)
+  })
+  |> controller.post("/boxes/:id/terminals", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    terminals.attach(ctx.request, box, context)
+  })
+  |> controller.get("/terminals/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.get(ctx.request, id, context)
+  })
+  |> controller.post("/terminals/:id/submissions", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.submit(ctx.request, id, context)
+  })
+  |> controller.get("/terminals/:id/events", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.events(ctx, id, context)
+  })
+  |> controller.post("/terminals/:id/halt", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.halt(ctx.request, id, context)
+  })
+  |> controller.post("/terminals/:id/clear", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.clear(ctx.request, id, context)
   })
   |> controller.build
 }

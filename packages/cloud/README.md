@@ -24,6 +24,17 @@ Direct code, agent tools, and triggers use this policy.
 
 Secrets are per whole workspace.
 
+## Terminals
+
+A terminal is attached to a box and runs the code sent to it one piece at a time.
+Code is sent after a cursor, the sequence of the last event of the terminal the caller has seen, code sent after an older cursor is rejected.
+Submitting code replies `202 Accepted` with the sequence of its event as soon as the code is recorded, it then runs in the terminal's process.
+`GET /terminals/:id/events` streams the events of a terminal as server sent events, after the `Last-Event-ID` header or the `after` query parameter.
+Each terminal has one process, kept in a registry under the application's supervisor and started when it is first used.
+Code that ends with assignments leaves its variables for the code sent after it.
+Its events record the code and the responses to its requests, the variables are found by running earlier code again with the recorded responses.
+Packages must be pinned to a version and module, `@name:version:cid`, they are found on the hub when code is checked.
+
 ## Connections
 
 Data sources that are cached/pulled

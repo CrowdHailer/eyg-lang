@@ -65,9 +65,10 @@ import cloud/compute/box
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data
+import cloud/storage/data/terminals
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
 import ogre/origin
@@ -260,3 +261,96 @@ pub fn halt_terminal(
 ) -> Result(Nil, terminal.Error) {
   terminal.halt(terminals, context, terminal_id)
 }
+
+/// Clear the variables of the code sent to a terminal, code sent after this starts without them.
+/// The cursor is as for `submit_code`, the terminal's cursor after clearing is returned.
+/// POST /terminals/:terminal_id/clear
+pub fn clear_terminal(
+  terminals: terminal.Terminals,
+  context,
+  terminal_id: String,
+  cursor: Int,
+) -> Result(Int, terminal.Error) {
+  terminal.clear(terminals, context, terminal_id, cursor)
+}
+
+/// Send the events of a terminal after `after` to the subscriber, then each event as it is recorded.
+/// GET /terminals/:terminal_id/events
+pub fn subscribe_terminal(
+  terminals: terminal.Terminals,
+  context,
+  terminal_id: String,
+  after: Int,
+  subscriber,
+) -> Result(Nil, terminal.Error) {
+  terminal.subscribe(terminals, context, terminal_id, after, subscriber)
+}
+
+/// The terminals attached to a box, the most recently attached first.
+/// GET /boxes/:box_id/terminals
+pub fn box_terminals(
+  context: storage.Context,
+  box_id: String,
+) -> Result(List(String), box.BoxError) {
+  storage.box_terminals(context, box_id)
+  |> result.map_error(box.database_error)
+}
+
+/// Code sent to a terminal and what it returned or why it failed.
+/// Code without an outcome is still running.
+pub type Turn {
+  Turn(code: String, outcome: Option(Result(String, String)))
+}
+
+/// The box of a terminal, the sequence of its last event and the code sent to it.
+pub type Transcript {
+  Transcript(box_id: String, cursor: Int, turns: List(Turn))
+}
+
+/// The box of the terminal, the cursor to send code after and the code sent to it, oldest first.
+/// Subscribe to the terminal after the cursor for the events that follow.
+/// GET /terminals/:terminal_id
+pub fn terminal_transcript(
+  context: storage.Context,
+  terminal_id: String,
+) -> Result(Transcript, box.BoxError) {
+  use history <- result.try(
+    storage.terminal_history(context, terminal_id)
+    |> result.map_error(box.database_error),
+  )
+  case history, list.last(history) {
+    [#(_, terminals.Attached(box_id:)), ..], Ok(#(cursor, _)) ->
+      Ok(Transcript(
+        box_id:,
+        cursor:,
+        turns: list.fold(history, [], fn(turns, entry) { turn(turns, entry.1) })
+          |> list.reverse,
+      ))
+    _, _ -> Error(box.Missing)
+  }
+}
+
+/// The turns of a terminal, the latest first, after the event.
+pub fn turn(turns: List(Turn), event: terminals.Event) -> List(Turn) {
+  case event, outcome(event), turns {
+    terminals.CodeSubmitted(code:, ..), _, _ -> [Turn(code, None), ..turns]
+    _, Some(outcome), [turn, ..turns] -> [
+      Turn(..turn, outcome: Some(outcome)),
+      ..turns
+    ]
+    _, _, _ -> turns
+  }
+}
+
+/// What the code returned or why it failed, if the event ends the code running.
+pub fn outcome(event: terminals.Event) -> Option(Result(String, String)) {
+  case event {
+    terminals.CheckpointCommitted(next: terminals.Concluded(outcome), ..) ->
+      Some(outcome)
+    terminals.CheckpointRejected(reason:, ..) -> Some(Error(reason))
+    terminals.Halted -> Some(Error(halted))
+    _ -> None
+  }
+}
+
+const halted = "halted"

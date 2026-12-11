@@ -1,9 +1,12 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
 import cloud/storage/data
+import eyg/ir/dag_json
+import eyg/ir/tree as ir
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{type Option}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 
 /// Credentials when creating a new user account
 pub type EmailAndPassword {
@@ -156,4 +159,178 @@ pub fn revision_to_json(revision: data.Revision) -> json.Json {
     #("seq", json.int(seq)),
     #("root", json.string(root)),
   ])
+}
+
+/// Code as text, or a program built rather than written as DAG-JSON.
+pub type Submission {
+  Code(code: String)
+  Program(program: ir.Node(Nil))
+}
+
+pub fn submission_decoder() -> decode.Decoder(Submission) {
+  decode.one_of(decode.at(["code"], decode.string) |> decode.map(Code), [
+    decode.at(["program"], dag_json.decoder(Nil)) |> decode.map(Program),
+  ])
+}
+
+fn submission_fields(submission) {
+  case submission {
+    Code(code) -> [#("code", json.string(code))]
+    Program(program) -> [#("program", dag_json.to_data_model(program))]
+  }
+}
+
+pub fn submission_to_json(submission: Submission) -> json.Json {
+  json.object(submission_fields(submission))
+}
+
+/// A submission sent after the last event of the terminal the caller has seen.
+pub type SendCode {
+  SendCode(cursor: Int, submission: Submission)
+}
+
+pub fn send_code_decoder() -> decode.Decoder(SendCode) {
+  use cursor <- decode.field("cursor", decode.int)
+  use submission <- decode.then(submission_decoder())
+  decode.success(SendCode(cursor:, submission:))
+}
+
+pub fn send_code_to_json(send_code: SendCode) -> json.Json {
+  let SendCode(cursor:, submission:) = send_code
+  json.object([#("cursor", json.int(cursor)), ..submission_fields(submission)])
+}
+
+/// The sequence of the last event of a terminal.
+pub type Cursor {
+  Cursor(cursor: Int)
+}
+
+pub fn cursor_decoder() -> decode.Decoder(Cursor) {
+  use cursor <- decode.field("cursor", decode.int)
+  decode.success(Cursor(cursor:))
+}
+
+pub fn cursor_to_json(cursor: Cursor) -> json.Json {
+  json.object([#("cursor", json.int(cursor.cursor))])
+}
+
+/// A submission and what it returned or why it failed, a turn without an outcome is running.
+pub type Turn {
+  Turn(submission: Submission, outcome: Option(Result(String, String)))
+}
+
+/// An event of a terminal, it is streamed with the event's sequence as its id and its kind as its name.
+pub type TerminalEvent {
+  /// A submission was sent to the terminal, it is running.
+  Submitted(submission: Submission)
+  /// The code running returned a value or failed.
+  Concluded(outcome: Result(String, String))
+  /// The variables of earlier code were cleared.
+  Cleared
+  /// Any other event, such as code making a request.
+  Progressed
+}
+
+/// The name of the event on the stream.
+pub fn terminal_event_name(event: TerminalEvent) -> String {
+  case event {
+    Submitted(..) -> "submitted"
+    Concluded(..) -> "concluded"
+    Cleared -> "cleared"
+    Progressed -> "progressed"
+  }
+}
+
+/// Decode the data of a streamed event with its name.
+pub fn terminal_event_decoder(name: String) -> decode.Decoder(TerminalEvent) {
+  case name {
+    "submitted" -> submission_decoder() |> decode.map(Submitted)
+    "concluded" -> outcome_decoder() |> decode.map(Concluded)
+    "cleared" -> decode.success(Cleared)
+    _ -> decode.success(Progressed)
+  }
+}
+
+pub fn terminal_event_to_json(event: TerminalEvent) -> json.Json {
+  case event {
+    Submitted(submission) -> submission_to_json(submission)
+    Concluded(outcome) -> json.object(outcome_fields(outcome))
+    Cleared | Progressed -> json.object([])
+  }
+}
+
+pub fn turn_decoder() -> decode.Decoder(Turn) {
+  use submission <- decode.then(submission_decoder())
+  use finished <- decode.optional_field("finished", True, decode.bool)
+  case finished {
+    False -> decode.success(Turn(submission:, outcome: None))
+    True -> {
+      use outcome <- decode.then(outcome_decoder())
+      decode.success(Turn(submission:, outcome: Some(outcome)))
+    }
+  }
+}
+
+fn outcome_decoder() {
+  decode.one_of(decode.at(["value"], decode.string) |> decode.map(Ok), [
+    decode.at(["error"], decode.string) |> decode.map(Error),
+  ])
+}
+
+fn outcome_fields(outcome) {
+  case outcome {
+    Ok(value) -> [#("value", json.string(value))]
+    Error(reason) -> [#("error", json.string(reason))]
+  }
+}
+
+pub fn turn_to_json(turn: Turn) -> json.Json {
+  json.object(turn_fields(turn))
+}
+
+fn turn_fields(turn) {
+  let Turn(submission:, outcome:) = turn
+  list.append(submission_fields(submission), case outcome {
+    None -> [#("finished", json.bool(False))]
+    Some(outcome) -> outcome_fields(outcome)
+  })
+}
+
+/// A terminal runs code in a box, each turn is code sent to it.
+/// Code is sent after the cursor, the sequence of the terminal's last event.
+pub type Terminal {
+  Terminal(id: String, box: String, cursor: Int, turns: List(Turn))
+}
+
+pub fn terminal_decoder() -> decode.Decoder(Terminal) {
+  use id <- decode.field("id", decode.string)
+  use box <- decode.field("box", decode.string)
+  use cursor <- decode.field("cursor", decode.int)
+  use turns <- decode.field("turns", decode.list(turn_decoder()))
+  decode.success(Terminal(id:, box:, cursor:, turns:))
+}
+
+pub fn terminal_to_json(terminal: Terminal) -> json.Json {
+  let Terminal(id:, box:, cursor:, turns:) = terminal
+  json.object([
+    #("id", json.string(id)),
+    #("box", json.string(box)),
+    #("cursor", json.int(cursor)),
+    #("turns", json.array(turns, turn_to_json)),
+  ])
+}
+
+/// The terminals attached to a box, the most recently attached first.
+pub type Terminals {
+  Terminals(ids: List(String))
+}
+
+pub fn terminals_decoder() -> decode.Decoder(Terminals) {
+  use ids <- decode.field("ids", decode.list(decode.string))
+  decode.success(Terminals(ids:))
+}
+
+pub fn terminals_to_json(terminals: Terminals) -> json.Json {
+  let Terminals(ids:) = terminals
+  json.object([#("ids", json.array(ids, json.string))])
 }

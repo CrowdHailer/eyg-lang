@@ -1,5 +1,6 @@
 import cloud/access
 import cloud/apex/context
+import cloud/compute/box
 import cloud/identity
 import gleam/http/request
 import gleam/http/response
@@ -29,6 +30,22 @@ pub fn reason(
   reason: String,
 ) -> response.Response(content.Content) {
   json(json.object([#("reason", json.string(reason))]), status)
+}
+
+/// Continue with the value, or respond with the reason a box could not be used.
+pub fn try(
+  result: Result(a, box.BoxError),
+  next: fn(a) -> response.Response(content.Content),
+) -> response.Response(content.Content) {
+  case result {
+    Ok(value) -> next(value)
+    Error(box.Missing) -> reason(404, "Not found")
+    Error(box.Conflict) -> reason(409, "Filesystem changes conflict")
+    Error(box.Invalid(errors)) -> reason(422, string.join(errors, "\n"))
+    Error(box.Failed(message)) -> reason(500, message)
+    Error(box.Outdated) ->
+      reason(409, "Changed since it was read, read it again")
+  }
 }
 
 pub fn unauthorized() {

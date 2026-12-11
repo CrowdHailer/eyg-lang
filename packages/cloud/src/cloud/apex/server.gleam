@@ -1,21 +1,19 @@
-import cloud/apex/context
 import cloud/apex/router
+import cloud/config
 import howdy
 import howdy/health
 
-pub fn start(config, conn) {
-  build(config, conn)
+pub fn start(config, context) {
+  build(config, context)
   |> howdy.start
 }
 
-pub fn supervised(config, conn) {
-  build(config, conn)
+pub fn supervised(config, context) {
+  build(config, context)
   |> howdy.supervised
 }
 
-fn build(config, conn) {
-  let context = context.from_config(config, conn)
-
+fn build(config: config.Config, context) {
   howdy.new()
   |> howdy.bind(to: "0.0.0.0")
   |> howdy.listening(on: config.port)

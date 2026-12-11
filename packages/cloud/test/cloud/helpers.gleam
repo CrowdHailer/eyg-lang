@@ -1,3 +1,4 @@
+import cloud/access
 import cloud/apex/context
 import cloud/apex/router
 import cloud/compute/terminal
@@ -59,6 +60,7 @@ pub fn apex_context() {
     conn: conn(),
     bucket:,
     hub: hub(),
+    terminals: terminals(),
   )
 }
 
@@ -85,8 +87,31 @@ pub fn dispatch(
   response.set_body(res, testing.bytes(res))
 }
 
+/// Open the event stream of the operation, the response must be an event stream.
+pub fn open_events(
+  operation: operation.Operation(BitArray),
+  context: context.Context,
+) -> testing.EventStream {
+  let app =
+    howdy.new()
+    |> howdy.controller(router.route(context))
+  let req = operation.to_request(operation, origin.https("cloud.eyg.test"))
+  let req = request.set_body(req, http_context.fake(req.body, None))
+  let res = testing.send(req, app)
+  let assert 200 = res.status
+  testing.open_events(res)
+}
+
 pub fn organisation(prefix) {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
+}
+
+/// A user who owns a new organisation, the token of their session and the organisation.
+pub fn member(conn: pog.Connection) -> #(String, String) {
+  let identity.Session(owner, token) = user(conn)
+  let org = organisation("org")
+  let assert Ok(Nil) = access.create_organisation(conn, org, owner)
+  #(token, org)
 }
 
 pub fn user(conn: pog.Connection) {
