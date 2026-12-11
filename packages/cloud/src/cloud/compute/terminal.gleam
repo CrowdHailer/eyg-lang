@@ -11,6 +11,9 @@ import cloud/storage/data
 import cloud/storage/data/terminals
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/interpreter/block
+import eyg/interpreter/break
+import eyg/interpreter/state
+import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/erlang/process
 import gleam/io
@@ -21,6 +24,7 @@ import gleam/string
 import overlay/agent
 import pog
 import reki
+import touch_grass/harness/computer
 import touch_grass/source
 
 pub type Error {
@@ -78,12 +82,76 @@ fn lookup_type(reference, _cached, _root) {
 /// Results and errors are returned as strings
 /// TODO better errors
 pub fn run(source: Node) -> Result(String, String) {
-  case block.execute(source, []) {
+  case run_loop(block.execute(source, [])) {
     Ok(#(value, _scope)) ->
       Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
     Error(debug) -> Error(execute.describe_debug(debug))
   }
 }
+
+fn run_loop(return) {
+  case return {
+    Ok(value) -> Ok(value)
+    Error(#(reason, meta, env, k) as debug) ->
+      case reason {
+        break.UnhandledEffect(label, input) -> {
+          // In Loam there is a separate platform/computer module that implements computer.execute
+          // That separation doesn't exist here so we can track output and state etc.
+          let effect = computer.cast(label, input)
+          case effect {
+            Ok(effect) -> {
+              case perform(effect) {
+                Resume(value:) -> run_loop(block.resume(value, env, k))
+                Unimplemented -> Error(debug)
+              }
+            }
+            Error(break) -> Error(#(break, meta, env, k))
+          }
+        }
+        _ -> Error(debug)
+      }
+  }
+}
+
+pub type Effect {
+  Resume(value: state.Value(source.Location))
+  Unimplemented
+}
+
+fn perform(effect: computer.Effect) {
+  case effect {
+    computer.AppendFile(_) -> Unimplemented
+    computer.CreateKey(_) -> Unimplemented
+    computer.Cwd -> cwd()
+    computer.DecodeJson(_) -> Unimplemented
+    computer.DeleteFile(path: _) -> Unimplemented
+    computer.Env(name: _) -> Unimplemented
+    computer.Exit(status: _) -> Unimplemented
+    computer.EygParse(source: _) -> Unimplemented
+    computer.Fetch(_) -> Unimplemented
+    computer.Flip -> Unimplemented
+    computer.Hash(_) -> Unimplemented
+    computer.MakeDirectory(path: _) -> Unimplemented
+    computer.Now -> Unimplemented
+    computer.Random(_) -> Unimplemented
+    computer.ReadDirectory(path: _) -> Unimplemented
+    computer.ReadFile(_) -> Unimplemented
+    computer.Sign(_) -> Unimplemented
+    computer.Sleep(_) -> Unimplemented
+    computer.StandardError(_) -> Unimplemented
+    computer.StandardIn -> Unimplemented
+    computer.StandardOut(_) -> Unimplemented
+    computer.WriteFile(_) -> Unimplemented
+  }
+}
+
+fn cwd() {
+  Resume(v.ok(v.String("/")))
+}
+
+// fn decode_json(bytes) {
+//   Ok(decode_json.sync(bytes))
+// }
 
 // Worker init args
 pub type InitArgs {
@@ -96,6 +164,11 @@ pub type Message {
     cursor: Int,
     code: String,
   )
+  GetStatus(reply: process.Subject(Status))
+}
+
+pub type Status {
+  Status(working: Bool, head: Int)
 }
 
 pub fn start_worker(init_args, context) {
@@ -187,29 +260,25 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         }
         // Result is ignored handled by the process.send(reply)
         // First event is always attached
-        case check(code) {
-          Ok(source) -> {
-            // The box can move in the background
-            case box.latest(context, box_id) {
-              Ok(snapshot) -> {
-                let base =
-                  option.unwrap(
-                    snapshot,
-                    box.Snapshot(seq: 0, root: file_system.empty_dir()),
-                  )
-                let event =
-                  data.CodeSubmitted(terminal_id:, base: base.seq, code:)
-                // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
-                case storage.append_event(context, event, Some(previous)) {
-                  Ok(row) -> Ok(#(source, base, row))
-                  Error(reason) -> Error(DatabaseError(reason))
-                }
-              }
-              Error(reason) -> Error(BoxError(reason))
-            }
-          }
-          Error(reason) -> Error(CodeError(reason))
-        }
+        use source <- result.try(check(code) |> result.map_error(CodeError))
+
+        // The box can move in the background
+        use snapshot <- result.try(
+          box.latest(context, box_id) |> result.map_error(BoxError),
+        )
+
+        let base =
+          option.unwrap(
+            snapshot,
+            box.Snapshot(seq: 0, root: file_system.empty_dir()),
+          )
+        let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
+        // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
+        use row <- result.try(
+          storage.append_event(context, event, Some(previous))
+          |> result.map_error(DatabaseError),
+        )
+        Ok(#(source, base, row))
       }
       // Can end in a bad
 
@@ -252,6 +321,10 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           state
         }
       }
+      actor.continue(state)
+    }
+    GetStatus(reply:) -> {
+      process.send(reply, Status(working:, head: state.previous))
       actor.continue(state)
     }
   }
