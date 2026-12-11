@@ -307,6 +307,26 @@ pub fn code_has_the_variables_of_earlier_code_test() {
   let assert #(_, Ok("5")) = send(worker, context, terminal_id, cursor, "x")
 }
 
+pub fn clear_the_variables_of_a_terminal_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start(context, terminal_id)
+  let assert #(cursor, Ok("")) =
+    send(worker, context, terminal_id, sequence, "let x = 5")
+
+  let assert Error(terminal.ConcurrencyCheckFailed(..)) =
+    process.call(worker, 5000, terminal.Clear(_, sequence))
+  let assert Ok(cleared) = process.call(worker, 5000, terminal.Clear(_, cursor))
+  let assert Error(terminal.CodeError(_)) =
+    process.call(worker, 5000, terminal.SubmitCode(_, cleared, "x"))
+
+  // A new worker starts without the cleared variables.
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+  let assert Error(terminal.CodeError(_)) =
+    terminal.submit_code(registry, context, terminal_id, cleared, "x")
+}
+
 pub fn earlier_requests_are_not_sent_again_test() {
   let context = helpers.context()
   let arrived = process.new_subject()

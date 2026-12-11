@@ -49,6 +49,8 @@ pub type Event {
   )
   /// The code stopped before it finished, such as while it waited for a response.
   TerminalHalted(terminal_id: String)
+  /// The variables of earlier code are cleared, code sent after this starts without them.
+  TerminalCleared(terminal_id: String)
 }
 
 fn to_row(
@@ -122,6 +124,12 @@ fn to_row(
       "terminal",
       terminal_id,
       "halted",
+      json.object([]),
+    )
+    TerminalCleared(terminal_id:) -> #(
+      "terminal",
+      terminal_id,
+      "cleared",
       json.object([]),
     )
   }

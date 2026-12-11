@@ -53,6 +53,8 @@ pub type Event {
   Resumed(base: Int, response: Result(Response(BitArray), String))
   /// The code stopped before it finished, such as while it waited for a response.
   Halted
+  /// The variables of earlier code are cleared, code sent after this starts without them.
+  Cleared
 }
 
 pub type Next {
@@ -140,6 +142,7 @@ fn event_decoder(kind) {
       decode.success(Resumed(base:, response:))
     }
     "halted" -> decode.success(Halted)
+    "cleared" -> decode.success(Cleared)
     _ -> decode.failure(Attached(""), "terminal event kind")
   }
 }

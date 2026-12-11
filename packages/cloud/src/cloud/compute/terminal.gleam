@@ -397,6 +397,7 @@ pub type Message {
   )
   SubscriberDown(process.Down)
   Halt(reply: process.Subject(Result(Nil, Error)))
+  Clear(reply: process.Subject(Result(Int, Error)), cursor: Int)
   // A task ran code until it finished or made a request.
   Ran(task: process.Pid, base: box.Snapshot, run: Run)
   // A task received the response to a request, or why there is none.
@@ -434,6 +435,13 @@ pub fn subscribe(registry, context, terminal_id, after, subscriber) {
 pub fn halt(registry, context, terminal_id) {
   use worker <- result.try(get_worker(registry, context, terminal_id))
   process.call(worker, 5000, Halt)
+}
+
+/// Clear the variables of earlier code, code sent after this starts without them.
+/// Like submitting code it is sent after the cursor, the cursor after it is returned.
+pub fn clear(registry, context, terminal_id, cursor) {
+  use worker <- result.try(get_worker(registry, context, terminal_id))
+  process.call(worker, 5000, Clear(_, cursor))
 }
 
 // Reki links to children and will shut them down if reki shuts them down
@@ -516,7 +524,7 @@ fn do_replay(rest, seq, working) {
   case rest {
     [#(seq, event), ..rest] -> {
       let working = case event {
-        terminals.Attached(..) | terminals.Halted -> False
+        terminals.Attached(..) | terminals.Halted | terminals.Cleared -> False
         terminals.CodeSubmitted(..) | terminals.Resumed(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
@@ -639,6 +647,24 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     }
     // A task that was halted.
     Ran(..) | Responded(..) -> actor.continue(state)
+    Clear(reply:, cursor:) -> {
+      let cleared = case cursor == previous, working {
+        False, _ -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
+        True, True -> Error(StillWorking)
+        True, False ->
+          record(state, terminals.Cleared) |> result.map_error(DatabaseError)
+      }
+      case cleared {
+        Ok(state) -> {
+          process.send(reply, Ok(state.previous))
+          actor.continue(Worker(..state, scope: Some(empty_scope())))
+        }
+        Error(reason) -> {
+          process.send(reply, Error(reason))
+          actor.continue(state)
+        }
+      }
+    }
     Halt(reply:) -> {
       case state.task {
         Some(task) -> {
@@ -670,7 +696,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
 }
 
 // The variables left by the code sent to the terminal, found by running the code again.
-// Code that failed or was halted leaves the variables as they were.
+// Code that failed or was halted leaves the variables as they were, clearing removes them all.
 // Requests are answered with the responses recorded rather than sent again.
 fn earlier_scope(context, terminal_id, box_id) {
   use history <- result.try(
@@ -693,6 +719,7 @@ fn earlier_scope(context, terminal_id, box_id) {
       }
       terminals.CheckpointCommitted(next: terminals.Concluded(Error(_)), ..)
       | terminals.Halted -> Ok(#(scope, []))
+      terminals.Cleared -> Ok(#(empty_scope(), []))
       _ -> Ok(replay)
     }
   })
@@ -813,5 +840,6 @@ fn write(terminal_id, event) {
     terminals.Resumed(base:, response:) ->
       data.TerminalResumed(terminal_id:, base:, response:)
     terminals.Halted -> data.TerminalHalted(terminal_id:)
+    terminals.Cleared -> data.TerminalCleared(terminal_id:)
   }
 }
