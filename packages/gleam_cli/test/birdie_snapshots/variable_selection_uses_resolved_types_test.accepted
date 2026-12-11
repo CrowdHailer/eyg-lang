@@ -10,7 +10,7 @@ test_name: variable_selection_uses_resolved_types_test
     │                                                                      │    
     │                                                                      │    
     │                                                                      │    
-    │                                                                      │    
-    │                                                                      │    
 > ([33mx[0m╰──────────────────────────────────────────────────────────────────────╯    
+[1mctrl+q[0m[90m quit               [0m[1mup[0m[90m previous               [0m[1mdown[0m[90m next                 [0m  
+[1mtab[0m[90m complete              [0m[1menter[0m[90m choose              [0m[1mesc[0m[90m cancel                [0m  
 [31m!1 [0m· [33mneeds: Integer[0m                                                             

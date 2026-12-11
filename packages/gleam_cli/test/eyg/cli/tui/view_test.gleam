@@ -121,6 +121,32 @@ pub fn variable_selection_uses_resolved_types_test() {
   |> birdie.snap("variable_selection_uses_resolved_types_test")
 }
 
+// The structural renderer assigns token classes; this pin captures the
+// palette applied to keywords, strings, numbers, punctuation, variables
+// and a diagnostic (error) region in one rendering.
+pub fn highlighting_covers_token_classes_test() {
+  let #(state, _) =
+    state.init([], h.execute_state())
+    |> h.with_code(
+      "let greeting = \"hello\" let n = 42 let x = todo let bad = {}.nope",
+    )
+    |> state.update(state.Input(backend.KeyPress(" ")))
+  let buffer = view.render(state, screen())
+  buffer_coloured_text(buffer)
+  |> birdie.snap("highlighting_covers_token_classes_test")
+}
+
+// The HUD lists every hotkey of the current mode; commands unavailable at
+// the highlighted location are greatly dimmed (dim modifier in the ANSI).
+pub fn hud_lists_hotkeys_and_dims_unavailable_test() {
+  let state =
+    state.init([], h.execute_state())
+    |> h.with_code("let x = 1 let y = todo")
+  let buffer = view.render(state, geometry.rect_new(0, 0, 100, 24))
+  buffer_coloured_text(buffer)
+  |> birdie.snap("hud_lists_hotkeys_and_dims_unavailable_test")
+}
+
 fn screen() {
   geometry.rect_new(0, 0, 80, 10)
 }
