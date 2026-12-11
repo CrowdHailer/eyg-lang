@@ -7,6 +7,7 @@ import cloud/storage/data/terminals
 import cloud/web
 import gleam/erlang/process
 import gleam/http
+import gleam/list
 import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/string
@@ -277,6 +278,72 @@ pub fn halt_code_that_did_not_finish_test() {
     storage.terminal_history(context, terminal_id)
   let assert Ok(_) =
     terminal.submit_code(registry, context, terminal_id, halted, "1")
+}
+
+pub fn code_has_the_variables_of_earlier_code_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start(context, terminal_id)
+
+  let assert #(cursor, Ok("")) =
+    send(worker, context, terminal_id, sequence, "let x = 5")
+  let assert #(cursor, Ok("6")) =
+    send(worker, context, terminal_id, cursor, "!int_add(x, 1)")
+  // Code that fails leaves the variables as they were.
+  let assert #(cursor, Error(_)) =
+    send(worker, context, terminal_id, cursor, "let x = 7\nperform Exit(1)")
+  let assert #(cursor, Ok("5")) =
+    send(worker, context, terminal_id, cursor, "x")
+  // Code that does not type check with the variables is not run.
+  let assert Error(terminal.CodeError(_)) =
+    process.call(worker, 5000, terminal.SubmitCode(
+      _,
+      cursor,
+      "!int_add(x, \"a\")",
+    ))
+
+  // A new worker runs the earlier code again for its variables.
+  let worker = start(context, terminal_id)
+  let assert #(_, Ok("5")) = send(worker, context, terminal_id, cursor, "x")
+}
+
+pub fn earlier_requests_are_not_sent_again_test() {
+  let context = helpers.context()
+  let arrived = process.new_subject()
+  let port = web.holding(arrived)
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start(context, terminal_id)
+
+  let code = "let page = " <> web.get(port, "/hold")
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let assert Ok(release) = process.receive(arrived, 1000)
+  process.send(release, Nil)
+  let status = finished(worker)
+
+  let worker = start(context, terminal_id)
+  let assert #(_, Ok("/hold")) =
+    send(worker, context, terminal_id, status.head, "page")
+  let assert Error(Nil) = process.receive(arrived, 100)
+}
+
+fn start(context, terminal_id) {
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+  worker
+}
+
+// Send code to the worker and wait for what it returns, with the terminal's cursor after it.
+fn send(worker, context, terminal_id, cursor, code) {
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, cursor, code))
+  let status = finished(worker)
+  let assert Ok(history) = storage.terminal_history(context, terminal_id)
+  let assert Ok(#(
+    _,
+    terminals.CheckpointCommitted(next: terminals.Concluded(outcome), ..),
+  )) = list.last(history)
+  #(status.head, outcome)
 }
 
 // Wait for the code running in the terminal to finish.
