@@ -34,6 +34,12 @@ pub fn entries(state: state.State) -> List(Entry) {
   }
 }
 
+/// The Navigating mode: movement, edit operations, run and the helper keys.
+/// Every entry decides availability by actually attempting the buffer
+/// operation (the same call the dispatcher would make), so a dimmed key is
+/// one that would fail right here. Order mirrors the dispatcher's table:
+/// movement first, then operations alphabetically-ish by key, then run and
+/// the navigation helpers (vacant jump, run).
 fn navigating(state: state.State) -> List(Entry) {
   let up = case state.history != [] && state.empty_draft(state) {
     True -> Entry(key: "up", command: "history", available: True)
@@ -122,6 +128,9 @@ fn navigating(state: state.State) -> List(Entry) {
   ]
 }
 
+/// The History browser: walk entries, toggle the code/effects panes, edit
+/// the selected entry or step back. `up` is unavailable only at the newest
+/// entry; everything else always works, so the list stays short.
 fn history(state: state.State, selected: Int) -> List(Entry) {
   let count = list.length(state.history)
   [
@@ -135,6 +144,8 @@ fn history(state: state.State, selected: Int) -> List(Entry) {
   ]
 }
 
+/// A FreeInput dialog (text, integer, cid, save path, stdin): the widget's
+/// own validation gates `enter`; quit and cancel are always available.
 fn free_input(editing: input.InputState, kind: state.InputKind) -> List(Entry) {
   let widget = state.input_widget(kind)
   [
@@ -151,7 +162,8 @@ fn free_input(editing: input.InputState, kind: state.InputKind) -> List(Entry) {
   ]
 }
 
-/// The combobox modes share the same keys; typing fills the input.
+/// The combobox modes (pick value, pick release, import) share the
+/// same keys; typing filters the list, so every entry is always available.
 fn picker() -> List(Entry) {
   [
     Entry(key: "ctrl+q", command: "quit", available: True),
@@ -163,6 +175,11 @@ fn picker() -> List(Entry) {
   ]
 }
 
+/// Build the entry for a morph `Operation` under `key`: the command name
+/// comes from the operation itself, and availability is one trial
+/// `apply` on the current buffer — the operation is pure, so trying it
+/// here cannot change state, it only tells us whether the dispatcher
+/// would succeed.
 fn operation(state: state.State, key: String, operation: m.Operation) -> Entry {
   Entry(
     key:,
@@ -174,6 +191,7 @@ fn operation(state: state.State, key: String, operation: m.Operation) -> Entry {
   )
 }
 
+/// `True` when a buffer navigation/edit returned `Ok`.
 fn ok(result: Result(a, b)) -> Bool {
   case result {
     Ok(_) -> True
@@ -192,6 +210,9 @@ pub fn lines(state: state.State, width: Int) -> List(span.Line) {
   rows(entries, columns, col_width)
 }
 
+/// Lay entries out row-major: `columns` entries per rendered line, filled
+/// row by row, padding a short last row with empty cells so every row has
+/// the same cell count.
 fn rows(entries: List(Entry), columns: Int, col_width: Int) -> List(span.Line) {
   case entries {
     [] -> []
@@ -208,6 +229,10 @@ fn rows(entries: List(Entry), columns: Int, col_width: Int) -> List(span.Line) {
   }
 }
 
+/// Render one entry within a `col_width` column: the key bold (or heavily
+/// dimmed when unavailable), the command in grey (dimmer when unavailable),
+/// padded with spaces to the column width. The padding is floored at zero,
+/// so an over-long command simply widens its cell.
 fn cell(entry: Entry, col_width: Int) -> List(span.Span) {
   // Unavailable keys are greatly dimmed: the dim modifier applies to both
   // the key and the command, not merely a different hue.
