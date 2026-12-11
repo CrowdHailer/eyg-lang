@@ -269,6 +269,20 @@ fn load_module(path, visited, cached, root, context, hub) {
   }
 }
 
+/// Evaluate the module in the file at `path` of the files at `root`.
+/// A module is pure, it can import other files and packages published to `hub`.
+pub fn module(
+  context: storage.Context,
+  hub: origin.Origin,
+  path: String,
+  root: v1.Cid,
+) -> Result(state.Value(source.Location), String) {
+  case lookup_type(ir.Relative(path), "/", [], dict.new(), root, context, hub) {
+    Ok(#(cache.Module(value:, ..), _)) -> Ok(value)
+    Error(Nil) -> Error("cannot evaluate " <> path)
+  }
+}
+
 fn pure_loop(return, cached) {
   case return {
     Ok(value) -> Ok(value)

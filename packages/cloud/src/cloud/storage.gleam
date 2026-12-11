@@ -78,6 +78,10 @@ pub fn box_terminals(context: Context, box_id) {
   data.box_terminals(context.conn, context.organisation, box_id)
 }
 
+pub fn get_schedule(context: Context, box_id, name) {
+  data.get_schedule(context.conn, context.organisation, box_id, name)
+}
+
 pub fn box_chats(context: Context, box_id) {
   data.box_chats(context.conn, context.organisation, box_id)
 }

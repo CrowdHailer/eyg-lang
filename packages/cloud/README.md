@@ -68,6 +68,20 @@ A chat with an llm about a box starts with the first message sent to it.
 The llm's tool calls run at the same time, each in a terminal of its own in the box.
 A chat has no process, whoever sends a message to a chat that has replied asks the llm until it replies again, see `cloud/assistance.gleam`.
 
+## Schedules
+
+A named box runs code on a schedule from its configuration, the `/_box/config.eyg` module,
+so schedules are made and changed by writing that file and the box only accepts them if they type check.
+Each field of `schedules` is a schedule, with a `cron` expression in UTC and a `run` function called with an empty record.
+
+```eyg
+{schedules: {hacker_news: {cron: "7 8 * * *", run: import "../hn.eyg"}}}
+```
+
+Each run is the code of a terminal of its own in the box, named by the schedule and the time of the run.
+A schedule first runs the next time its cron expression matches, a run missed while the service was stopped runs once when it starts again.
+See `cloud/compute/schedule.gleam`.
+
 ## Connections
 
 Data sources that are cached/pulled

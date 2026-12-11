@@ -82,6 +82,10 @@ pub type Event {
   CompletionFailed(chat_id: String, reason: String)
   /// The turn was stopped. Tool calls that had not returned are recorded as cancelled before it.
   ChatCancelled(chat_id: String)
+  /// A schedule of a box was seen in its configuration, it runs next at `next_run`, in seconds since the Unix epoch.
+  ScheduleAdded(box_id: String, name: String, cron: String, next_run: Int)
+  /// A run of the schedule is claimed by moving its next run forward.
+  ScheduleClaimed(box_id: String, name: String, cron: String, next_run: Int)
 }
 
 fn to_row(
@@ -188,6 +192,18 @@ fn to_row(
       terminal_id,
       "cleared",
       json.object([]),
+    )
+    ScheduleAdded(box_id:, name:, cron:, next_run:) -> #(
+      "schedule",
+      schedule_id(box_id, name),
+      "added",
+      schedule_json(cron, next_run),
+    )
+    ScheduleClaimed(box_id:, name:, cron:, next_run:) -> #(
+      "schedule",
+      schedule_id(box_id, name),
+      "claimed",
+      schedule_json(cron, next_run),
     )
     ChatStarted(chat_id:, box_id:, llm:, message:) -> #(
       "chat",
@@ -443,6 +459,49 @@ pub fn box_terminals(conn, organisation, box_id) {
   terminals.for_box(organisation, box_id)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+/// The named boxes of every organisation.
+pub fn all_named_boxes(conn) {
+  "SELECT organisation, id, name, seq, root
+FROM current_boxes
+WHERE name IS NOT NULL"
+  |> pog.query
+  |> pog.returning(box_decoder())
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// A schedule of a box is an entity of its own, its id is the box and the schedule's name.
+pub fn schedule_id(box_id: String, name: String) -> String {
+  box_id <> "/" <> name
+}
+
+fn schedule_json(cron, next_run) {
+  json.object([#("cron", json.string(cron)), #("next_run", json.int(next_run))])
+}
+
+/// A schedule after its event `seq`, the next run is in seconds since the Unix epoch.
+pub type Schedule {
+  Schedule(cron: String, next_run: Int, seq: Int)
+}
+
+pub fn get_schedule(conn, organisation, box_id, name) {
+  "SELECT payload->>'cron', (payload->>'next_run')::BIGINT, seq
+FROM organisation_events
+WHERE organisation = $1 AND entity_type = 'schedule' AND entity_id = $2
+ORDER BY seq DESC LIMIT 1"
+  |> pog.query
+  |> pog.parameter(pog.text(organisation))
+  |> pog.parameter(pog.text(schedule_id(box_id, name)))
+  |> pog.returning({
+    use cron <- decode.field(0, decode.string)
+    use next_run <- decode.field(1, decode.int)
+    use seq <- decode.field(2, decode.int)
+    decode.success(Schedule(cron:, next_run:, seq:))
+  })
+  |> pog.execute(conn)
+  |> result.try(single)
 }
 
 /// The chats started in a box, the most recently started first.

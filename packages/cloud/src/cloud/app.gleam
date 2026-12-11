@@ -1,8 +1,9 @@
-//// The service: its database, the terminals, the completions arriving in chats and the server, each supervised.
+//// The service: its database, the terminals, the completions arriving in chats, the server and the schedules of boxes, each supervised.
 
 import cloud/apex/context
 import cloud/apex/server
 import cloud/assistance/live
+import cloud/compute/schedule
 import cloud/compute/terminal
 import cloud/config
 import cloud/storage/db/pool
@@ -21,5 +22,11 @@ pub fn start(config: config.Config) {
   |> supervisor.add(terminal.supervised(terminals))
   |> supervisor.add(live.supervised(live))
   |> supervisor.add(server.supervised(config, service))
+  |> supervisor.add(schedule.supervised(
+    conn,
+    context.storage(service, _),
+    config.hub,
+    terminals,
+  ))
   |> supervisor.start
 }
