@@ -129,6 +129,38 @@ pub fn submit_while_earlier_code_has_not_finished_test() {
     process.call(worker, 5000, terminal.SubmitCode(_, row.seq, "2"))
 }
 
+pub fn subscribe_to_a_terminal_test() {
+  let context = helpers.context()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
+  let updates = process.new_subject()
+  let assert Ok(Nil) =
+    terminal.subscribe(registry, context, terminal_id, 0, updates)
+  let assert Ok(#(attached, terminals.Attached(..))) =
+    process.receive(updates, 1000)
+  assert attached == sequence
+
+  let assert Ok(submitted) =
+    terminal.submit_code(registry, context, terminal_id, sequence, "1")
+  let assert Ok(#(sequence, terminals.CodeSubmitted(code: "1", ..))) =
+    process.receive(updates, 1000)
+  assert sequence == submitted
+  let assert Ok(#(
+    _,
+    terminals.CheckpointCommitted(next: terminals.Concluded(Ok("1")), ..),
+  )) = process.receive(updates, 1000)
+
+  // A later subscriber is sent the events after its cursor.
+  let later = process.new_subject()
+  let assert Ok(Nil) =
+    terminal.subscribe(registry, context, terminal_id, submitted, later)
+  let assert Ok(#(_, terminals.CheckpointCommitted(..))) =
+    process.receive(later, 1000)
+  let assert Error(Nil) = process.receive(later, 100)
+}
+
 fn attached_terminal(context) {
   let assert Ok(box_id) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, box_id)

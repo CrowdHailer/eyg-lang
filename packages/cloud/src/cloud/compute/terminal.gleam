@@ -301,6 +301,12 @@ pub type Message {
     code: String,
   )
   GetStatus(reply: process.Subject(Status))
+  Subscribe(
+    reply: process.Subject(Result(Nil, Error)),
+    subscriber: process.Subject(#(Int, terminals.Event)),
+    after: Int,
+  )
+  SubscriberDown(process.Down)
 }
 
 pub type Status {
@@ -316,6 +322,13 @@ pub fn start_worker(init_args, context) {
 pub fn submit_code(registry, context, terminal_id, cursor, code) {
   use worker <- result.try(get_worker(registry, context, terminal_id))
   process.call(worker, 5000, SubmitCode(_, cursor, code))
+}
+
+/// Send each event of the terminal after `after`, with its sequence, to the subscriber,
+/// then each event as it is recorded, until the subscriber's process stops.
+pub fn subscribe(registry, context, terminal_id, after, subscriber) {
+  use worker <- result.try(get_worker(registry, context, terminal_id))
+  process.call(worker, 5000, Subscribe(_, subscriber, after))
 }
 
 // Reki links to children and will shut them down if reki shuts them down
@@ -343,6 +356,7 @@ pub type Worker {
     previous: Int,
     working: Bool,
     context: storage.Context,
+    subscribers: List(process.Subject(#(Int, terminals.Event))),
   )
 }
 
@@ -354,8 +368,22 @@ fn init(self, context, init_args) {
       case replay(history) {
         Ok(#(box_id, #(previous, working))) -> {
           let state =
-            Worker(id: terminal_id, box_id:, previous:, working:, context:)
-          Ok(actor.initialised(state) |> actor.returning(self))
+            Worker(
+              id: terminal_id,
+              box_id:,
+              previous:,
+              working:,
+              context:,
+              subscribers: [],
+            )
+          let selector =
+            process.new_selector()
+            |> process.select(self)
+            |> process.select_monitors(SubscriberDown)
+          actor.initialised(state)
+          |> actor.selecting(selector)
+          |> actor.returning(self)
+          |> Ok
         }
         Error(Nil) -> Error(not_found)
       }
@@ -391,7 +419,8 @@ fn do_replay(rest, seq, working) {
 }
 
 fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
-  let Worker(id: terminal_id, box_id:, previous:, working:, context:) = state
+  let Worker(id: terminal_id, box_id:, previous:, working:, context:, ..) =
+    state
   case message {
     SubmitCode(reply:, cursor:, code:) -> {
       let result = {
@@ -420,26 +449,24 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           check(code, base.root, context) |> result.map_error(CodeError),
         )
 
-        let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
+        let submitted = terminals.CodeSubmitted(base: base.seq, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
-        use row <- result.try(
-          case storage.append_event(context, event, Some(previous)) {
-            Ok(row) -> Ok(row)
-            // Another event followed the cursor first.
-            Error(pog.ConstraintViolated(
-              constraint: "entity_version_conflict",
-              ..,
-            )) -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
-            Error(reason) -> Error(DatabaseError(reason))
-          },
-        )
-        Ok(#(source, base, cached, row))
+        use state <- result.try(case record(state, submitted) {
+          Ok(state) -> Ok(state)
+          // Another event followed the cursor first.
+          Error(pog.ConstraintViolated(
+            constraint: "entity_version_conflict",
+            ..,
+          )) -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
+          Error(reason) -> Error(DatabaseError(reason))
+        })
+        Ok(#(source, base, cached, state))
       }
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, base, cached, row)) -> {
-          process.send(reply, Ok(row.seq))
+        Ok(#(source, base, cached, state)) -> {
+          process.send(reply, Ok(state.previous))
           let outcome = run(source, cached)
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
@@ -456,18 +483,13 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           let unchanged = base.root
 
           // TODO don't save box event if no fs root
-          let event =
-            data.CheckpointCommitted(
-              terminal_id:,
-              root: unchanged,
-              merged:,
-              next:,
-            )
-          case storage.append_event(context, event, Some(row.seq)) {
-            Ok(row) -> Worker(..state, previous: row.seq)
+          let committed =
+            terminals.CheckpointCommitted(root: unchanged, merged:, next:)
+          case record(state, committed) {
+            Ok(state) -> state
             Error(reason) -> {
               io.println_error(string.inspect(reason))
-              Worker(..state, previous: row.seq)
+              state
             }
           }
         }
@@ -482,5 +504,59 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       process.send(reply, Status(working:, head: state.previous))
       actor.continue(state)
     }
+    // The worker is the only writer of the terminal's events, so none are missed between the history and those that follow.
+    Subscribe(reply:, subscriber:, after:) ->
+      case storage.terminal_history(context, terminal_id) {
+        Ok(history) -> {
+          list.each(history, fn(entry) {
+            case entry.0 > after {
+              True -> process.send(subscriber, entry)
+              False -> Nil
+            }
+          })
+          let _ = case process.subject_owner(subscriber) {
+            Ok(pid) -> Ok(process.monitor(pid))
+            Error(Nil) -> Error(Nil)
+          }
+          process.send(reply, Ok(Nil))
+          let subscribers = [subscriber, ..state.subscribers]
+          actor.continue(Worker(..state, subscribers:))
+        }
+        Error(reason) -> {
+          process.send(reply, Error(DatabaseError(reason)))
+          actor.continue(state)
+        }
+      }
+    SubscriberDown(process.ProcessDown(pid:, ..)) -> {
+      let subscribers =
+        list.filter(state.subscribers, fn(subscriber) {
+          process.subject_owner(subscriber) != Ok(pid)
+        })
+      actor.continue(Worker(..state, subscribers:))
+    }
+    SubscriberDown(process.PortDown(..)) -> actor.continue(state)
+  }
+}
+
+// Record the event after the terminal's last and send it to the subscribers.
+fn record(state: Worker, event) {
+  let stored = write(state.id, event)
+  use row <- result.map(storage.append_event(
+    state.context,
+    stored,
+    Some(state.previous),
+  ))
+  list.each(state.subscribers, process.send(_, #(row.seq, event)))
+  Worker(..state, previous: row.seq)
+}
+
+// The event as it is stored with the events of the organisation.
+fn write(terminal_id, event) {
+  case event {
+    terminals.Attached(box_id:) -> data.TerminalAttached(terminal_id:, box_id:)
+    terminals.CodeSubmitted(base:, code:) ->
+      data.CodeSubmitted(terminal_id:, base:, code:)
+    terminals.CheckpointCommitted(root:, merged:, next:) ->
+      data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
   }
 }
