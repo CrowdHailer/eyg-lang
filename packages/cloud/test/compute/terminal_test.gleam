@@ -2,10 +2,12 @@ import cloud/compute
 import cloud/compute/terminal
 import cloud/file_system
 import cloud/helpers
+import cloud/hub as local_hub
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
 import cloud/web
+import eyg/ir/tree as ir
 import gleam/erlang/process
 import gleam/http
 import gleam/list
@@ -446,12 +448,54 @@ pub fn rejected_changes_stop_the_code_before_its_request_test() {
   assert Ok([]) == storage.get_box_revisions(context, box_id)
 }
 
+pub fn use_packages_pinned_to_a_release_test() {
+  let context = helpers.context()
+  let #(hub, module) = local_hub.start("five", ir.integer(5))
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start_with_hub(context, terminal_id, hub)
+  let five = "@five:1:" <> v1.to_string(module)
+  let code =
+    "let f = (x) -> { !int_add(x, "
+    <> five
+    <> ") }\n!int_add("
+    <> five
+    <> ", 1)"
+  let assert #(cursor, Ok("6")) =
+    send(worker, context, terminal_id, sequence, code)
+
+  // A new worker runs the earlier code that refers to the package again.
+  let worker = start_with_hub(context, terminal_id, hub)
+  let assert #(_, Ok("15")) =
+    send(worker, context, terminal_id, cursor, "f(10)")
+}
+
+pub fn packages_must_be_pinned_to_a_release_test() {
+  let context = helpers.context()
+  let #(hub, module) = local_hub.start("five", ir.integer(5))
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let worker = start_with_hub(context, terminal_id, hub)
+  let submit = fn(code) {
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  }
+  let assert Error(terminal.CodeError(reason)) = submit("@five")
+  assert string.ends_with(reason, " is not pinned to a version and module")
+  let assert Error(terminal.CodeError(reason)) = submit("@five:1")
+  assert string.ends_with(reason, " is not pinned to a version and module")
+  // A release that was not published, or has another module, is not found.
+  let assert Error(terminal.CodeError(_)) =
+    submit("@six:1:" <> v1.to_string(module))
+  let #(_, other) = local_hub.start("five", ir.integer(6))
+  let assert Error(terminal.CodeError(_)) =
+    submit("@five:1:" <> v1.to_string(other))
+}
+
 fn start(context, terminal_id) {
+  start_with_hub(context, terminal_id, helpers.hub())
+}
+
+fn start_with_hub(context, terminal_id, hub) {
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(
-      terminal.InitArgs(terminal_id:, hub: helpers.hub()),
-      context,
-    )
+    terminal.start_worker(terminal.InitArgs(terminal_id:, hub:), context)
   worker
 }
 

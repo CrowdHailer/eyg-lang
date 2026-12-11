@@ -74,31 +74,45 @@ pub type Node =
   ir.Node(source.Location)
 
 /// The variables earlier code leaves for the code sent after it, with their types.
+/// The modules earlier code refers to are kept for the functions it leaves.
 pub type Scope {
-  Scope(values: state.Scope(source.Location), types: infer.Context)
+  Scope(
+    values: state.Scope(source.Location),
+    types: infer.Context,
+    modules: Modules,
+  )
 }
+
+/// Modules by their reference, files by their absolute path.
+pub type Modules =
+  dict.Dict(ir.Reference, cache.Module(source.Location))
 
 /// The scope of a terminal before any code is sent to it.
 pub fn empty_scope() -> Scope {
   // TODO move interface.types to a general policy approach
   let types =
     infer.pure() |> infer.with_effects(interface.types(computer.effects()))
-  Scope(values: [], types:)
+  Scope(values: [], types:, modules: dict.new())
 }
 
-/// Code cannot refer to packages or files yet.
 /// check within a root
 /// check.check_module from the mfs package assumes all the files are loaded into memory already
-/// Code is checked with the types of the variables `types` has,
+/// Code is checked with the variables of `scope`,
 /// the types of the variables it leaves are returned with it.
+/// Code imports the files at `root` and packages pinned to a release published to `hub`.
 pub fn check(
   code: String,
-  types: infer.Context,
+  scope: Scope,
   root,
   context,
+  hub,
 ) -> Result(_, String) {
+  let types = scope.types
   use source <- result.try(parse(code))
-  let #(analysis, cached) = type_check(source, types, root, context)
+  use Nil <- result.try(pinned(source))
+  let #(analysis, cached) =
+    infer.check(types, source)
+    |> check_loop("/", [], scope.modules, root, context, hub)
   // Code that ends with assignments has nothing after them.
   let errors =
     infer.all_errors(analysis)
@@ -146,32 +160,42 @@ fn tail_scope(tree) {
   }
 }
 
-fn type_check(source, types, root, context) {
-  infer.check(types, source)
-  |> check_loop("/", [], dict.new(), root, context)
+// Code is run again for its variables, so the packages it refers to cannot change.
+fn pinned(source) {
+  list.try_each(ir.list_references(source), fn(reference) {
+    case reference {
+      ir.Package(..) | ir.Version(..) ->
+        Error(
+          ir.reference_to_string(reference)
+          <> " is not pinned to a version and module",
+        )
+      _ -> Ok(Nil)
+    }
+  })
 }
 
 /// Cli check_loop tracks paths and imports
 /// It should be resuable with the code that is checking the whole filesystem in unixfs check
 /// tui/references.static_loop is also useful build on passing cache state around
-fn check_loop(step, dir, visited, cached, root, context) -> #(_, _) {
+fn check_loop(step, dir, visited, cached, root, context, hub) -> #(_, _) {
   case step {
     infer.Done(analysis) -> #(analysis, cached)
     infer.Lookup(reference, resume) -> {
       // Always start at the top level in check loop
-      let result = lookup_type(reference, dir, visited, cached, root, context)
+      let result =
+        lookup_type(reference, dir, visited, cached, root, context, hub)
       let #(type_, cached) = case result {
         Ok(#(module, cached)) -> #(Ok(module.type_), cached)
         Error(Nil) -> #(Error(Nil), cached)
       }
 
-      check_loop(resume(type_), dir, visited, cached, root, context)
+      check_loop(resume(type_), dir, visited, cached, root, context, hub)
     }
   }
 }
 
 // TODO share this code with execute
-fn lookup_type(reference, dir, visited, cached, root, context) {
+fn lookup_type(reference, dir, visited, cached, root, context, hub) {
   case reference {
     ir.Relative(location:) -> {
       // This path is absolute and expanded so useful as a cache key.
@@ -181,16 +205,25 @@ fn lookup_type(reference, dir, visited, cached, root, context) {
         cycle_check(visited, path) |> result.replace_error(Nil),
       )
 
-      case dict.get(cached, path) {
+      case dict.get(cached, ir.Relative(path)) {
         Ok(module) -> Ok(#(module, cached))
-        Error(Nil) -> load_module(path, visited, cached, root, context)
+        Error(Nil) -> load_module(path, visited, cached, root, context, hub)
       }
     }
-    _ -> Error(Nil)
+    _ ->
+      case dict.get(cached, reference) {
+        Ok(module) -> Ok(#(module, cached))
+        Error(Nil) -> {
+          let #(module, _) =
+            execute.lookup_module(reference, hub, cache.ready())
+          use module <- result.map(result.replace_error(module, Nil))
+          #(module, dict.insert(cached, reference, module))
+        }
+      }
   }
 }
 
-fn load_module(path, visited, cached, root, context) {
+fn load_module(path, visited, cached, root, context, hub) {
   use bytes <- result.try(
     case
       storage.run(
@@ -221,12 +254,13 @@ fn load_module(path, visited, cached, root, context) {
       cached,
       root,
       context,
+      hub,
     )
   case infer.all_errors(analysis) {
     [] -> {
       let assert Ok(value) = pure_loop(expression.execute(source, []), cached)
       let module = cache.Module(value:, type_: infer.poly_type(analysis))
-      let cached = dict.insert(cached, path, module)
+      let cached = dict.insert(cached, ir.Relative(path), module)
       Ok(#(module, cached))
     }
 
@@ -242,7 +276,12 @@ fn pure_loop(return, cached) {
       // NOTE this "/" works because the terminal is always running at the top level
       let dir = source.base(origin, "/")
       let assert Ok(path) = resolve_path(dir, location)
-      let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
+      let assert Ok(cache.Module(value:, ..)) =
+        dict.get(cached, ir.Relative(path))
+      pure_loop(expression.resume(value, env, k), cached)
+    }
+    Error(#(break.UndefinedReference(reference), _, env, k)) -> {
+      let assert Ok(cache.Module(value:, ..)) = dict.get(cached, reference)
       pure_loop(expression.resume(value, env, k), cached)
     }
     Error(debug) -> Error(debug)
@@ -288,7 +327,7 @@ fn run_loop(return, cached, types, root, context) -> Run {
       Finished(
         Ok(#(
           value |> option.map(agent.inspect_result) |> option.unwrap(""),
-          Scope(values:, types:),
+          Scope(values:, types:, modules: cached),
         )),
         root,
       )
@@ -326,7 +365,13 @@ fn run_loop(return, cached, types, root, context) -> Run {
           // NOTE this "/" works because the terminal is always running at the top level
           let dir = source.base(origin, "/")
           let assert Ok(path) = resolve_path(dir, location)
-          let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
+          let assert Ok(cache.Module(value:, ..)) =
+            dict.get(cached, ir.Relative(path))
+          run_loop(block.resume(value, env, k), cached, types, root, context)
+        }
+        // Packages are found when the code is checked.
+        break.UndefinedReference(reference) -> {
+          let assert Ok(cache.Module(value:, ..)) = dict.get(cached, reference)
           run_loop(block.resume(value, env, k), cached, types, root, context)
         }
         _ -> Finished(Error(execute.describe_debug(debug)), root)
@@ -601,7 +646,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         })
         use scope <- result.try(case state.scope {
           Some(scope) -> Ok(scope)
-          None -> earlier_scope(context, terminal_id, box_id)
+          None -> earlier_scope(state)
         })
         let state = Worker(..state, scope: Some(scope))
         // The box can move in the background
@@ -609,7 +654,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         // Result is ignored handled by the process.send(reply)
         // First event is always attached
         use #(source, cached, types) <- result.try(
-          check(code, scope.types, base.root, context)
+          check(code, scope, base.root, context, state.hub)
           |> result.map_error(CodeError),
         )
 
@@ -750,9 +795,9 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
 // The variables left by the code sent to the terminal, found by running the code again.
 // Code that failed or was halted leaves the variables as they were, clearing removes them all.
 // Requests are answered with the responses recorded rather than sent again.
-fn earlier_scope(context, terminal_id, box_id) {
+fn earlier_scope(state: Worker) {
   use history <- result.try(
-    storage.terminal_history(context, terminal_id)
+    storage.terminal_history(state.context, state.id)
     |> result.map_error(DatabaseError),
   )
   list.try_fold(history, #(empty_scope(), []), fn(replay, entry) {
@@ -761,12 +806,7 @@ fn earlier_scope(context, terminal_id, box_id) {
       terminals.CodeSubmitted(..) -> Ok(#(scope, [entry.1]))
       terminals.Resumed(..) -> Ok(#(scope, [entry.1, ..running]))
       terminals.CheckpointCommitted(next: terminals.Concluded(Ok(_)), ..) -> {
-        use scope <- result.map(rerun(
-          context,
-          box_id,
-          scope,
-          list.reverse(running),
-        ))
+        use scope <- result.map(rerun(state, scope, list.reverse(running)))
         #(scope, [])
       }
       terminals.CheckpointCommitted(next: terminals.Concluded(Error(_)), ..)
@@ -779,12 +819,14 @@ fn earlier_scope(context, terminal_id, box_id) {
   |> result.map(pair.first)
 }
 
-fn rerun(context, box_id, scope: Scope, events) {
+fn rerun(state: Worker, scope: Scope, events) {
+  let Worker(context:, box_id:, hub:, ..) = state
   case events {
     [terminals.CodeSubmitted(base:, code:), ..responses] -> {
       use root <- result.try(root_at(context, box_id, base))
       use #(source, cached, types) <- result.try(
-        check(code, scope.types, root, context) |> result.map_error(CodeError),
+        check(code, scope, root, context, hub)
+        |> result.map_error(CodeError),
       )
       run(source, cached, scope, types, root, context)
       |> answer(context, box_id, responses)

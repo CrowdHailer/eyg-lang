@@ -341,7 +341,8 @@ pub fn files(effect: mfs.Effect(a), state: State) -> Result(a, String) {
   blobs.run(state.blobs, effect)
 }
 
-fn lookup_module(
+/// Find a published module, pulling the releases of the hub for references to packages.
+pub fn lookup_module(
   reference: ir.Reference,
   hub: origin.Origin,
   cache: cache.Cache(source.Location),
