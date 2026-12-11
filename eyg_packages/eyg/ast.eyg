@@ -10,7 +10,7 @@
 
 let base64 = import "./base64.eyg"
 let dag_json = import "./dag_json.eyg"
-let json = import "../json/index.eyg.json"
+let json = import "../json/index.eyg"
 let list = @standard.list
 let result = @standard.result
 let string = @standard.string
