@@ -20,6 +20,7 @@ import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import filepath
 import gleam/bit_array
+import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
 import gleam/io
@@ -31,9 +32,14 @@ import gleam/string
 import overlay/agent
 import pog
 import reki
+import touch_grass/cryptography/hash
+import touch_grass/decode_json
 import touch_grass/file_system.{resolve_path} as _
+import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
+import touch_grass/now
+import touch_grass/random
 import touch_grass/source
 import unixfs/mfs
 
@@ -231,17 +237,18 @@ fn perform(effect: computer.Effect) {
     computer.AppendFile(_) -> Unimplemented
     computer.CreateKey(_) -> Unimplemented
     computer.Cwd -> cwd()
-    computer.DecodeJson(_) -> Unimplemented
+    computer.DecodeJson(bytes) -> decode_json(bytes)
     computer.DeleteFile(path: _) -> Unimplemented
     computer.Env(name: _) -> Unimplemented
+    // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
     computer.Fetch(_) -> Unimplemented
-    computer.Flip -> Unimplemented
-    computer.Hash(_) -> Unimplemented
+    computer.Flip -> flip()
+    computer.Hash(input) -> hash(input)
     computer.MakeDirectory(path: _) -> Unimplemented
-    computer.Now -> Unimplemented
-    computer.Random(_) -> Unimplemented
+    computer.Now -> now()
+    computer.Random(input) -> random(input)
     computer.ReadDirectory(path: _) -> Unimplemented
     computer.ReadFile(_) -> Unimplemented
     computer.Sign(_) -> Unimplemented
@@ -257,9 +264,26 @@ fn cwd() {
   Resume(v.ok(v.String("/")))
 }
 
-// fn decode_json(bytes) {
-//   Ok(decode_json.sync(bytes))
-// }
+fn decode_json(bytes) {
+  Resume(decode_json.sync(bytes))
+}
+
+fn flip() {
+  Resume(flip.encode(flip.sync()))
+}
+
+fn hash(input) {
+  let hash.Input(algorithm: hash.Sha256, bytes:) = input
+  Resume(hash.encode(crypto.hash(crypto.Sha256, bytes)))
+}
+
+fn now() {
+  Resume(now.encode(now.sync()))
+}
+
+fn random(max) {
+  Resume(random.encode(random.sync(max)))
+}
 
 // Worker init args
 pub type InitArgs {
