@@ -1,4 +1,5 @@
 import cloud/compute
+import cloud/compute/box
 import cloud/file_system
 import cloud/helpers
 import cloud/storage
@@ -20,6 +21,7 @@ import midas/effect
 import mist
 import multiformats/cid/v1
 import ogre/origin
+import reki
 import unixfs/mfs
 
 pub fn create_box_test() {
@@ -52,12 +54,12 @@ pub fn read_box_filesystem_test() {
   let other = helpers.context()
   assert storage.get_box(other, row.entity_id) == Ok(None)
   assert compute.create_unnamed_box(other, hub, root)
-    == Error(compute.Failed("not found"))
+    == Error(box.Failed("not found"))
   // Even copying the root block must not grant access to the owner's file.
   let assert Ok(directory) = storage.run(context, mfs.Get(root, mfs.Done))
   let assert Ok(_) = storage.run(other, mfs.Put(directory, mfs.Done))
   assert compute.create_unnamed_box(other, hub, root)
-    == Error(compute.Failed("not found"))
+    == Error(box.Failed("not found"))
   assert compute.list_boxes(other) == Ok([])
 }
 
@@ -69,7 +71,7 @@ pub fn rejects_an_invalid_initial_snapshot_test() {
       context,
       file_system.write(empty, "/main.eyg", <<"import \"./missing.eyg\"">>),
     )
-  let assert Error(compute.Invalid([_, ..])) =
+  let assert Error(box.Invalid([_, ..])) =
     compute.create_unnamed_box(context, origin.https("eyg.test"), root)
   assert compute.list_boxes(context) == Ok([])
 }
@@ -107,7 +109,7 @@ pub fn retry_rechecks_the_new_merge_test() {
   let base = compute.Pointer(id, one.seq)
 
   // Both edits are valid at the same base, but main.eyg needs an integer.
-  let assert Error(compute.Invalid([error])) =
+  let assert Error(box.Invalid([error])) =
     write_while_head_moves(
       context,
       base,
@@ -179,21 +181,52 @@ pub fn start_a_terminal_with_pure_code_test() {
   let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
     compute.attach_terminal(context, box_id)
 
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+
   let code = "let x = 2\n!int_add(x, 1)"
-  let assert Ok(Nil) = compute.submit_code(context, terminal_id, sequence, code)
+  let assert Ok(_seq) =
+    compute.submit_code(registry, context, terminal_id, sequence, code)
+  // Sleep needed for async processing an access to the DB
+  process.sleep(1000)
 
   assert history(context, terminal_id)
     == [
       terminals.Attached(box_id:),
       terminals.CodeSubmitted(base: 0, code:),
       terminals.CheckpointCommitted(
-        root: compute.empty_dir(),
+        root: file_system.empty_dir(),
         // Zero merged as the box has no history
         merged: 0,
         next: terminals.Concluded(Ok("3")),
       ),
     ]
 }
+
+// // Test that a file can be read from the file system.
+// pub fn read_import_from_box_test() {
+//   let context = helpers.context()
+//   let hub = helpers.hub()
+//   let assert Ok(stored) =
+//     storage.run(context, {
+//       let root = mfs.Directory([])
+//       // TODO don't create list instead unixfs helper
+//       use dir <- mfs.then(mfs.write(Some(root), ["number.eyg"], <<"444">>))
+//       let assert Ok(dir) = dir
+//       mfs.put(dir)
+//     })
+
+//   let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
+//   let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
+//     compute.attach_terminal(context, box.entity_id)
+
+//   let code = "let x = import \"/number.eyg\"\n!int_add(x, 1)"
+//   let assert Ok(Nil) = compute.submit_code(context, terminal_id, sequence, code)
+//   todo
+// }
+
+// Test making a fetch
+// Test timeout
 
 fn history(context, terminal) {
   let assert Ok(history) = storage.terminal_history(context, terminal)

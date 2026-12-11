@@ -14,6 +14,11 @@ import touch_grass/file_system/read_directory
 import unixfs
 import unixfs/mfs
 
+pub fn empty_dir() {
+  let stored = mfs.identify(mfs.Directory([]))
+  stored.cid
+}
+
 pub fn parse_root(cid: String) -> Result(v1.Cid, Nil) {
   case v1.from_string(cid) {
     Ok(#(root, <<>>)) if root.content_type == unixfs.dag_pb_code -> Ok(root)

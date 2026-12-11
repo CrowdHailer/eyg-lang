@@ -61,20 +61,19 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/compute/box
 import cloud/compute/terminal
 import cloud/compute/validity
-import cloud/file_system
 import cloud/storage
 import cloud/storage/data
-import cloud/storage/data/terminals
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
-import gleam/string
 import multiformats/cid/v1
 import ogre/origin
 import pog
+import reki
 import simplifile
 import unixfs
 import unixfs/mfs
@@ -85,18 +84,6 @@ import youid/uuid
 /// Gets created with sequence 0 if a box is named but not created
 pub type Pointer {
   Pointer(id: String, sequence: Int)
-}
-
-pub type BoxError {
-  Missing
-  Conflict
-  Outdated
-  Invalid(List(String))
-  Failed(String)
-}
-
-type Snapshot {
-  Snapshot(seq: Int, root: v1.Cid)
 }
 
 const publish_attempts = 10
@@ -115,14 +102,14 @@ pub fn create_unnamed_box(
   context: storage.Context,
   hub: origin.Origin,
   root: v1.Cid,
-) -> Result(data.Row, BoxError) {
+) -> Result(data.Row, box.BoxError) {
   use <- bool.guard(
     root.content_type != unixfs.dag_pb_code,
-    Error(Invalid(["Expected a directory root"])),
+    Error(box.Invalid(["Expected a directory root"])),
   )
   use Nil <- result.try(check(context, hub, root))
   storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
-  |> result.map_error(database_error)
+  |> result.map_error(box.database_error)
 }
 
 /// Apply a file edit at the client's revision, then merge and check it before publishing.
@@ -131,36 +118,21 @@ pub fn edit_file(
   hub: origin.Origin,
   ref: Pointer,
   action: fn(mfs.Entry) -> mfs.Effect(Result(v1.Cid, simplifile.FileError)),
-) -> Result(data.Revision, BoxError) {
+) -> Result(data.Revision, box.BoxError) {
   use base <- result.try(base_root(context, ref))
   use prepared <- result.try(
     storage.run(context, {
       use root <- mfs.then(root(base))
       action(root)
     })
-    |> result.map_error(Failed),
+    |> result.map_error(box.Failed),
   )
   use ours <- result.try(
     result.map_error(prepared, fn(error) {
-      Invalid([simplifile.describe_error(error)])
+      box.Invalid([simplifile.describe_error(error)])
     }),
   )
   publish_revision(context, hub, ref.id, base, ours, publish_attempts)
-}
-
-fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
-  use found <- result.try(
-    storage.get_box(context, id) |> result.map_error(database_error),
-  )
-  case found {
-    Some(data.Box(seq: None, root: None, ..)) -> Ok(None)
-    Some(data.Box(seq: Some(seq), root: Some(root), ..)) -> {
-      use root <- result.map(stored_root(root))
-      Some(Snapshot(seq, root))
-    }
-    Some(_) -> Error(Failed("Invalid stored filesystem revision"))
-    None -> Error(Missing)
-  }
 }
 
 /// Returns a cid not an entity as the MFS merge API takes cids
@@ -170,12 +142,12 @@ fn base_root(context, ref: Pointer) {
       // TODO test no blobs published if box doesn't exist
       use box <- result.try(
         storage.get_box(context, ref.id)
-        |> result.map_error(database_error),
+        |> result.map_error(box.database_error),
       )
       case box {
         Some(_) -> Ok(None)
         // TODO separate missing box from missing revision
-        None -> Error(Missing)
+        None -> Error(box.Missing)
       }
     }
     // This is just a shortcut to not query the DB twice.
@@ -183,19 +155,14 @@ fn base_root(context, ref: Pointer) {
     seq -> {
       use revision <- result.try(
         storage.get_box_revision(context, ref.id, seq)
-        |> result.map_error(database_error),
+        |> result.map_error(box.database_error),
       )
       case revision {
-        Some(revision) -> stored_root(revision.root) |> result.map(Some)
-        None -> Error(Missing)
+        Some(revision) -> box.stored_root(revision.root) |> result.map(Some)
+        None -> Error(box.Missing)
       }
     }
   }
-}
-
-fn stored_root(root) {
-  file_system.parse_root(root)
-  |> result.replace_error(Failed("Invalid stored filesystem root"))
 }
 
 fn root(base) {
@@ -226,7 +193,7 @@ pub fn delete(root, path) {
 
 /// TODO move this into a box module
 fn publish_revision(context, hub, id, base, ours, attempts) {
-  use head <- result.try(latest(context, id))
+  use head <- result.try(box.latest(context, id))
   let current = option.map(head, fn(head) { head.root })
   use root <- result.try(merge(context, base, ours, current))
   let cid = v1.to_string(root)
@@ -241,12 +208,12 @@ fn publish_revision(context, hub, id, base, ours, attempts) {
         // Only one event can extend a predecessor. Retry the original edit against the new head.
         Error(pog.ConstraintViolated(constraint: "entity_version_conflict", ..)) ->
           case attempts {
-            1 -> Error(Outdated)
+            1 -> Error(box.Outdated)
             _ -> {
               publish_revision(context, hub, id, base, ours, attempts - 1)
             }
           }
-        Error(error) -> Error(database_error(error))
+        Error(error) -> Error(box.database_error(error))
       }
     }
   }
@@ -262,26 +229,22 @@ fn merge(context, base, ours, current) {
       option.map(current, stored),
     )
   use merged <- result.try(
-    storage.run(context, effect) |> result.map_error(Failed),
+    storage.run(context, effect) |> result.map_error(box.Failed),
   )
   case merged {
     Ok(Some(root)) -> Ok(root.cid)
-    _ -> Error(Conflict)
+    _ -> Error(box.Conflict)
   }
 }
 
 fn check(context, hub, root) {
   use errors <- result.try(
-    validity.check(context, root, hub) |> result.map_error(Failed),
+    validity.check(context, root, hub) |> result.map_error(box.Failed),
   )
   case errors {
     [] -> Ok(Nil)
-    _ -> Error(Invalid(errors))
+    _ -> Error(box.Invalid(errors))
   }
-}
-
-fn database_error(error: pog.QueryError) -> BoxError {
-  Failed(string.inspect(error))
 }
 
 /// Start an unbounded terminal.
@@ -296,103 +259,30 @@ pub fn start_terminal(_organisation: String) {
 pub fn attach_terminal(
   context: storage.Context,
   box_id: String,
-) -> Result(Pointer, BoxError) {
-  use _revision <- result.try(latest(context, box_id))
+) -> Result(Pointer, box.BoxError) {
+  use _revision <- result.try(box.latest(context, box_id))
   let terminal_id = uuid.to_string(uuid.v4())
   let event = data.TerminalAttached(terminal_id:, box_id:)
   case storage.append_event(context, event, None) {
     Ok(row) -> Ok(Pointer(terminal_id, sequence: row.seq))
-    Error(reason) -> Error(database_error(reason))
+    Error(reason) -> Error(box.database_error(reason))
   }
 }
 
 /// Start a terminal on a box
 /// POST /box_/:box_id/terminals
-pub fn submit_code(context, terminal_id: String, cursor: Int, code: String) {
-  let assert Ok(history) = storage.terminal_history(context, terminal_id)
-
-  // First event is always attached
-  use source <- result.try(
-    terminal.check(code) |> result.map_error(fn(reason) { Invalid([reason]) }),
-  )
-  let #(box_id, #(previous, working)) = replay(history)
-  case cursor == previous {
-    True -> Nil
-    False -> panic as "concurrency check"
-  }
-  case working {
-    False -> Nil
-    True -> panic as "still working"
-  }
-  use snapshot <- result.try(latest(context, box_id))
-  let base = option.unwrap(snapshot, Snapshot(seq: 0, root: empty_dir()))
-  let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
-
-  // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
-  case storage.append_event(context, event, Some(previous)) {
-    Ok(row) -> {
-      let outcome = terminal.run(source)
-      // Outcome is saved as a string because we don't need that value going forward
-      // TODO source should be commited as AST because that is stable
-      // echo outcome
-      // TODO run the code
-      // save with the latest box
-      // update filesystem/then is the process of using a transaction
-      // TODO equivalent of publish
-      let next = case outcome {
-        Ok(value) -> terminals.Concluded(Ok(value))
-        Error(reason) -> terminals.Concluded(Error(reason))
-      }
-      let merged = base.seq
-      let unchanged = base.root
-
-      // TODO don't save box event if no fs root
-      let event =
-        data.CheckpointCommitted(terminal_id:, root: unchanged, merged:, next:)
-      case storage.append_event(context, event, Some(row.seq)) {
-        Ok(_) -> Ok(Nil)
-        Error(reason) -> Error(database_error(reason))
-      }
-    }
-    Error(reason) -> Error(database_error(reason))
-  }
-}
-
-fn replay(history) {
-  case history {
-    [#(seq, terminals.Attached(box_id:)), ..rest] -> #(
-      box_id,
-      do_replay(rest, seq, False),
-    )
-    _ -> panic as "first event should always be attached"
-  }
-}
-
-fn do_replay(rest, seq, working) {
-  case rest {
-    [#(seq, event), ..rest] -> {
-      let working = case event {
-        terminals.Attached(..) -> False
-        terminals.CodeSubmitted(..) -> True
-        terminals.CheckpointCommitted(next:, ..) ->
-          case next {
-            terminals.Fetch(_) -> True
-            terminals.Concluded(_) -> False
-          }
-      }
-      do_replay(rest, seq, working)
-    }
-    [] -> #(seq, working)
-  }
+pub fn submit_code(
+  registry: reki.Registry(String, terminal.Message),
+  context,
+  terminal_id: String,
+  cursor: Int,
+  code: String,
+) -> Result(Int, terminal.Error) {
+  terminal.submit_code(registry, context, terminal_id, cursor, code)
 }
 
 /// Stop any work a terminal is currently doing.
 /// This commits an event into the terminal history so it is not restarted
 pub fn halt_terminal(_terminal_id: String) {
   panic as "unimplemented"
-}
-
-pub fn empty_dir() {
-  let stored = mfs.identify(mfs.Directory([]))
-  stored.cid
 }

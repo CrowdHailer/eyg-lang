@@ -3,14 +3,33 @@
 //// Terminals are attached to boxes.
 //// Imports and file operations are resolved in the box.
 
+import cloud/compute/box
 import cloud/compute/execute
+import cloud/file_system
+import cloud/storage
+import cloud/storage/data
+import cloud/storage/data/terminals
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/interpreter/block
 import eyg/ir/tree as ir
-import gleam/option
+import gleam/erlang/process
+import gleam/io
+import gleam/option.{Some}
+import gleam/otp/actor
 import gleam/result
+import gleam/string
 import overlay/agent
+import pog
+import reki
 import touch_grass/source
+
+pub type Error {
+  // Syntax error or using unpinned references
+  CodeError(String)
+  BoxError(box.BoxError)
+  ConcurrencyCheckFailed(head: Int, cursor: Int)
+  DatabaseError(pog.QueryError)
+}
 
 /// Code that is checked, ready to run.
 pub type Node =
@@ -63,5 +82,177 @@ pub fn run(source: Node) -> Result(String, String) {
     Ok(#(value, _scope)) ->
       Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
     Error(debug) -> Error(execute.describe_debug(debug))
+  }
+}
+
+// Worker init args
+pub type InitArgs {
+  InitArgs(terminal_id: String)
+}
+
+pub type Message {
+  SubmitCode(
+    reply: process.Subject(Result(Int, Error)),
+    cursor: Int,
+    code: String,
+  )
+}
+
+pub fn start_worker(init_args, context) {
+  actor.new_with_initialiser(2000, init(_, context, init_args))
+  |> actor.on_message(handle)
+  |> actor.start()
+}
+
+pub fn submit_code(registry, context, terminal_id, cursor, code) {
+  let assert Ok(worker) = get_worker(registry, context, terminal_id)
+  process.call(worker, 5000, SubmitCode(_, cursor, code))
+}
+
+// Reki links to children and will shut them down if reki shuts them down
+fn get_worker(registry, context, terminal_id) {
+  reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
+    start_worker(InitArgs(terminal_id:), context)
+  })
+}
+
+// Internal worker process
+
+pub type Worker {
+  Worker(
+    id: String,
+    box_id: String,
+    previous: Int,
+    working: Bool,
+    context: storage.Context,
+  )
+}
+
+// Worker doesn't need reference to self
+fn init(self, context, init_args) {
+  let InitArgs(terminal_id:) = init_args
+  case storage.terminal_history(context, terminal_id) {
+    Ok(history) -> {
+      let #(box_id, #(previous, working)) = replay(history)
+      let state =
+        Worker(id: terminal_id, box_id:, previous:, working:, context:)
+      Ok(actor.initialised(state) |> actor.returning(self))
+    }
+    Error(_) -> Error("unable to fetch history")
+  }
+}
+
+// TODO make private
+pub fn replay(history) {
+  case history {
+    [#(seq, terminals.Attached(box_id:)), ..rest] -> #(
+      box_id,
+      do_replay(rest, seq, False),
+    )
+    _ -> panic as "first event should always be attached"
+  }
+}
+
+fn do_replay(rest, seq, working) {
+  case rest {
+    [#(seq, event), ..rest] -> {
+      let working = case event {
+        terminals.Attached(..) -> False
+        terminals.CodeSubmitted(..) -> True
+        terminals.CheckpointCommitted(next:, ..) ->
+          case next {
+            terminals.Fetch(_) -> True
+            terminals.Concluded(_) -> False
+          }
+      }
+      do_replay(rest, seq, working)
+    }
+    [] -> #(seq, working)
+  }
+}
+
+fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
+  let Worker(id: terminal_id, box_id:, previous:, working:, context:) = state
+  case message {
+    SubmitCode(reply:, cursor:, code:) -> {
+      let result = {
+        use Nil <- result.try(case cursor == previous {
+          True -> Ok(Nil)
+          False -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
+        })
+
+        case working {
+          False -> Nil
+          True -> panic as "still working"
+        }
+        // Result is ignored handled by the process.send(reply)
+        // First event is always attached
+        case check(code) {
+          Ok(source) -> {
+            // The box can move in the background
+            case box.latest(context, box_id) {
+              Ok(snapshot) -> {
+                let base =
+                  option.unwrap(
+                    snapshot,
+                    box.Snapshot(seq: 0, root: file_system.empty_dir()),
+                  )
+                let event =
+                  data.CodeSubmitted(terminal_id:, base: base.seq, code:)
+                // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
+                case storage.append_event(context, event, Some(previous)) {
+                  Ok(row) -> Ok(#(source, base, row))
+                  Error(reason) -> Error(DatabaseError(reason))
+                }
+              }
+              Error(reason) -> Error(BoxError(reason))
+            }
+          }
+          Error(reason) -> Error(CodeError(reason))
+        }
+      }
+      // Can end in a bad
+
+      let state = case result {
+        Ok(#(source, base, row)) -> {
+          process.send(reply, Ok(row.seq))
+          let outcome = run(source)
+          // Outcome is saved as a string because we don't need that value going forward
+          // TODO source should be commited as AST because that is stable
+          // echo outcome
+          // TODO run the code
+          // save with the latest box
+          // update filesystem/then is the process of using a transaction
+          // TODO equivalent of publish
+          let next = case outcome {
+            Ok(value) -> terminals.Concluded(Ok(value))
+            Error(reason) -> terminals.Concluded(Error(reason))
+          }
+          let merged = base.seq
+          let unchanged = base.root
+
+          // TODO don't save box event if no fs root
+          let event =
+            data.CheckpointCommitted(
+              terminal_id:,
+              root: unchanged,
+              merged:,
+              next:,
+            )
+          case storage.append_event(context, event, Some(row.seq)) {
+            Ok(row) -> Worker(..state, previous: row.seq)
+            Error(reason) -> {
+              io.println_error(string.inspect(reason))
+              Worker(..state, previous: row.seq)
+            }
+          }
+        }
+        Error(reason) -> {
+          process.send(reply, Error(reason))
+          state
+        }
+      }
+      actor.continue(state)
+    }
   }
 }
