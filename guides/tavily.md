@@ -1,47 +1,66 @@
 ---
 name: tavily
-description: Work with the Tavily API to perform web searches and retrieve data.
+description: Run web searches from EYG scripts against the Tavily API using Fetch.
 ---
-# Tavily API Skill
 
-The Tavily API is documented at https://docs.tavily.com/llms.txt
-Requests to the API should be made using EYG scripts.
-You have no access to a Tavily API token.
-Instead, the Tavily effect with operations should be used.
+# Tavily
 
-ALWAYS load the `write-eyg` skill before creating a function.
-ALWAYS read the API documentation for the endpoints you will use.
-NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
-NEVER guess an endpoint.
-DONT try to decode JSON. Return the JSON content for the llm to handle.
+[Tavily](https://docs.tavily.com/) is a search API for agents and scripts.
+EYG has no managed Tavily effect, so the API key is supplied by the script —
+read it from the environment and keep it out of source code.
 
-## Example Usage
+These examples run on the CLI: verify them with `eyg run -c '<code>'`.
+
+## Search
 
 ```eyg
-let {string: string} = @standard
-
-let search_tavily = ({query: query, search_depth: search_depth, max_results: max_results}) -> {
-  let operation = {
-    method: POST({}),
-    path: "/search",
-    query: None({}),
-    headers: [],
-    body: !string_to_binary(
-      "{\"query\": \"who is Ada Lovelace?\"}"
-    )
-  }
-  match perform Tavily(operation) {
-    Ok({body: body}) -> {
-      match string.from_binary(body) {
-        Ok(body) -> { body }
-        Error(_) -> { "bad body" }
-      }
-    }
-    Error(_) -> { "bad request" }
-  }
+let key = match perform Env("TAVILY_API_KEY") {
+  Some(key) -> { key }
+  None({}) -> { !never(perform Abort("TAVILY_API_KEY is not set")) }
 }
 
+let body = "{\"query\": \"what is EYG\", \"max_results\": 3}"
 
+let request = {
+  method: POST({}),
+  scheme: HTTPS({}),
+  host: "api.tavily.com",
+  port: None({}),
+  path: "/search",
+  query: None({}),
+  headers: [
+    {key: "content-type", value: "application/json"},
+    {key: "authorization", value: !string_append("Bearer ", key)}
+  ],
+  body: !string_to_binary(body)
+}
 
-{search_tavily: search_tavily}
+match perform Fetch(request) {
+  Ok({status, body}) -> {
+    let text = match !string_from_binary(body) {
+      Ok(text) -> { text }
+      Error(_) -> { !never(perform Abort("response is not utf-8")) }
+    }
+    let _ = perform StandardOut(
+      !string_append(!string_append("status ", !int_to_string(status)), "\n")
+    )
+    text
+  }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
 ```
+
+With a valid key the response is a JSON object with a `results` array; with
+an invalid key the status is `401`.
+
+For richer queries, extend the JSON body — Tavily accepts `query`,
+`search_depth` (`"basic"` or `"advanced"`), `max_results`, and
+`include_answer`. Build the body with
+[json encoding](/guides/json) rather than string concatenation once the query is
+dynamic.
+
+## Where next
+
+- [http fetch](http-fetch) — the request builder API (`http.post` and
+  friends) that wraps `Fetch`.
+- [json](/guides/json) — decoding the JSON response.

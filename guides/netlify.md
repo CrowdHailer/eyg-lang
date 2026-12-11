@@ -1,48 +1,57 @@
 ---
 name: netlify
-description: Work with the Netlify API to manage sites and deployments.
+description: Call the Netlify API from EYG scripts using Fetch.
 ---
 
-The Netlify API is documented at https://docs.netlify.com/llms.txt
-Requests to the API should be made using EYG scripts.
-You have no access to a Netlify API token.
-Instead, the Netlify effect with operations should be used.
+# Netlify
 
-ALWAYS load the `write-eyg` skill before creating a function.
-ALWAYS read the API documentation for the endpoints you will use.
-NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
-NEVER guess an endpoint.
+The [Netlify API](https://docs.netlify.com/api/) is called with the `Fetch`
+effect and a personal access token. EYG has no managed Netlify effect, so
+the token is supplied by the script — read it from the environment and keep
+it out of source code.
 
-For example:
+These examples run on the CLI: verify them with `eyg run -c '<code>'`.
+
+## List sites
 
 ```eyg
-let list_sites = (_) -> {
-  let operation = {
-    method: GET({}),
-    path: "/api/v1/sites",
-    query: None({}),
-    headers: [],
-    body: !string_to_binary("")
-  }
-  perform Netlify(operation)
+let token = match perform Env("NETLIFY_AUTH_TOKEN") {
+  Some(token) -> { token }
+  None({}) -> { !never(perform Abort("NETLIFY_AUTH_TOKEN is not set")) }
 }
-let list_deployments = (_) -> {
-  let operation = {
-    method: GET({}),
-    path: "/api/v1/deploys",
-    query: None({}),
-    headers: [],
-    body: !string_to_binary("")
-  }
-  match perform Netlify(operation) {
-    Ok({body: body}) -> {
-      match !string_from_binary(body) {
-        Ok(body) -> { body }
-        Error(_) -> { "bad body" }
-      }
+
+let request = {
+  method: GET({}),
+  scheme: HTTPS({}),
+  host: "api.netlify.com",
+  port: None({}),
+  path: "/api/v1/sites",
+  query: None({}),
+  headers: [{key: "authorization", value: !string_append("Bearer ", token)}],
+  body: !string_to_binary("")
+}
+
+match perform Fetch(request) {
+  Ok({status, body}) -> {
+    let text = match !string_from_binary(body) {
+      Ok(text) -> { text }
+      Error(_) -> { !never(perform Abort("response is not utf-8")) }
     }
-    Error(_) -> { "bad request" }
+    let _ = perform StandardOut(
+      !string_append(!string_append("status ", !int_to_string(status)), "\n")
+    )
+    text
   }
+  Error(reason) -> { !never(perform Abort(reason)) }
 }
-{list_sites: list_sites, list_deployments: list_deployments}
 ```
+
+With a valid token the response body is a JSON array of site objects; with
+an invalid one the status is `401`.
+
+## Where next
+
+- [http fetch](http-fetch) — the request builder API (`http.get` and
+  friends) that wraps `Fetch`.
+- [locate me](/guides/locate-me) — a worked example decoding a JSON response.
+- [json](/guides/json) — decoding JSON responses.
