@@ -1,7 +1,6 @@
 ---
 name: explore the file system
 description: How to list directory contents, find files and read file contents.
-updated: 2026-12-10
 group: Effects
 order: 230
 ---

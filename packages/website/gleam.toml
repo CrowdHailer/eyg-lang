@@ -32,6 +32,7 @@ pal = { path = "../pal" }
 pamphlet = { git = "https://github.com/crowdhailer/pamphlet", ref = "750623b" }
 plinth = ">= 0.10.2 and < 1.0.0"
 simplifile = ">= 2.4.0 and < 3.0.0"
+shellout = ">= 1.8.0 and < 2.0.0"
 snag = ">= 1.2.0 and < 2.0.0"
 spotless = ">= 7.0.0 and < 8.0.0"
 touch_grass = ">= 0.4.4 and < 1.0.0"

@@ -20,7 +20,6 @@ name: Writing documentation
 description: One sentence, what the reader can do after reading.
 group: Start here | Language | Effects | Tooling | Embedding | Integrations
 order: 10-999 (reading order within a group; unlisted reads last)
-updated: 2026-12-10 (optional; shown as "Last reviewed" on third-party pages)
 slug: optional; derived from name when absent
 ---
 ```
@@ -78,8 +77,10 @@ template. Every entry documents, in this order:
 
 ## Keeping docs fresh
 
-- Pages describing third-party services carry `updated:` and are re-reviewed
-  when the service changes.
+- Guide pages show a "Last updated" date derived from git history (the last
+  commit touching the file). Never write an `updated:` frontmatter date: a
+  hand-kept stamp goes stale and misleads readers about the project, not just
+  the page. Review cadence is a team obligation, not a field in the file.
 - Cross-link: every guide links to the guides a reader would visit next, so no
   two guides are more than two clicks apart.
 

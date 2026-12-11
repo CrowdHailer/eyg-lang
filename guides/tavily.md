@@ -1,7 +1,6 @@
 ---
 name: tavily
 description: Run web searches from EYG scripts against the Tavily API using Fetch.
-updated: 2026-12-10
 group: Integrations
 order: 540
 ---

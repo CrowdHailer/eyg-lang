@@ -1,7 +1,6 @@
 ---
 name: locate me
 description: Get the requester's approximate location from their IP address.
-updated: 2026-12-10
 group: Effects
 order: 250
 ---

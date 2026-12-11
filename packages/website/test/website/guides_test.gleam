@@ -154,6 +154,28 @@ fn classify_link_target(
   }
 }
 
+// Gate: guides must not carry an `updated:` frontmatter date.
+//
+// The "Last updated" note on guide pages is derived from git history at
+// build time (routes/guides.gleam git_last_modified). A hand-written date
+// goes stale and misleads readers about the project itself, not just the
+// page — so the freshness signal must never come from frontmatter.
+pub fn guides_do_not_declare_updated_dates_test() {
+  let assert Ok(paths) = simplifile.get_files("../../guides")
+  let offenders =
+    paths
+    |> list.filter(fn(path) { string.ends_with(path, ".md") })
+    |> list.filter(fn(path) {
+      let assert Ok(text) = simplifile.read(path)
+      let #(front, _) = pamphlet.parse(text)
+      case list.key_find(front, "updated") {
+        Ok(_) -> True
+        Error(Nil) -> False
+      }
+    })
+  offenders |> should.equal([])
+}
+
 pub fn guide_tables_are_well_formed_test() {
   let assert Ok(paths) = simplifile.get_files("../../guides")
   let problems =

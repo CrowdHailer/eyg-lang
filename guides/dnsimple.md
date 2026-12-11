@@ -1,7 +1,6 @@
 ---
 name: dnsimple
 description: Call the DNSimple API from EYG programs running in the eyg.run web workspace.
-updated: 2026-12-10
 group: Integrations
 order: 510
 ---

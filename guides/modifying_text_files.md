@@ -1,7 +1,6 @@
 ---
 name: modifying text files
 description: How to write, append to, and patch file contents using the edit module.
-updated: 2026-12-10
 group: Effects
 order: 240
 ---
