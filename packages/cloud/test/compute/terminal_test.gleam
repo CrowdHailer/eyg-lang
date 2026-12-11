@@ -11,10 +11,11 @@ import unixfs/mfs
 
 pub fn can_use_effects_test() {
   let context = helpers.context()
+  let hub = helpers.hub()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
   let code = "perform CWD({})"
 
   let assert Ok(seq) =
@@ -57,7 +58,7 @@ pub fn read_import_from_box_test() {
     compute.attach_terminal(context, box.entity_id)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
 
   let code = "let x = import \"/src/main.eyg\"\n!int_add(x, 1)"
 
@@ -76,16 +77,43 @@ pub fn read_import_from_box_test() {
   assert terminals.Concluded(Ok("5")) == next
 }
 
+pub fn write_files_and_directories_in_new_box_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+  let code =
+    "perform WriteFile({path: \"hello.txt\", contents: !string_to_binary(\"Merry Christmas\")})"
+
+  let assert Ok(_seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  // GetStatus forces current processing to finish.
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([_attach, _submitted, commit]) =
+    storage.terminal_history(context, terminal_id)
+  assert status.head == commit.0
+  let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
+
+  // Box sequence should remain unchanged
+  echo merged
+  // assert box.seq == merged
+  assert terminals.Concluded(Ok("Ok({})")) == next
+}
+
+// write invalid EYG
 // Write and import file
 // Test making a fetch
 // Test timeout
 
 pub fn optimistic_concurrency_check_failed_for_submission_test() {
   let context = helpers.context()
+  let hub = helpers.hub()
   let compute.Pointer(id: terminal_id, sequence: _) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
   let code = "3"
   let cursor = 1
   let assert Error(reason) =
@@ -95,14 +123,15 @@ pub fn optimistic_concurrency_check_failed_for_submission_test() {
 
 pub fn parse_error_test() {
   let context = helpers.context()
+  let hub = helpers.hub()
   let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
-    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
   let code = "}"
   let assert Error(reason) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
-  let assert terminal.CodeError(message) = reason
+  let assert terminal.SyntaxError(message) = reason
   assert string.contains(message, "unexpected `}`")
 }
 

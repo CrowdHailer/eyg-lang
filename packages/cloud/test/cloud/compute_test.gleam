@@ -177,6 +177,7 @@ fn write_while_head_moves(context, ref, advance, code) {
 
 pub fn start_a_terminal_with_pure_code_test() {
   let context = helpers.context()
+  let hub = helpers.hub()
   let assert Ok(box_id) = compute.create_named_box(context, "home")
   let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
     compute.attach_terminal(context, box_id)
@@ -186,7 +187,7 @@ pub fn start_a_terminal_with_pure_code_test() {
 
   let code = "let x = 2\n!int_add(x, 1)"
   let assert Ok(_seq) =
-    compute.submit_code(registry, context, terminal_id, sequence, code)
+    compute.submit_code(registry, context, hub, terminal_id, sequence, code)
   // Sleep needed for async processing an access to the DB
   process.sleep(1000)
 

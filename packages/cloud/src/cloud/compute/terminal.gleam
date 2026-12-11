@@ -11,6 +11,7 @@ import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/analysis/type_/binding/error
 import eyg/hub/cache
 import eyg/interpreter/block
 import eyg/interpreter/break
@@ -25,16 +26,19 @@ import gleam/dict
 import gleam/erlang/process
 import gleam/io
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import ogre/origin
 import overlay/agent
 import pog
 import reki
+import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
 import touch_grass/file_system.{resolve_path} as _
+import touch_grass/file_system/write_file
 import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
@@ -45,10 +49,12 @@ import unixfs/mfs
 
 pub type Error {
   // Syntax error or using unpinned references
-  CodeError(String)
+  SyntaxError(String)
+  TypeErrors(List(#(source.Location, error.Reason)))
   BoxError(box.BoxError)
   ConcurrencyCheckFailed(head: Int, cursor: Int)
   DatabaseError(pog.QueryError)
+  ContentStoreError(String)
 }
 
 /// Code that is checked, ready to run.
@@ -58,12 +64,14 @@ pub type Node =
 /// Code cannot refer to packages or files yet.
 /// check within a root
 /// check.check_module from the mfs package assumes all the files are loaded into memory already
-pub fn check(code: String, root, context) -> Result(_, String) {
-  use source <- result.try(source.parse(code, source.Inline))
+pub fn check(code: String, root, context) -> Result(_, Error) {
+  use source <- result.try(
+    source.parse(code, source.Inline) |> result.map_error(SyntaxError),
+  )
   let #(analysis, cached) = type_check(source, root, context)
   case infer.all_errors(analysis) {
     [] -> Ok(#(source, cached))
-    [_, ..] -> Error("type errors")
+    errors -> Error(TypeErrors(errors))
   }
 }
 
@@ -116,16 +124,7 @@ fn lookup_type(reference, dir, visited, cached, root, context) {
 
 fn load_module(path, visited, cached, root, context) {
   use bytes <- result.try(
-    case
-      storage.run(
-        context,
-        mfs.read(
-          root,
-          // TODO remove this list.filter and split to somewhere better
-          string.split(path, "/") |> list.filter(fn(part) { part != "" }),
-        ),
-      )
-    {
+    case storage.run(context, mfs.read(root, unixfs_path_segments(path))) {
       Ok(Ok(bytes)) -> Ok(bytes)
       _ -> Error(Nil)
     },
@@ -158,6 +157,11 @@ fn load_module(path, visited, cached, root, context) {
   }
 }
 
+fn unixfs_path_segments(path) -> List(String) {
+  // TODO remove this list.filter and split to somewhere better
+  string.split(path, "/") |> list.filter(fn(part) { part != "" })
+}
+
 fn pure_loop(return, cached) {
   case return {
     Ok(value) -> Ok(value)
@@ -187,17 +191,20 @@ fn do_cycle_check(visited, path, acc) {
 
 /// Results and errors are returned as strings
 /// TODO better errors
-pub fn run(source: Node, cached) -> Result(String, String) {
-  case run_loop(block.execute(source, []), cached) {
-    Ok(#(value, _scope)) ->
-      Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
+fn run(source: Node, root, context, cached) -> Result(_, String) {
+  case run_loop(block.execute(source, []), root, context, cached) {
+    Ok(#(#(value, _scope), updated)) ->
+      Ok(#(
+        value |> option.map(agent.inspect_result) |> option.unwrap(""),
+        updated,
+      ))
     Error(debug) -> Error(execute.describe_debug(debug))
   }
 }
 
-fn run_loop(return, cached) {
+fn run_loop(return, root, context, cached) {
   case return {
-    Ok(value) -> Ok(value)
+    Ok(value) -> Ok(#(value, root))
     Error(#(reason, meta, env, k) as debug) ->
       case reason {
         break.UnhandledEffect(label, input) -> {
@@ -206,8 +213,13 @@ fn run_loop(return, cached) {
           let effect = computer.cast(label, input)
           case effect {
             Ok(effect) -> {
-              case perform(effect) {
-                Resume(value:) -> run_loop(block.resume(value, env, k), cached)
+              let source.Location(origin, ..) = meta
+              let dir = source.base(origin, "/")
+              case perform(effect, dir, root, context) {
+                Resume(value:) ->
+                  run_loop(block.resume(value, env, k), root, context, cached)
+                ResumeWithRoot(value:, root:) ->
+                  run_loop(block.resume(value, env, k), root, context, cached)
                 Unimplemented -> Error(debug)
               }
             }
@@ -220,7 +232,7 @@ fn run_loop(return, cached) {
           let dir = source.base(origin, "/")
           let assert Ok(path) = resolve_path(dir, location)
           let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
-          run_loop(block.resume(value, env, k), cached)
+          run_loop(block.resume(value, env, k), root, context, cached)
         }
         _ -> Error(debug)
       }
@@ -229,10 +241,12 @@ fn run_loop(return, cached) {
 
 pub type Effect {
   Resume(value: state.Value(source.Location))
+  ResumeWithRoot(value: state.Value(source.Location), root: Option(mfs.Entry))
   Unimplemented
 }
 
-fn perform(effect: computer.Effect) {
+// TODO add in history inline effects
+fn perform(effect: computer.Effect, from, root, context) {
   case effect {
     computer.AppendFile(_) -> Unimplemented
     computer.CreateKey(_) -> Unimplemented
@@ -256,7 +270,7 @@ fn perform(effect: computer.Effect) {
     computer.StandardError(_) -> Unimplemented
     computer.StandardIn -> Unimplemented
     computer.StandardOut(_) -> Unimplemented
-    computer.WriteFile(_) -> Unimplemented
+    computer.WriteFile(input) -> write_file(input, from, root, context)
   }
 }
 
@@ -285,6 +299,28 @@ fn random(max) {
   Resume(random.encode(random.sync(max)))
 }
 
+fn write_file(input, from, root, context) {
+  let write_file.Input(path:, contents:) = input
+  // TODO fix invalid paths absolutly should not crash. TODO use the type safe property testing to check this
+  let assert Ok(path) = resolve_path(from, path)
+  let path = unixfs_path_segments(path)
+  case
+    storage.run(
+      context,
+      mfs.write(Some(option.unwrap(root, mfs.Directory([]))), path, contents),
+    )
+  {
+    Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), Some(root))
+    Ok(Error(reason)) ->
+      ResumeWithRoot(
+        write_file.encode(Error(simplifile.describe_error(reason))),
+        // leave root as is which may be nothing
+        root,
+      )
+    Error(_) -> panic as "blob store failing"
+  }
+}
+
 // Worker init args
 pub type InitArgs {
   InitArgs(terminal_id: String)
@@ -303,21 +339,21 @@ pub type Status {
   Status(working: Bool, head: Int)
 }
 
-pub fn start_worker(init_args, context) {
-  actor.new_with_initialiser(2000, init(_, context, init_args))
+pub fn start_worker(init_args, context, hub) {
+  actor.new_with_initialiser(2000, init(_, context, hub, init_args))
   |> actor.on_message(handle)
   |> actor.start()
 }
 
-pub fn submit_code(registry, context, terminal_id, cursor, code) {
-  let assert Ok(worker) = get_worker(registry, context, terminal_id)
+pub fn submit_code(registry, context, hub, terminal_id, cursor, code) {
+  let assert Ok(worker) = get_worker(registry, context, hub, terminal_id)
   process.call(worker, 5000, SubmitCode(_, cursor, code))
 }
 
 // Reki links to children and will shut them down if reki shuts them down
-fn get_worker(registry, context, terminal_id) {
+fn get_worker(registry, context, hub, terminal_id) {
   reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
-    start_worker(InitArgs(terminal_id:), context)
+    start_worker(InitArgs(terminal_id:), context, hub)
   })
 }
 
@@ -330,17 +366,18 @@ pub type Worker {
     previous: Int,
     working: Bool,
     context: storage.Context,
+    hub: origin.Origin,
   )
 }
 
 // Worker doesn't need reference to self
-fn init(self, context, init_args) {
+fn init(self, context, hub, init_args) {
   let InitArgs(terminal_id:) = init_args
   case storage.terminal_history(context, terminal_id) {
     Ok(history) -> {
       let #(box_id, #(previous, working)) = replay(history)
       let state =
-        Worker(id: terminal_id, box_id:, previous:, working:, context:)
+        Worker(id: terminal_id, box_id:, previous:, working:, context:, hub:)
       Ok(actor.initialised(state) |> actor.returning(self))
     }
     Error(_) -> Error("unable to fetch history")
@@ -377,7 +414,8 @@ fn do_replay(rest, seq, working) {
 }
 
 fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
-  let Worker(id: terminal_id, box_id:, previous:, working:, context:) = state
+  let Worker(id: terminal_id, box_id:, previous:, working:, context:, hub:) =
+    state
   case message {
     SubmitCode(reply:, cursor:, code:) -> {
       let result = {
@@ -400,11 +438,19 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
             snapshot,
             box.Snapshot(seq: 0, root: file_system.empty_dir()),
           )
+        let optional_cid = option.map(snapshot, fn(s) { s.root })
+
+        use root <- result.try(
+          case snapshot {
+            Some(box.Snapshot(root: cid, ..)) ->
+              storage.run(context, mfs.get(cid)) |> result.map(Some)
+            None -> Ok(None)
+          }
+          |> result.map_error(ContentStoreError),
+        )
         // Result is ignored handled by the process.send(reply)
         // First event is always attached
-        use #(source, cached) <- result.try(
-          check(code, base.root, context) |> result.map_error(CodeError),
-        )
+        use #(source, cached) <- result.try(check(code, base.root, context))
 
         let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
@@ -412,14 +458,14 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           storage.append_event(context, event, Some(previous))
           |> result.map_error(DatabaseError),
         )
-        Ok(#(source, base, cached, row))
+        Ok(#(source, base, cached, root, row, optional_cid))
       }
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, base, cached, row)) -> {
+        Ok(#(source, base, cached, root, row, optional_cid)) -> {
           process.send(reply, Ok(row.seq))
-          let outcome = run(source, cached)
+          let result = run(source, root, context, cached)
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
           // echo outcome
@@ -427,21 +473,38 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           // save with the latest box
           // update filesystem/then is the process of using a transaction
           // TODO equivalent of publish
-          let next = case outcome {
-            Ok(value) -> terminals.Concluded(Ok(value))
-            Error(reason) -> terminals.Concluded(Error(reason))
+          let #(next, root, merged) = case result {
+            Ok(#(value, updated)) ->
+              case updated == root {
+                True -> #(terminals.Concluded(Ok(value)), base.root, base.seq)
+                False -> {
+                  // TODO write and do three way merge publish revision does the merge
+                  let assert Some(updated) = updated
+                  let assert Ok(stored) = storage.run(context, mfs.put(updated))
+                  // It's correct to return stored.cid as the root is before merge
+                  let assert Ok(row) =
+                    box.publish_revision(
+                      context,
+                      hub,
+                      box_id,
+                      optional_cid,
+                      stored.cid,
+                      3,
+                    )
+                  #(terminals.Concluded(Ok(value)), stored.cid, row.seq)
+                }
+              }
+            // this root is unchanged
+            Error(reason) -> #(
+              terminals.Concluded(Error(reason)),
+              base.root,
+              base.seq,
+            )
           }
-          let merged = base.seq
-          let unchanged = base.root
 
           // TODO don't save box event if no fs root
           let event =
-            data.CheckpointCommitted(
-              terminal_id:,
-              root: unchanged,
-              merged:,
-              next:,
-            )
+            data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
           case storage.append_event(context, event, Some(row.seq)) {
             Ok(row) -> Worker(..state, previous: row.seq)
             Error(reason) -> {

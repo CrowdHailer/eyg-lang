@@ -63,7 +63,6 @@
 
 import cloud/compute/box
 import cloud/compute/terminal
-import cloud/compute/validity
 import cloud/storage
 import cloud/storage/data
 import gleam/bool
@@ -72,7 +71,6 @@ import gleam/option.{None, Some}
 import gleam/result
 import multiformats/cid/v1
 import ogre/origin
-import pog
 import reki
 import simplifile
 import unixfs
@@ -107,7 +105,7 @@ pub fn create_unnamed_box(
     root.content_type != unixfs.dag_pb_code,
     Error(box.Invalid(["Expected a directory root"])),
   )
-  use Nil <- result.try(check(context, hub, root))
+  use Nil <- result.try(box.check(context, hub, root))
   storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
   |> result.map_error(box.database_error)
 }
@@ -132,7 +130,7 @@ pub fn edit_file(
       box.Invalid([simplifile.describe_error(error)])
     }),
   )
-  publish_revision(context, hub, ref.id, base, ours, publish_attempts)
+  box.publish_revision(context, hub, ref.id, base, ours, publish_attempts)
 }
 
 /// Returns a cid not an entity as the MFS merge API takes cids
@@ -191,62 +189,6 @@ pub fn delete(root, path) {
   mfs.Done(Ok(stored.cid))
 }
 
-/// TODO move this into a box module
-fn publish_revision(context, hub, id, base, ours, attempts) {
-  use head <- result.try(box.latest(context, id))
-  let current = option.map(head, fn(head) { head.root })
-  use root <- result.try(merge(context, base, ours, current))
-  let cid = v1.to_string(root)
-  case head {
-    // TODO test if no changes then there is no event created
-    Some(head) if root == head.root -> Ok(data.Revision(head.seq, cid))
-    _ -> {
-      use Nil <- result.try(check(context, hub, root))
-      let previous = option.map(head, fn(head) { head.seq })
-      case storage.update_filesystem(context, id, previous, root) {
-        Ok(row) -> Ok(data.Revision(row.seq, cid))
-        // Only one event can extend a predecessor. Retry the original edit against the new head.
-        Error(pog.ConstraintViolated(constraint: "entity_version_conflict", ..)) ->
-          case attempts {
-            1 -> Error(box.Outdated)
-            _ -> {
-              publish_revision(context, hub, id, base, ours, attempts - 1)
-            }
-          }
-        Error(error) -> Error(box.database_error(error))
-      }
-    }
-  }
-}
-
-fn merge(context, base, ours, current) {
-  // Root sizes are not used in directory links; only their CIDs matter here.
-  let stored = mfs.Stored(_, 0)
-  let effect =
-    mfs.merge(
-      option.map(base, stored),
-      Some(stored(ours)),
-      option.map(current, stored),
-    )
-  use merged <- result.try(
-    storage.run(context, effect) |> result.map_error(box.Failed),
-  )
-  case merged {
-    Ok(Some(root)) -> Ok(root.cid)
-    _ -> Error(box.Conflict)
-  }
-}
-
-fn check(context, hub, root) {
-  use errors <- result.try(
-    validity.check(context, root, hub) |> result.map_error(box.Failed),
-  )
-  case errors {
-    [] -> Ok(Nil)
-    _ -> Error(box.Invalid(errors))
-  }
-}
-
 /// Start an unbounded terminal.
 /// Every terminal belongs to exactly one box. Starting a terminal without selecting a box creates an unnamed box.
 /// POST /terminals
@@ -274,11 +216,12 @@ pub fn attach_terminal(
 pub fn submit_code(
   registry: reki.Registry(String, terminal.Message),
   context,
+  hub,
   terminal_id: String,
   cursor: Int,
   code: String,
 ) -> Result(Int, terminal.Error) {
-  terminal.submit_code(registry, context, terminal_id, cursor, code)
+  terminal.submit_code(registry, context, hub, terminal_id, cursor, code)
 }
 
 /// Stop any work a terminal is currently doing.
