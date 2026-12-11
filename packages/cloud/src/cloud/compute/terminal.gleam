@@ -3,6 +3,7 @@
 //// Terminals are attached to boxes.
 //// Imports and file operations are resolved in the box.
 
+// filesystem in touch grass should be somewhere else, maybe unixfs
 import cloud/compute/box
 import cloud/compute/execute
 import cloud/file_system
@@ -10,13 +11,19 @@ import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/hub/cache
 import eyg/interpreter/block
 import eyg/interpreter/break
+import eyg/interpreter/expression
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
+import filepath
+import gleam/bit_array
+import gleam/dict
 import gleam/erlang/process
 import gleam/io
+import gleam/list
 import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/result
@@ -24,8 +31,11 @@ import gleam/string
 import overlay/agent
 import pog
 import reki
+import touch_grass/file_system.{resolve_path} as _
 import touch_grass/harness/computer
+import touch_grass/interface
 import touch_grass/source
+import unixfs/mfs
 
 pub type Error {
   // Syntax error or using unpinned references
@@ -42,54 +52,142 @@ pub type Node =
 /// Code cannot refer to packages or files yet.
 /// check within a root
 /// check.check_module from the mfs package assumes all the files are loaded into memory already
-pub fn check(code: String) -> Result(Node, String) {
+pub fn check(code: String, root, context) -> Result(_, String) {
   use source <- result.try(source.parse(code, source.Inline))
-  case ir.list_references(source) {
-    [] -> Ok(source)
-    [_, ..] -> Error("code cannot refer to packages or files")
+  let #(analysis, cached) = type_check(source, root, context)
+  // I don't actually need cached BECAUSE if I keep using the same root we'll find the same files
+  case infer.all_errors(analysis) {
+    [] -> Ok(#(source, cached))
+    [_, ..] -> Error("type errors")
   }
 }
 
-// TODO use
-pub fn type_check(source) {
+fn type_check(source, root, context) {
   infer.pure()
+  // TODO move interface.types to a general policy approach
+  |> infer.with_effects(interface.types(computer.effects()))
   |> infer.check(source)
-  |> check_loop(Nil, Nil)
+  |> check_loop("/", [], dict.new(), root, context)
 }
 
-fn check_loop(step, cached, root) {
+/// Cli check_loop tracks paths and imports
+/// It should be resuable with the code that is checking the whole filesystem in unixfs check
+/// tui/references.static_loop is also useful build on passing cache state around
+fn check_loop(step, dir, visited, cached, root, context) -> #(_, _) {
   case step {
-    infer.Done(analysis) -> #(analysis, cached, root)
+    infer.Done(analysis) -> #(analysis, cached)
     infer.Lookup(reference, resume) -> {
-      let type_ = lookup_type(reference, cached, root)
-      check_loop(resume(result.replace_error(type_, Nil)), cached, root)
+      // Always start at the top level in check loop
+      let result = lookup_type(reference, dir, visited, cached, root, context)
+      // TODO put module in cache
+      let #(type_, cached) = case result {
+        Ok(#(module, cached)) -> #(Ok(module.type_), cached)
+        Error(Nil) -> #(Error(Nil), cached)
+      }
+
+      check_loop(resume(type_), dir, visited, cached, root, context)
     }
   }
 }
 
 // TODO implement caching
 // TODO share this code with execute
-fn lookup_type(reference, _cached, _root) {
+fn lookup_type(reference, dir, visited, cached, root, context) {
   case reference {
-    ir.Relative(location: _) -> {
-      // resolve relative
-      Error(Nil)
+    ir.Relative(location:) -> {
+      // This path is absolute and expanded so useful as a cache key.
+      use path <- result.try(resolve_path(Some(dir), location))
+
+      use Nil <- result.try(
+        cycle_check(visited, path) |> result.replace_error(Nil),
+      )
+
+      use bytes <- result.try(
+        case
+          storage.run(
+            context,
+            mfs.read(
+              root,
+              // TODO remove this list.filter and split to somewhere better
+              string.split(path, "/") |> list.filter(fn(part) { part != "" }),
+            ),
+          )
+        {
+          Ok(Ok(bytes)) -> Ok(bytes)
+          _ -> Error(Nil)
+        },
+      )
+      use code <- result.try(bit_array.to_string(bytes))
+      use source <- result.try(
+        // Make sure to use the resolved path
+        source.parse_input(code, source.File(path))
+        |> result.replace_error(Nil),
+      )
+      let #(analysis, cached) =
+        infer.pure()
+        |> infer.check(source)
+        |> check_loop(
+          // TODO replace filepath with unixfs helpers
+          filepath.directory_name(path),
+          [path, ..visited],
+          cached,
+          root,
+          context,
+        )
+      case infer.all_errors(analysis) {
+        [] -> {
+          let assert Ok(value) =
+            pure_loop(expression.execute(source, []), cached)
+          let module = cache.Module(value:, type_: infer.poly_type(analysis))
+          let cached = dict.insert(cached, path, module)
+          Ok(#(module, cached))
+        }
+
+        [_, ..] -> Error(Nil)
+      }
     }
     _ -> Error(Nil)
   }
 }
 
+fn pure_loop(return, cached) {
+  case return {
+    Ok(value) -> Ok(value)
+    Error(#(break.UndefinedReference(ir.Relative(location:)), meta, env, k)) -> {
+      let source.Location(origin, _) = meta
+      // NOTE this "/" works because the terminal is always running at the top level
+      let dir = source.base(origin, "/")
+      let assert Ok(path) = resolve_path(dir, location)
+      let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
+      pure_loop(expression.resume(value, env, k), cached)
+    }
+    Error(debug) -> Error(debug)
+  }
+}
+
+fn cycle_check(visited, path) {
+  do_cycle_check(visited, path, [])
+}
+
+fn do_cycle_check(visited, path, acc) {
+  case visited {
+    [] -> Ok(Nil)
+    [parent, ..] if parent == path -> Error([path, ..acc])
+    [parent, ..rest] -> do_cycle_check(rest, path, [parent, ..acc])
+  }
+}
+
 /// Results and errors are returned as strings
 /// TODO better errors
-pub fn run(source: Node) -> Result(String, String) {
-  case run_loop(block.execute(source, [])) {
+pub fn run(source: Node, cached) -> Result(String, String) {
+  case run_loop(block.execute(source, []), cached) {
     Ok(#(value, _scope)) ->
       Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
     Error(debug) -> Error(execute.describe_debug(debug))
   }
 }
 
-fn run_loop(return) {
+fn run_loop(return, cached) {
   case return {
     Ok(value) -> Ok(value)
     Error(#(reason, meta, env, k) as debug) ->
@@ -101,12 +199,20 @@ fn run_loop(return) {
           case effect {
             Ok(effect) -> {
               case perform(effect) {
-                Resume(value:) -> run_loop(block.resume(value, env, k))
+                Resume(value:) -> run_loop(block.resume(value, env, k), cached)
                 Unimplemented -> Error(debug)
               }
             }
             Error(break) -> Error(#(break, meta, env, k))
           }
+        }
+        break.UndefinedReference(ir.Relative(location:)) -> {
+          let source.Location(origin, _) = meta
+          // NOTE this "/" works because the terminal is always running at the top level
+          let dir = source.base(origin, "/")
+          let assert Ok(path) = resolve_path(dir, location)
+          let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
+          run_loop(block.resume(value, env, k), cached)
         }
         _ -> Error(debug)
       }
@@ -258,10 +364,6 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           False -> Nil
           True -> panic as "still working"
         }
-        // Result is ignored handled by the process.send(reply)
-        // First event is always attached
-        use source <- result.try(check(code) |> result.map_error(CodeError))
-
         // The box can move in the background
         use snapshot <- result.try(
           box.latest(context, box_id) |> result.map_error(BoxError),
@@ -272,20 +374,26 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
             snapshot,
             box.Snapshot(seq: 0, root: file_system.empty_dir()),
           )
+        // Result is ignored handled by the process.send(reply)
+        // First event is always attached
+        use #(source, cached) <- result.try(
+          check(code, base.root, context) |> result.map_error(CodeError),
+        )
+
         let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
         use row <- result.try(
           storage.append_event(context, event, Some(previous))
           |> result.map_error(DatabaseError),
         )
-        Ok(#(source, base, row))
+        Ok(#(source, base, cached, row))
       }
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, base, row)) -> {
+        Ok(#(source, base, cached, row)) -> {
           process.send(reply, Ok(row.seq))
-          let outcome = run(source)
+          let outcome = run(source, cached)
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
           // echo outcome

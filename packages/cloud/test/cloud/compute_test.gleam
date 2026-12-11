@@ -203,31 +203,6 @@ pub fn start_a_terminal_with_pure_code_test() {
     ]
 }
 
-// // Test that a file can be read from the file system.
-// pub fn read_import_from_box_test() {
-//   let context = helpers.context()
-//   let hub = helpers.hub()
-//   let assert Ok(stored) =
-//     storage.run(context, {
-//       let root = mfs.Directory([])
-//       // TODO don't create list instead unixfs helper
-//       use dir <- mfs.then(mfs.write(Some(root), ["number.eyg"], <<"444">>))
-//       let assert Ok(dir) = dir
-//       mfs.put(dir)
-//     })
-
-//   let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
-//   let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
-//     compute.attach_terminal(context, box.entity_id)
-
-//   let code = "let x = import \"/number.eyg\"\n!int_add(x, 1)"
-//   let assert Ok(Nil) = compute.submit_code(context, terminal_id, sequence, code)
-//   todo
-// }
-
-// Test making a fetch
-// Test timeout
-
 fn history(context, terminal) {
   let assert Ok(history) = storage.terminal_history(context, terminal)
   list.map(history, pair.second)

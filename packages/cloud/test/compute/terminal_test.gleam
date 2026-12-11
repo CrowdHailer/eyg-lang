@@ -4,8 +4,10 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/data/terminals
 import gleam/erlang/process
+import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/string
+import unixfs/mfs
 
 pub fn can_use_effects_test() {
   let context = helpers.context()
@@ -30,6 +32,53 @@ pub fn can_use_effects_test() {
   assert 0 == merged
   assert terminals.Concluded(Ok("Ok(\"/\")")) == next
 }
+
+// Test that a file can be read from the file system.
+pub fn read_import_from_box_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let assert Ok(stored) =
+    storage.run(context, {
+      let dir = mfs.Directory([])
+      // TODO don't create list instead unixfs helper
+      use dir <- mfs.then(mfs.make_directory_all(Some(dir), ["src"]))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(mfs.write(Some(dir), ["src", "number.eyg"], <<"4">>))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(
+        mfs.write(Some(dir), ["src", "main.eyg"], <<"import \"./number.eyg\"">>),
+      )
+      let assert Ok(dir) = dir
+      mfs.put(dir)
+    })
+
+  let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
+  let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
+    compute.attach_terminal(context, box.entity_id)
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context)
+
+  let code = "let x = import \"/src/main.eyg\"\n!int_add(x, 1)"
+
+  let assert Ok(seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  assert status.head > seq
+  assert !status.working
+  let assert Ok([_attach, _submitted, commit]) =
+    storage.terminal_history(context, terminal_id)
+  assert status.head == commit.0
+  let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
+
+  // Box sequence should remain unchanged
+  assert box.seq == merged
+  assert terminals.Concluded(Ok("5")) == next
+}
+
+// Write and import file
+// Test making a fetch
+// Test timeout
 
 pub fn optimistic_concurrency_check_failed_for_submission_test() {
   let context = helpers.context()
