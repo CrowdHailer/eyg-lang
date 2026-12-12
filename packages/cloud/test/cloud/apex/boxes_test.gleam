@@ -2,7 +2,7 @@ import cloud/access
 import cloud/apex/api/client
 import cloud/apex/api/schema
 import cloud/apex/context
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/helpers
 import cloud/identity
 import cloud/storage

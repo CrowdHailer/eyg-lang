@@ -6,7 +6,7 @@
 // filesystem in touch grass should be somewhere else, maybe unixfs
 import cloud/compute/box
 import cloud/compute/execute
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals

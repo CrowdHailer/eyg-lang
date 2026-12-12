@@ -2,7 +2,7 @@
 
 import clockwork
 import cloud/compute/execute
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/schedule/message
 import cloud/session
 import cloud/trigger

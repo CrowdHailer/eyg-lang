@@ -1,6 +1,6 @@
 import cloud/compute
 import cloud/compute/box
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/helpers
 import cloud/storage
 import cloud/storage/data/terminals

@@ -1,7 +1,7 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/storage/blobs
 import cloud/system
 import eyg/analysis/inference/levels_j/contextual as infer

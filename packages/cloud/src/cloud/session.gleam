@@ -1,7 +1,7 @@
 //// A single actor executes queued code and agent turns in each session.
 
 import cloud/compute/execute
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/overlay
 import cloud/storage/blobs
 import cloud/trigger

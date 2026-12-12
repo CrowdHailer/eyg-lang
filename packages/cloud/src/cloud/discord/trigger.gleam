@@ -1,8 +1,8 @@
 //// Discord automations, checked and evaluated once at startup.
 
 import cloud/compute/execute
+import cloud/compute/file_system
 import cloud/discord/event as discord
-import cloud/file_system
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug
 import eyg/analysis/type_/isomorphic as t

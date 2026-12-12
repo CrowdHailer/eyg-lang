@@ -3,7 +3,7 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
 import cloud/compute/box
-import cloud/file_system
+import cloud/compute/file_system
 import cloud/storage
 import gleam/bytes_tree
 import gleam/http/request
