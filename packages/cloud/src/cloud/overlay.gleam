@@ -39,7 +39,7 @@ fn system_prompt(hub, policy: execute.Policy) {
 /// What a chat's llm is told, the code of each tool call runs in a terminal of the box with the policy.
 pub fn box_prompt(hub, policy: execute.Policy) {
   agent.system_prompt(hub, policy.interfaces(policy))
-  <> "\n\nThe working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files. Env reads the organisation's secrets and returns Some(value) or None({}) when missing. Each tool call runs in a new terminal, with the access the box's policy for the chat gives at the time."
+  <> "\n\nThe working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files. Env reads the organisation's secrets and returns Some(value) or None({}) when missing. Each tool call runs in a new terminal, with the access the box's policy for the chat gives at the time. To run code on a schedule add a field to the schedules record of /_box/config.eyg, each field is a schedule with a cron expression in UTC and a run function called with an empty record, such as {schedules: {daily: {cron: \"0 8 * * *\", run: import \"../daily.eyg\"}}}."
 }
 
 /// History is newest-first, matching the CLI loop. Keep completed tool results

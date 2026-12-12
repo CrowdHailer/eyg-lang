@@ -59,6 +59,10 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
   )
 }
 
+pub fn get_schedule(context: Context, box_id, name) {
+  data.get_schedule(context.conn, context.organisation, box_id, name)
+}
+
 pub fn box_chats(context: Context, box_id) {
   data.box_chats(context.conn, context.organisation, box_id)
 }

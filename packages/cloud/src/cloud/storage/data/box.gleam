@@ -67,6 +67,14 @@ ORDER BY latest_event_seq DESC"
   |> pog.returning(box_decoder())
 }
 
+pub fn all_named_boxes() {
+  "SELECT organisation, id, name, seq, root
+FROM current_boxes
+WHERE name IS NOT NULL"
+  |> pog.query
+  |> pog.returning(box_decoder())
+}
+
 pub type Revision {
   Revision(seq: Int, root: v1.Cid)
 }

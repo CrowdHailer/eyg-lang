@@ -165,6 +165,19 @@ fn load_module(path, visited, cached, root, context) {
   }
 }
 
+/// Evaluate the module in the file at `path` of the files at `root`.
+/// A module is pure, it can import other files.
+pub fn module(
+  context: storage.Context,
+  path: String,
+  root: mfs.Entry,
+) -> Result(state.Value(source.Location), String) {
+  case lookup_type(ir.Relative(path), [], [], dict.new(), root, context) {
+    Ok(#(cache.Module(value:, ..), _)) -> Ok(value)
+    Error(Nil) -> Error("cannot evaluate " <> path)
+  }
+}
+
 fn pure_loop(return, cached) {
   case return {
     Ok(value) -> Ok(value)
