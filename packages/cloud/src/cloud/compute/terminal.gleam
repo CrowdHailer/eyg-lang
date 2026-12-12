@@ -200,20 +200,6 @@ type RunSegmentResult {
   )
 }
 
-/// Results and errors are returned as strings
-/// TODO better errors
-/// run always returns an option of an mfs.Entry that is the new root.
-/// The caller can check if it's changes.
-/// It is always returned because writing the same content to an existing file changes nothing.
-fn run(
-  source: Node,
-  root: mfs.Entry,
-  context,
-  cached,
-) -> #(RunSegmentResult, mfs.Entry) {
-  run_loop(block.execute(source, []), root, context, cached)
-}
-
 fn run_loop(
   return,
   root: mfs.Entry,
@@ -395,7 +381,12 @@ pub type Worker {
     box_id: String,
     previous: Int,
     task: Option(
-      #(process.Pid, state.Env(source.Location), state.Stack(source.Location)),
+      #(
+        process.Pid,
+        state.Env(source.Location),
+        state.Stack(source.Location),
+        dict.Dict(String, cache.Module(source.Location)),
+      ),
     ),
     context: storage.Context,
     hub: origin.Origin,
@@ -455,8 +446,7 @@ fn do_replay(rest, seq, working) {
 }
 
 fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
-  let Worker(self:, id: terminal_id, box_id:, previous:, task:, context:, hub:) =
-    state
+  let Worker(id: terminal_id, box_id:, previous:, task:, context:, ..) = state
   case message {
     SubmitCode(reply:, cursor:, code:) -> {
       let result = {
@@ -488,65 +478,9 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, #(base, base_cid, root), cached, row)) -> {
+        Ok(#(source, head, cached, row)) -> {
           process.send(reply, Ok(row.seq))
-          let #(result, updated) = run(source, root, context, cached)
-          // TODO this is where we create a continue function but week need to always pass around a revision
-          // Outcome is saved as a string because we don't need that value going forward
-
-          // head is the revision of the box after merge and commit, or if no change at time of last reading.
-          let #(merged, root) = case updated == root {
-            True -> #(base, base_cid)
-            False -> {
-              let assert Ok(stored) = storage.run(context, mfs.put(updated))
-              let assert Ok(new) =
-                box.publish_revision(
-                  context,
-                  hub,
-                  box_id,
-                  base_cid,
-                  stored.cid,
-                  3,
-                )
-              // The checkpoint records the terminal's root before merging.
-              #(Some(new.seq), Some(stored.cid))
-            }
-          }
-          let #(next, task) = case result {
-            Finished(outcome) -> #(terminals.Concluded(outcome), None)
-            Fetching(request:, env:, k:) -> #(
-              terminals.Fetch(request),
-              Some(#(
-                // Only spawn a task after it's committed
-                fn() {
-                  let result =
-                    httpc.send_bits(request)
-                    |> result.map_error(string.inspect)
-                  // TODO is a counter better than self
-                  process.send(self, Fetched(task: process.self(), result:))
-                },
-                env,
-                k,
-              )),
-            )
-          }
-
-          // modified
-          let event =
-            data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
-          let task =
-            option.map(task, fn(task) {
-              let #(func, env, k) = task
-              #(process.spawn(func), env, k)
-            })
-          // TODO tackle doing the work async, we should save and build state the same way as restoring.
-          case storage.append_event(context, event, Some(row.seq)) {
-            Ok(row) -> Worker(..state, previous: row.seq, task:)
-            Error(reason) -> {
-              io.println_error(string.inspect(reason))
-              Worker(..state, previous: row.seq)
-            }
-          }
+          run_segment(block.execute(source, []), state, row.seq, head, cached)
         }
         Error(reason) -> {
           process.send(reply, Error(reason))
@@ -564,26 +498,61 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     }
     Fetched(pid, result) -> {
       case task {
-        Some(#(task, env, k)) if pid == task -> {
-          let assert Ok(#(base, _, root)) = box.head(context, box_id)
+        Some(#(task, env, k, cached)) if pid == task -> {
+          let assert Ok(head) = box.head(context, box_id)
+          let #(base, _, _) = head
 
           let event = data.Fetched(terminal_id:, base:, result:)
-          let assert Ok(_row) =
+          let assert Ok(row) =
             storage.append_event(context, event, Some(previous))
-          // let cached = todo as "needed from inference"
-          let cached = dict.new()
-          let #(_result, _updated) =
-            block.resume(fetch.encode(result), env, k)
-            |> run_loop(root, context, cached)
-
-          // TODO make use of the terminal.continue function once switched to always passing around revisions
-          // Failure to write to the DB should be retried until it succeeds or the process dies
-          // Aditionally a user might send halt.
-
-          actor.continue(state)
+          block.resume(fetch.encode(result), env, k)
+          |> run_segment(state, row.seq, head, cached)
+          |> actor.continue
         }
         _ -> actor.continue(state)
       }
+    }
+  }
+}
+
+fn run_segment(step, state: Worker, previous, head, cached) {
+  let Worker(id: terminal_id, context:, hub:, box_id:, self:, ..) = state
+  let #(base, base_cid, root) = head
+  let #(result, updated) = run_loop(step, root, context, cached)
+  let #(merged, root) = case updated == root {
+    True -> #(base, base_cid)
+    False -> {
+      let assert Ok(stored) = storage.run(context, mfs.put(updated))
+      let assert Ok(new) =
+        box.publish_revision(context, hub, box_id, base_cid, stored.cid, 3)
+      // The checkpoint records the terminal's root before merging.
+      #(Some(new.seq), Some(stored.cid))
+    }
+  }
+  let next = case result {
+    Finished(outcome) -> terminals.Concluded(outcome)
+    Fetching(request:, ..) -> terminals.Fetch(request)
+  }
+  let event = data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
+  case storage.append_event(context, event, Some(previous)) {
+    Ok(row) -> {
+      let task = case result {
+        Finished(_) -> None
+        Fetching(request:, env:, k:) -> {
+          let pid =
+            process.spawn(fn() {
+              let result =
+                httpc.send_bits(request) |> result.map_error(string.inspect)
+              process.send(self, Fetched(task: process.self(), result:))
+            })
+          Some(#(pid, env, k, cached))
+        }
+      }
+      Worker(..state, previous: row.seq, task:)
+    }
+    Error(reason) -> {
+      io.println_error(string.inspect(reason))
+      Worker(..state, previous:, task: None)
     }
   }
 }

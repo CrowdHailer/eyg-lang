@@ -3,12 +3,17 @@ import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
 import cloud/storage/data/terminals
+import gleam/bytes_tree
+import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/http
 import gleam/http/request
+import gleam/http/response
+import gleam/int
 import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/string
+import mist
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -106,7 +111,7 @@ pub fn write_files_and_directories_in_new_box_test() {
   assert terminals.Concluded(Ok("Ok({})")) == next
 }
 
-pub fn fetching_makes_terminal_busy_test() {
+pub fn fetching_makes_terminal_busy_until_resumed_write_commits_test() {
   let context = helpers.context()
   let hub = helpers.hub()
   let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
@@ -114,19 +119,30 @@ pub fn fetching_makes_terminal_busy_test() {
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
-  let code =
-    "
+  let port = process.new_subject()
+  let pending = process.new_subject()
+  let assert Ok(server) =
+    mist.new(fn(_) {
+      let Nil = process.call(pending, 5000, fn(reply) { reply })
+      response.new(200) |> response.set_body(mist.Bytes(bytes_tree.new()))
+    })
+    |> mist.port(0)
+    |> mist.after_start(fn(bound, _, _) { process.send(port, bound) })
+    |> mist.start
+  let assert Ok(port) = process.receive(port, 2000)
+  let code = "
 let request = {
   method: GET({}),
-  scheme: HTTPS({}),
-  host: \"example.com\",
-  port: None({}),
+  scheme: HTTP({}),
+  host: \"127.0.0.1\",
+  port: Some(" <> int.to_string(port) <> "),
   path: \"/\",
   query: None({}),
   headers: [],
   body: !string_to_binary(\"\")
 }
-perform Fetch(request)"
+let _ = perform Fetch(request)
+perform WriteFile({path: \"result.txt\", contents: !string_to_binary(\"done\")})"
   let assert Ok(_seq) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
   // GetStatus forces current processing to finish.
@@ -144,8 +160,34 @@ perform Fetch(request)"
   // The commit.0 is the sequence number of the terminal
   let assert Error(terminal.Busy) =
     process.call(worker, 5000, terminal.SubmitCode(_, commit.0, "3"))
-  process.sleep(2000)
-  Nil
+  let assert Ok(reply) = process.receive(pending, 2000)
+  process.send(reply, Nil)
+  let status = await_idle(worker, 200)
+  let assert Ok([_, _, _, #(_, terminals.Fetched(None, Ok(_))), final]) =
+    storage.terminal_history(context, terminal_id)
+  assert status.head == final.0
+  let assert terminals.CheckpointCommitted(
+    Some(cid),
+    Some(_),
+    terminals.Concluded(Ok(_)),
+  ) = final.1
+  let assert Ok(root) = storage.run(context, mfs.get(cid))
+  assert storage.run(context, mfs.read(root, ["result.txt"]))
+    == Ok(Ok(<<"done">>))
+  process.unlink(server.pid)
+  process.send_abnormal_exit(server.pid, atom.create("shutdown"))
+}
+
+fn await_idle(worker, attempts) {
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  case status.working {
+    False -> status
+    True -> {
+      assert attempts > 0
+      process.sleep(10)
+      await_idle(worker, attempts - 1)
+    }
+  }
 }
 
 // write invalid EYG
