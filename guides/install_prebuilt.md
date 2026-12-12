@@ -4,7 +4,7 @@ description: How to install the eyg CLI from a prebuilt binary.
 ---
 
 To build from source instead,
-see the [install from source](./install_from_source.md) guide.
+see the [install from source](/guides/install-from-source) guide.
 
 ## Install with one command (recommended)
 

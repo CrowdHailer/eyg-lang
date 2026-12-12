@@ -4,10 +4,10 @@ description: How to compile and install the eyg CLI from source.
 ---
 
 Manage EYG projects with a self-contained binary.
-The source is in [`packages/gleam_cli`](../packages/gleam_cli/). 
+The source is in [`packages/gleam_cli`](https://github.com/CrowdHailer/eyg-lang/tree/main/packages/gleam_cli). 
 
 To install without the Gleam and Bun toolchains, follow the
-[install a prebuilt binary](./install_prebuilt.md) guide instead.
+[install a prebuilt binary](/guides/install-a-prebuilt-binary) guide instead.
 
 ## Prerequisites
 

@@ -7,7 +7,7 @@ Builtins are runtime-provided functionality.
 They used in scripts with the syntax `!name`.
 
 Builtins have the same behaviour over all EYG implementations.
-A runtime agnostic test suite for builtins is [available](../spec/evaluation/builtins_suite.json).
+A runtime agnostic test suite for builtins is [available](https://github.com/CrowdHailer/eyg-lang/blob/main/spec/evaluation/builtins_suite.json).
 
 For behaviour that varies between runtime use effect.
 
@@ -20,7 +20,7 @@ Conventions:
 
 | Builtin     | Signature                    | Notes                                                  |
 |-------------|------------------------------|--------------------------------------------------------|
-| `!equal`    | `(a, a) -> True({}) | False` | Returns `True({})` or `False({})`.                     |
+| `!equal`    | `(a, a) -> True({}) | False({})` | Returns `True({})` or `False({})`.                     |
 | `!fix`      | `((self) -> self) -> self`, where `self` is `(a) -> b` | Y-combinator. Use for self-recursive closures. The constructor is passed the function it builds, so it has to return a function. |
 | `!never`    | `(Never) -> a`               | Conventionally used with `!never(perform Abort(msg))`.         |
 
@@ -28,21 +28,21 @@ Conventions:
 
 | Builtin          | Signature                | Notes                                       |
 |------------------|--------------------------|---------------------------------------------|
-| `!int_add`       | `(Int, Int) -> Int`      |                                             |
-| `!int_subtract`  | `(Int, Int) -> Int`      |                                             |
-| `!int_multiply`  | `(Int, Int) -> Int`      |                                             |
-| `!int_divide`    | `(Int, Int) -> Ok(Int) | Error({})`      | Integer division.                           |
-| `!int_absolute`  | `(Int) -> Int`           |                                             |
-| `!int_compare`   | `(Int, Int) -> Lt({}) | Eq({}) | Gt({})`      | |
-| `!int_parse`     | `(String) -> Ok(Int) | Error({})` | Returns `Error({})` on bad input.      |
-| `!int_to_string` | `(Int) -> String`        |                                             |
+| `!int_add`       | `(Integer, Integer) -> Integer`      |                                             |
+| `!int_subtract`  | `(Integer, Integer) -> Integer`      |                                             |
+| `!int_multiply`  | `(Integer, Integer) -> Integer`      |                                             |
+| `!int_divide`    | `(Integer, Integer) -> Ok(Integer) | Error({})`      | Integer division.                           |
+| `!int_absolute`  | `(Integer) -> Integer`           |                                             |
+| `!int_compare`   | `(Integer, Integer) -> Lt({}) | Eq({}) | Gt({})`      | |
+| `!int_parse`     | `(String) -> Ok(Integer) | Error({})` | Returns `Error({})` on bad input.      |
+| `!int_to_string` | `(Integer) -> String`        |                                             |
 
 ## Strings
 
 | Builtin                 | Signature                                                       | Notes                                                                                  |
 |-------------------------|------------------------------------------------------------------|----------------------------------------------------------------------------------------|
 | `!string_append`        | `(String, String) -> String`                                     |                                                                                        |
-| `!string_length`        | `(String) -> Int`                                                | Length in graphemes.                                                                   |
+| `!string_length`        | `(String) -> Integer`                                                | Length in graphemes.                                                                   |
 | `!string_uppercase`     | `(String) -> String`                                             |                                                                                        |
 | `!string_lowercase`     | `(String) -> String`                                             |                                                                                        |
 | `!string_starts_with`   | `(String, String) -> True({}) | False({})`                                        |                                                               |
@@ -64,11 +64,11 @@ Conventions:
 
 | Builtin                  | Signature                                | Notes                                                                |
 |--------------------------|------------------------------------------|----------------------------------------------------------------------|
-| `!binary_size`           | `(Binary) -> Int`                        | Size in bytes.                                                       |
+| `!binary_size`           | `(Binary) -> Integer`                        | Size in bytes.                                                       |
 | `!binary_concat`         | `(Binary, Binary) -> Binary`             |                                                                      |
 | `!binary_compare`        | `(Binary, Binary) -> Lt({}) | Eq({}) | Gt({})` | Byte-wise comparison.                                      |
-| `!binary_from_integers`  | `(List(Int)) -> Binary`                  | Each int must be 0..255.                                             |
-| `!binary_fold`           | `(Binary, b, (Int, b) -> b) -> b`        | Byte-by-byte left fold.                                              |
+| `!binary_from_integers`  | `(List(Integer)) -> Binary`                  | Each int must be 0..255.                                             |
+| `!binary_fold`           | `(Binary, b, (Integer, b) -> b) -> b`        | Byte-by-byte left fold.                                              |
 
 ## Common idioms
 
