@@ -52,9 +52,11 @@ pub type Next {
   Concluded(Result(String, String))
 }
 
+/// Fetch does not commit the request as it might have sensitive information.
+/// Restarting always resumes with a network error response
 pub fn next_to_json(next: Next) {
   let #(key, rest) = case next {
-    Fetch(_) -> #("fetch", [])
+    Fetch(_request) -> #("fetch", [])
     Concluded(result) -> #("concluded", {
       let #(key, rest) = case result {
         Ok(value) -> #("ok", [#("value", json.string(value))])

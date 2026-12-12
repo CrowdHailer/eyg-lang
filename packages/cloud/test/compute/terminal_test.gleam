@@ -4,7 +4,9 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/data/terminals
 import gleam/erlang/process
-import gleam/option.{Some}
+import gleam/http
+import gleam/http/request
+import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/string
 import unixfs/mfs
@@ -100,6 +102,45 @@ pub fn write_files_and_directories_in_new_box_test() {
   echo merged
   // assert box.seq == merged
   assert terminals.Concluded(Ok("Ok({})")) == next
+}
+
+pub fn fetching_makes_terminal_busy_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+  let code =
+    "
+let request = {
+  method: GET({}),
+  scheme: HTTPS({}),
+  host: \"example.com\",
+  port: None({}),
+  path: \"/\",
+  query: None({}),
+  headers: [],
+  body: !string_to_binary(\"\")
+}
+perform Fetch(request)"
+  let assert Ok(_seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  // GetStatus forces current processing to finish.
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([_attach, _submitted, commit]) =
+    storage.terminal_history(context, terminal_id)
+  assert status.head == commit.0
+  assert True == status.working
+  let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
+  assert merged == 0
+  // Note always submits an empty request
+  let request =
+    request.Request(http.Get, [], <<>>, http.Https, "localhost", None, "", None)
+  assert terminals.Fetch(request) == next
+  // The commit.0 is the sequence number of the terminal
+  let assert Error(terminal.Busy) =
+    process.call(worker, 5000, terminal.SubmitCode(_, commit.0, "3"))
 }
 
 // write invalid EYG

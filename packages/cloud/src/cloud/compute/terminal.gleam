@@ -24,6 +24,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
+import gleam/http/request
 import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -53,6 +54,7 @@ pub type Error {
   TypeErrors(List(#(source.Location, error.Reason)))
   BoxError(box.BoxError)
   ConcurrencyCheckFailed(head: Int, cursor: Int)
+  Busy
   DatabaseError(pog.QueryError)
   ContentStoreError(String)
 }
@@ -189,22 +191,38 @@ fn do_cycle_check(visited, path, acc) {
   }
 }
 
-/// Results and errors are returned as strings
-/// TODO better errors
-fn run(source: Node, root, context, cached) -> Result(_, String) {
-  case run_loop(block.execute(source, []), root, context, cached) {
-    Ok(#(#(value, _scope), updated)) ->
-      Ok(#(
-        value |> option.map(agent.inspect_result) |> option.unwrap(""),
-        updated,
-      ))
-    Error(debug) -> Error(execute.describe_debug(debug))
-  }
+type RunSegmentResult {
+  Finished(outcome: Result(String, String))
+  Fetching(request: request.Request(BitArray))
 }
 
-fn run_loop(return, root, context, cached) {
+/// Results and errors are returned as strings
+/// TODO better errors
+/// run always returns an option of an mfs.Entry that is the new root.
+/// The caller can check if it's changes.
+/// It is always returned because writing the same content to an existing file changes nothing.
+fn run(
+  source: Node,
+  root,
+  context,
+  cached,
+) -> #(RunSegmentResult, Option(mfs.Entry)) {
+  run_loop(block.execute(source, []), root, context, cached)
+}
+
+fn run_loop(
+  return,
+  root,
+  context,
+  cached,
+) -> #(RunSegmentResult, Option(mfs.Entry)) {
   case return {
-    Ok(value) -> Ok(#(value, root))
+    Ok(#(value, _scope)) -> #(
+      Finished(Ok(
+        value |> option.map(agent.inspect_result) |> option.unwrap(""),
+      )),
+      root,
+    )
     Error(#(reason, meta, env, k) as debug) ->
       case reason {
         break.UnhandledEffect(label, input) -> {
@@ -220,10 +238,17 @@ fn run_loop(return, root, context, cached) {
                   run_loop(block.resume(value, env, k), root, context, cached)
                 ResumeWithRoot(value:, root:) ->
                   run_loop(block.resume(value, env, k), root, context, cached)
-                Unimplemented -> Error(debug)
+                Unimplemented -> #(
+                  Finished(Error(execute.describe_debug(debug))),
+                  root,
+                )
+                Fetch(request:) -> #(Fetching(request), root)
               }
             }
-            Error(break) -> Error(#(break, meta, env, k))
+            Error(break) -> #(
+              Finished(Error(execute.describe_debug(#(break, meta, env, k)))),
+              root,
+            )
           }
         }
         break.UndefinedReference(ir.Relative(location:)) -> {
@@ -234,7 +259,7 @@ fn run_loop(return, root, context, cached) {
           let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
           run_loop(block.resume(value, env, k), root, context, cached)
         }
-        _ -> Error(debug)
+        _ -> #(Finished(Error(execute.describe_debug(debug))), root)
       }
   }
 }
@@ -242,6 +267,7 @@ fn run_loop(return, root, context, cached) {
 pub type Effect {
   Resume(value: state.Value(source.Location))
   ResumeWithRoot(value: state.Value(source.Location), root: Option(mfs.Entry))
+  Fetch(request: request.Request(BitArray))
   Unimplemented
 }
 
@@ -257,7 +283,7 @@ fn perform(effect: computer.Effect, from, root, context) {
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
-    computer.Fetch(_) -> Unimplemented
+    computer.Fetch(request) -> Fetch(request:)
     computer.Flip -> flip()
     computer.Hash(input) -> hash(input)
     computer.MakeDirectory(path: _) -> Unimplemented
@@ -424,10 +450,10 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           False -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
         })
 
-        case working {
-          False -> Nil
-          True -> panic as "still working"
-        }
+        use Nil <- result.try(case working {
+          False -> Ok(Nil)
+          True -> Error(Busy)
+        })
         // The box can move in the background
         use snapshot <- result.try(
           box.latest(context, box_id) |> result.map_error(BoxError),
@@ -465,48 +491,49 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       let state = case result {
         Ok(#(source, base, cached, root, row, optional_cid)) -> {
           process.send(reply, Ok(row.seq))
-          let result = run(source, root, context, cached)
+          let #(result, updated) = run(source, root, context, cached)
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
-          // echo outcome
-          // TODO run the code
+
           // save with the latest box
           // update filesystem/then is the process of using a transaction
           // TODO equivalent of publish
-          let #(next, root, merged) = case result {
-            Ok(#(value, updated)) ->
-              case updated == root {
-                True -> #(terminals.Concluded(Ok(value)), base.root, base.seq)
-                False -> {
-                  // TODO write and do three way merge publish revision does the merge
-                  let assert Some(updated) = updated
-                  let assert Ok(stored) = storage.run(context, mfs.put(updated))
-                  // It's correct to return stored.cid as the root is before merge
-                  let assert Ok(row) =
-                    box.publish_revision(
-                      context,
-                      hub,
-                      box_id,
-                      optional_cid,
-                      stored.cid,
-                      3,
-                    )
-                  #(terminals.Concluded(Ok(value)), stored.cid, row.seq)
-                }
-              }
-            // this root is unchanged
-            Error(reason) -> #(
-              terminals.Concluded(Error(reason)),
-              base.root,
-              base.seq,
-            )
+
+          let #(root, merged) = case updated == root {
+            True -> #(base.root, base.seq)
+            False -> {
+              let assert Some(updated) = updated
+              let assert Ok(stored) = storage.run(context, mfs.put(updated))
+              // It's correct to return stored.cid as the root is before merge
+              let assert Ok(row) =
+                box.publish_revision(
+                  context,
+                  hub,
+                  box_id,
+                  optional_cid,
+                  stored.cid,
+                  3,
+                )
+              #(stored.cid, row.seq)
+            }
+          }
+          let next = case result {
+            Finished(Ok(value)) -> terminals.Concluded(Ok(value))
+            Finished(Error(reason)) -> terminals.Concluded(Error(reason))
+            Fetching(request:) -> terminals.Fetch(request)
+          }
+
+          let working = case next {
+            terminals.Concluded(..) -> False
+            _ -> True
           }
 
           // TODO don't save box event if no fs root
           let event =
             data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
+          // TODO tackle doing the work async, we should save and build state the same way as restoring.
           case storage.append_event(context, event, Some(row.seq)) {
-            Ok(row) -> Worker(..state, previous: row.seq)
+            Ok(row) -> Worker(..state, previous: row.seq, working:)
             Error(reason) -> {
               io.println_error(string.inspect(reason))
               Worker(..state, previous: row.seq)
