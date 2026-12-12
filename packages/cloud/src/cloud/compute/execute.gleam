@@ -26,7 +26,6 @@ import gleam/list
 import gleam/option
 import gleam/result
 import gleam/string
-import multiformats/cid/v1
 import ogre/origin
 import overlay/agent
 import simplifile
@@ -135,9 +134,9 @@ pub fn run(
   code: String,
   state: State,
   policy: Policy,
-  root: v1.Cid,
+  root: mfs.Entry,
   emit: fn(Output) -> Nil,
-) -> #(Result(String, String), State, v1.Cid, List(String)) {
+) -> #(Result(String, String), State, mfs.Entry, List(String)) {
   let scope = []
   case source.parse(code, source.Inline) {
     Error(reason) -> #(Error(reason), state, root, [])

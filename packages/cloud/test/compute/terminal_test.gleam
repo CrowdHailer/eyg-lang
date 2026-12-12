@@ -14,7 +14,8 @@ import unixfs/mfs
 pub fn can_use_effects_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
@@ -32,7 +33,7 @@ pub fn can_use_effects_test() {
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
   // TODO root should be none
   // There is no box sequence yet
-  assert 0 == merged
+  assert None == merged
   assert terminals.Concluded(Ok("Ok(\"/\")")) == next
 }
 
@@ -44,19 +45,19 @@ pub fn read_import_from_box_test() {
     storage.run(context, {
       let dir = mfs.Directory([])
       // TODO don't create list instead unixfs helper
-      use dir <- mfs.then(mfs.make_directory_all(Some(dir), ["src"]))
+      use dir <- mfs.then(mfs.make_directory_all(dir, ["src"]))
       let assert Ok(dir) = dir
-      use dir <- mfs.then(mfs.write(Some(dir), ["src", "number.eyg"], <<"4">>))
+      use dir <- mfs.then(mfs.write(dir, ["src", "number.eyg"], <<"4">>))
       let assert Ok(dir) = dir
       use dir <- mfs.then(
-        mfs.write(Some(dir), ["src", "main.eyg"], <<"import \"./number.eyg\"">>),
+        mfs.write(dir, ["src", "main.eyg"], <<"import \"./number.eyg\"">>),
       )
       let assert Ok(dir) = dir
       mfs.put(dir)
     })
 
   let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
-  let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
+  let assert Ok(compute.Pointer(id: terminal_id, sequence: Some(sequence))) =
     compute.attach_terminal(context, box.entity_id)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -75,14 +76,15 @@ pub fn read_import_from_box_test() {
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
 
   // Box sequence should remain unchanged
-  assert box.seq == merged
+  assert Some(box.seq) == merged
   assert terminals.Concluded(Ok("5")) == next
 }
 
 pub fn write_files_and_directories_in_new_box_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
@@ -107,7 +109,8 @@ pub fn write_files_and_directories_in_new_box_test() {
 pub fn fetching_makes_terminal_busy_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
@@ -133,7 +136,7 @@ perform Fetch(request)"
   assert status.head == commit.0
   assert True == status.working
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
-  assert merged == 0
+  assert merged == None
   // Note always submits an empty request
   let request =
     request.Request(http.Get, [], <<>>, http.Https, "localhost", None, "", None)
@@ -167,7 +170,8 @@ pub fn optimistic_concurrency_check_failed_for_submission_test() {
 pub fn parse_error_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let compute.Pointer(id: terminal_id, sequence:) = attached_terminal(context)
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)

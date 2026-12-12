@@ -53,36 +53,34 @@ fn at(
 
 // Every change returns the root of the changed file system.
 fn change(
-  root: v1.Cid,
+  root: mfs.Entry,
   path: String,
   operation,
-) -> mfs.Effect(Result(v1.Cid, FileError)) {
+) -> mfs.Effect(Result(mfs.Entry, FileError)) {
   use parts <- at(path)
-  use entry <- mfs.Get(root)
-  use entry <- mfs.then(operation(Some(entry), parts))
+  use entry <- mfs.then(operation(root, parts))
   use entry <- mfs.try(entry)
-  use stored <- mfs.Put(entry)
-  mfs.Done(Ok(stored.cid))
+  mfs.Done(Ok(entry))
 }
 
-pub fn write(root: v1.Cid, path: String, contents: BitArray) {
+pub fn write(root: mfs.Entry, path: String, contents: BitArray) {
   change(root, path, fn(root, parts) { mfs.write(root, parts, contents) })
 }
 
-pub fn append(root: v1.Cid, path: String, contents: BitArray) {
+pub fn append(root: mfs.Entry, path: String, contents: BitArray) {
   change(root, path, fn(root, parts) { mfs.append(root, parts, contents) })
 }
 
-pub fn make_directory(root: v1.Cid, path: String) {
+pub fn make_directory(root: mfs.Entry, path: String) {
   change(root, path, mfs.make_directory_all)
 }
 
-pub fn delete(root: v1.Cid, path: String) {
+pub fn delete(root: mfs.Entry, path: String) {
   change(root, path, mfs.delete)
 }
 
 pub fn read_range(
-  root: v1.Cid,
+  root: mfs.Entry,
   path: String,
   offset: Int,
   limit: Int,
@@ -101,7 +99,7 @@ pub fn read_range(
 
 /// The complete contents of a file.
 pub fn read(
-  root: v1.Cid,
+  root: mfs.Entry,
   path: String,
 ) -> mfs.Effect(Result(BitArray, FileError)) {
   use parts <- at(path)
@@ -112,7 +110,7 @@ pub fn read(
 ///
 /// Directory contents are not loaded from blob store.
 pub fn read_directory(
-  root: v1.Cid,
+  root: mfs.Entry,
   path: String,
 ) -> mfs.Effect(Result(List(#(String, read_directory.Entry)), FileError)) {
   use parts <- at(path)

@@ -1,7 +1,6 @@
 //// A single actor executes queued code and agent turns in each session.
 
 import cloud/compute/execute
-import cloud/compute/file_system
 import cloud/overlay
 import cloud/storage/blobs
 import cloud/trigger
@@ -12,12 +11,12 @@ import gleam/erlang/process.{type Subject}
 import gleam/io
 import gleam/otp/actor
 import gleam/result
-import multiformats/cid/v1
 import ogre/origin
 import overlay/llm/chat
 import overlay/llm/provider
 import simplifile
 import touch_grass/source
+import unixfs/mfs
 
 pub type Payload {
   Code(String)
@@ -41,7 +40,7 @@ type State {
 }
 
 pub type Session {
-  Session(root: v1.Cid, history: chat.History)
+  Session(root: mfs.Entry, history: chat.History)
 }
 
 pub fn start(
@@ -139,7 +138,6 @@ fn handle_session(state: State, id, action, print) {
   )
 }
 
-fn empty(state) {
-  let assert Ok(root) = execute.files(file_system.empty(), state)
-  root
+fn empty(_state) {
+  mfs.Directory([])
 }

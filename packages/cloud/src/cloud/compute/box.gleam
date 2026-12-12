@@ -18,6 +18,8 @@ pub type BoxError {
 }
 
 /// Fetch the latest revision to a boxes file system.
+/// This returns an option of a revision.
+/// A box that has been named but never had a file operation will always
 pub fn latest(context, id) -> Result(Option(data.Revision), BoxError) {
   use found <- result.try(
     storage.get_box(context, id) |> result.map_error(database_error),
@@ -28,6 +30,45 @@ pub fn latest(context, id) -> Result(Option(data.Revision), BoxError) {
       Ok(Some(data.Revision(seq, root)))
     Some(_) -> Error(Failed("Invalid stored filesystem revision"))
     None -> Error(Missing)
+  }
+}
+
+pub fn head(context, id) {
+  use revision <- result.try(latest(context, id))
+  case revision {
+    Some(data.Revision(seq:, root:)) -> {
+      use dir <- result.try(
+        storage.run(context, mfs.get(root)) |> result.map_error(Failed),
+      )
+      Ok(#(Some(seq), Some(root), dir))
+    }
+    None -> Ok(#(None, None, mfs.Directory([])))
+  }
+}
+
+/// The files of a box at a revision, which may be behind its latest revision.
+/// No sequence is the empty directory of a box.
+pub fn at(context, id, sequence) {
+  case sequence {
+    None -> {
+      use _ <- result.try(latest(context, id))
+      Ok(#(None, None, mfs.Directory([])))
+    }
+    Some(seq) -> {
+      use revision <- result.try(
+        storage.get_box_revision(context, id, seq)
+        |> result.map_error(database_error),
+      )
+      case revision {
+        Some(data.Revision(seq:, root:)) -> {
+          use dir <- result.try(
+            storage.run(context, mfs.get(root)) |> result.map_error(Failed),
+          )
+          Ok(#(Some(seq), Some(root), dir))
+        }
+        None -> Error(Missing)
+      }
+    }
   }
 }
 

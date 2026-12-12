@@ -38,9 +38,12 @@ pub fn create_box_test() {
 pub fn read_box_filesystem_test() {
   let context = helpers.context()
   let hub = origin.https("eyg.test")
-  let assert Ok(empty) = storage.run(context, file_system.empty())
   let assert Ok(Ok(root)) =
-    storage.run(context, file_system.write(empty, "/hello.txt", <<"world">>))
+    storage.run(
+      context,
+      file_system.write(mfs.Directory([]), "/hello.txt", <<"world">>),
+    )
+  let assert Ok(mfs.Stored(cid: root, ..)) = storage.run(context, mfs.put(root))
 
   let assert Ok(row) = compute.create_unnamed_box(context, hub, root)
 
@@ -48,7 +51,10 @@ pub fn read_box_filesystem_test() {
   let assert Some(key) = box.root
 
   assert key == root
-  assert storage.run(context, file_system.read(key, "/hello.txt"))
+  assert storage.run(context, {
+      use dir <- mfs.then(mfs.get(key))
+      file_system.read(dir, "/hello.txt")
+    })
     == Ok(Ok(<<"world">>))
 
   let other = helpers.context()
@@ -65,12 +71,14 @@ pub fn read_box_filesystem_test() {
 
 pub fn rejects_an_invalid_initial_snapshot_test() {
   let context = helpers.context()
-  let assert Ok(empty) = storage.run(context, file_system.empty())
   let assert Ok(Ok(root)) =
     storage.run(
       context,
-      file_system.write(empty, "/main.eyg", <<"import \"./missing.eyg\"">>),
+      file_system.write(mfs.Directory([]), "/main.eyg", <<
+        "import \"./missing.eyg\"",
+      >>),
     )
+  let assert Ok(mfs.Stored(cid: root, ..)) = storage.run(context, mfs.put(root))
   let assert Error(box.Invalid([_, ..])) =
     compute.create_unnamed_box(context, origin.https("eyg.test"), root)
   assert compute.list_boxes(context) == Ok([])
@@ -79,7 +87,7 @@ pub fn rejects_an_invalid_initial_snapshot_test() {
 pub fn retry_merges_concurrent_valid_edits_test() {
   let context = helpers.context()
   let assert Ok(id) = compute.create_named_box(context, "home")
-  let base = compute.Pointer(id, 0)
+  let base = compute.Pointer(id, None)
   let assert Ok(merged) =
     write_while_head_moves(
       context,
@@ -94,7 +102,10 @@ pub fn retry_merges_concurrent_valid_edits_test() {
 
   let root = merged.root
   let assert Ok(Ok(entries)) =
-    storage.run(context, file_system.read_directory(root, "/"))
+    storage.run(context, {
+      use dir <- mfs.then(mfs.get(root))
+      file_system.read_directory(dir, "/")
+    })
   assert ["main.eyg", "other.eyg"] == list.map(entries, fn(entry) { entry.0 })
   let assert Ok([latest, _]) = storage.get_box_revisions(context, id)
   assert merged == latest
@@ -105,8 +116,8 @@ pub fn retry_rechecks_the_new_merge_test() {
   let hub = origin.https("eyg.test")
   let assert Ok(id) = compute.create_named_box(context, "home")
   let assert Ok(one) =
-    write(context, hub, compute.Pointer(id, 0), "one.eyg", "1")
-  let base = compute.Pointer(id, one.seq)
+    write(context, hub, compute.Pointer(id, None), "one.eyg", "1")
+  let base = compute.Pointer(id, Some(one.seq))
 
   // Both edits are valid at the same base, but main.eyg needs an integer.
   let assert Error(box.Invalid([error])) =
@@ -125,7 +136,10 @@ pub fn retry_rechecks_the_new_merge_test() {
   assert original == one
   let root = winner.root
   assert Ok(Ok(<<"\"one\"">>))
-    == storage.run(context, file_system.read(root, "/one.eyg"))
+    == storage.run(context, {
+      use dir <- mfs.then(mfs.get(root))
+      file_system.read(dir, "/one.eyg")
+    })
 }
 
 fn write(context, hub, ref, file, contents) {
@@ -179,7 +193,7 @@ pub fn start_a_terminal_with_pure_code_test() {
   let context = helpers.context()
   let hub = helpers.hub()
   let assert Ok(box_id) = compute.create_named_box(context, "home")
-  let assert Ok(compute.Pointer(id: terminal_id, sequence:)) =
+  let assert Ok(compute.Pointer(id: terminal_id, sequence: Some(sequence))) =
     compute.attach_terminal(context, box_id)
 
   let registry = reki.new()
@@ -194,11 +208,11 @@ pub fn start_a_terminal_with_pure_code_test() {
   assert history(context, terminal_id)
     == [
       terminals.Attached(box_id:),
-      terminals.CodeSubmitted(base: 0, code:),
+      terminals.CodeSubmitted(base: None, code:),
       terminals.CheckpointCommitted(
-        root: file_system.empty_dir(),
-        // Zero merged as the box has no history
-        merged: 0,
+        root: None,
+        // None merged as the box has no history
+        merged: None,
         next: terminals.Concluded(Ok("3")),
       ),
     ]

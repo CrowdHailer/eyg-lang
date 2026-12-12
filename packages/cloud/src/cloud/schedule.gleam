@@ -2,7 +2,6 @@
 
 import clockwork
 import cloud/compute/execute
-import cloud/compute/file_system
 import cloud/schedule/message
 import cloud/session
 import cloud/trigger
@@ -18,6 +17,7 @@ import gleam/time/duration
 import gleam/time/timestamp.{type Timestamp}
 import simplifile
 import touch_grass/source
+import unixfs/mfs
 
 pub type Config {
   Config(name: String, cron: String, code: String)
@@ -146,7 +146,7 @@ pub fn run(
   runtime: Runtime,
 ) -> #(Result(session.Message, String), Runtime) {
   let print = fn(_) { Nil }
-  let assert Ok(empty) = execute.files(file_system.empty(), runtime.state)
+  let empty = mfs.Directory([])
   let #(outcome, state, _) =
     execute.call_value(
       schedule.function,

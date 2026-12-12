@@ -8,7 +8,6 @@ import gleam/list
 import gleam/string
 import midas/continuation
 import midas/effect
-import multiformats/cid/v1
 import ogre/origin
 import overlay/agent
 import overlay/llm/chat
@@ -17,6 +16,7 @@ import overlay/llm/tool
 import overlay/tools/run
 import touch_grass/harness/computer
 import touch_grass/policy
+import unixfs/mfs
 
 /// Everything about an agent session that is fixed when it starts.
 pub type Session {
@@ -54,9 +54,9 @@ pub fn inner_loop(
   eyg_state: execute.State,
   policy: execute.Policy,
   history: chat.History,
-  files: v1.Cid,
+  files: mfs.Entry,
   emit: fn(execute.Output) -> Nil,
-) -> #(chat.History, execute.State, v1.Cid) {
+) -> #(chat.History, execute.State, mfs.Entry) {
   let completion =
     provider.completion(
       session.llm,

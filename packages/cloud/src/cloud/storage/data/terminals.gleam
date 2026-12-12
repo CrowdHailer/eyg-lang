@@ -3,6 +3,7 @@ import gleam/dynamic/decode
 import gleam/http/request
 import gleam/http/response
 import gleam/json
+import gleam/option.{type Option}
 import multiformats/cid/v1
 import pog
 
@@ -45,8 +46,8 @@ ORDER BY seq"
 pub type Event {
   Attached(box_id: String)
   // TODO rename as source
-  CodeSubmitted(base: Int, code: String)
-  CheckpointCommitted(root: v1.Cid, merged: Int, next: Next)
+  CodeSubmitted(base: Option(Int), code: String)
+  CheckpointCommitted(root: Option(v1.Cid), merged: Option(Int), next: Next)
   Fetched(base: Int, result: Result(response.Response(BitArray), String))
 }
 
@@ -113,14 +114,18 @@ fn event_decoder(kind) {
       decode.success(Attached(box_id:))
     }
     "code_submitted" -> {
-      use base <- decode.field("base", decode.int)
+      use base <- decode.field("base", decode.optional(decode.int))
       use code <- decode.field("code", decode.string)
       decode.success(CodeSubmitted(base:, code:))
     }
     "checkpoint_committed" -> {
-      use root <- decode.field("root", decode.string)
-      let assert Ok(#(root, _)) = v1.from_string(root)
-      use merged <- decode.field("merged", decode.int)
+      use root <- decode.field("root", decode.optional(decode.string))
+      let root =
+        option.map(root, fn(root) {
+          let assert Ok(#(root, _)) = v1.from_string(root)
+          root
+        })
+      use merged <- decode.field("merged", decode.optional(decode.int))
       use next <- decode.field("next", next_decoder())
       decode.success(CheckpointCommitted(root:, merged:, next:))
     }

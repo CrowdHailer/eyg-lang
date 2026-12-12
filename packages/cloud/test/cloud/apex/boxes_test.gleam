@@ -12,6 +12,7 @@ import gleam/option.{None, Some}
 import multiformats/cid/v1
 import ogre/operation
 import unixfs
+import unixfs/mfs
 
 pub fn create_box_list_revisions_test() {
   let context = helpers.apex_context()
@@ -55,7 +56,10 @@ pub fn create_box_list_revisions_test() {
   let root = written.root
   let box_context = storage.new(context.conn, org, context.bucket)
   assert Ok(Ok(bytes))
-    == storage.run(box_context, file_system.read(root, "/notes/today.txt"))
+    == storage.run(box_context, {
+      use dir <- mfs.then(mfs.get(root))
+      file_system.read(dir, "/notes/today.txt")
+    })
 
   let bytes = <<"future">>
   let path = ["notes", "tomorrow.txt"]
