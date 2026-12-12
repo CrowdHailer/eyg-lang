@@ -141,6 +141,8 @@ perform Fetch(request)"
   // The commit.0 is the sequence number of the terminal
   let assert Error(terminal.Busy) =
     process.call(worker, 5000, terminal.SubmitCode(_, commit.0, "3"))
+  process.sleep(2000)
+  Nil
 }
 
 // write invalid EYG

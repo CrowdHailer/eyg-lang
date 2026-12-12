@@ -25,6 +25,8 @@ import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
 import gleam/http/request
+import gleam/http/response
+import gleam/httpc
 import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -38,6 +40,7 @@ import reki
 import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
+import touch_grass/fetch
 import touch_grass/file_system.{resolve_path} as _
 import touch_grass/file_system/write_file
 import touch_grass/flip
@@ -193,7 +196,11 @@ fn do_cycle_check(visited, path, acc) {
 
 type RunSegmentResult {
   Finished(outcome: Result(String, String))
-  Fetching(request: request.Request(BitArray))
+  Fetching(
+    request: request.Request(BitArray),
+    env: state.Env(source.Location),
+    k: state.Stack(source.Location),
+  )
 }
 
 /// Results and errors are returned as strings
@@ -242,7 +249,7 @@ fn run_loop(
                   Finished(Error(execute.describe_debug(debug))),
                   root,
                 )
-                Fetch(request:) -> #(Fetching(request), root)
+                Fetch(request:) -> #(Fetching(request, env, k), root)
               }
             }
             Error(break) -> #(
@@ -359,6 +366,10 @@ pub type Message {
     code: String,
   )
   GetStatus(reply: process.Subject(Status))
+  Fetched(
+    task: process.Pid,
+    result: Result(response.Response(BitArray), String),
+  )
 }
 
 pub type Status {
@@ -387,10 +398,13 @@ fn get_worker(registry, context, hub, terminal_id) {
 
 pub type Worker {
   Worker(
+    self: process.Subject(Message),
     id: String,
     box_id: String,
     previous: Int,
-    working: Bool,
+    task: Option(
+      #(process.Pid, state.Env(source.Location), state.Stack(source.Location)),
+    ),
     context: storage.Context,
     hub: origin.Origin,
   )
@@ -401,9 +415,17 @@ fn init(self, context, hub, init_args) {
   let InitArgs(terminal_id:) = init_args
   case storage.terminal_history(context, terminal_id) {
     Ok(history) -> {
-      let #(box_id, #(previous, working)) = replay(history)
+      let #(box_id, #(previous, _working)) = replay(history)
       let state =
-        Worker(id: terminal_id, box_id:, previous:, working:, context:, hub:)
+        Worker(
+          self:,
+          id: terminal_id,
+          box_id:,
+          previous:,
+          task: None,
+          context:,
+          hub:,
+        )
       Ok(actor.initialised(state) |> actor.returning(self))
     }
     Error(_) -> Error("unable to fetch history")
@@ -432,6 +454,7 @@ fn do_replay(rest, seq, working) {
             terminals.Fetch(_) -> True
             terminals.Concluded(_) -> False
           }
+        terminals.Fetched(..) -> True
       }
       do_replay(rest, seq, working)
     }
@@ -440,7 +463,7 @@ fn do_replay(rest, seq, working) {
 }
 
 fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
-  let Worker(id: terminal_id, box_id:, previous:, working:, context:, hub:) =
+  let Worker(self:, id: terminal_id, box_id:, previous:, task:, context:, hub:) =
     state
   case message {
     SubmitCode(reply:, cursor:, code:) -> {
@@ -450,7 +473,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           False -> Error(ConcurrencyCheckFailed(head: previous, cursor:))
         })
 
-        use Nil <- result.try(case working {
+        use Nil <- result.try(case option.is_some(task) {
           False -> Ok(Nil)
           True -> Error(Busy)
         })
@@ -492,6 +515,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         Ok(#(source, base, cached, root, row, optional_cid)) -> {
           process.send(reply, Ok(row.seq))
           let #(result, updated) = run(source, root, context, cached)
+          // TODO this is where we create a continue function but week need to always pass around a revision
           // Outcome is saved as a string because we don't need that value going forward
           // TODO source should be commited as AST because that is stable
 
@@ -517,23 +541,36 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
               #(stored.cid, row.seq)
             }
           }
-          let next = case result {
-            Finished(Ok(value)) -> terminals.Concluded(Ok(value))
-            Finished(Error(reason)) -> terminals.Concluded(Error(reason))
-            Fetching(request:) -> terminals.Fetch(request)
-          }
-
-          let working = case next {
-            terminals.Concluded(..) -> False
-            _ -> True
+          let #(next, task) = case result {
+            Finished(outcome) -> #(terminals.Concluded(outcome), None)
+            Fetching(request:, env:, k:) -> #(
+              terminals.Fetch(request),
+              Some(#(
+                // Only spawn a task after it's committed
+                fn() {
+                  let result =
+                    httpc.send_bits(request)
+                    |> result.map_error(string.inspect)
+                  // TODO is a counter better than self
+                  process.send(self, Fetched(task: process.self(), result:))
+                },
+                env,
+                k,
+              )),
+            )
           }
 
           // TODO don't save box event if no fs root
           let event =
             data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
+          let task =
+            option.map(task, fn(task) {
+              let #(func, env, k) = task
+              #(process.spawn(func), env, k)
+            })
           // TODO tackle doing the work async, we should save and build state the same way as restoring.
           case storage.append_event(context, event, Some(row.seq)) {
-            Ok(row) -> Worker(..state, previous: row.seq, working:)
+            Ok(row) -> Worker(..state, previous: row.seq, task:)
             Error(reason) -> {
               io.println_error(string.inspect(reason))
               Worker(..state, previous: row.seq)
@@ -548,8 +585,41 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       actor.continue(state)
     }
     GetStatus(reply:) -> {
-      process.send(reply, Status(working:, head: state.previous))
+      process.send(
+        reply,
+        Status(working: option.is_some(task), head: state.previous),
+      )
       actor.continue(state)
+    }
+    Fetched(pid, result) -> {
+      case task {
+        Some(#(task, env, k)) if pid == task -> {
+          let base = case box.latest(context, box_id) {
+            Ok(Some(data.Revision(seq:, ..))) -> seq
+            Ok(None) -> 0
+            Error(_) -> panic
+          }
+
+          let event = data.Fetched(terminal_id:, base:, result:)
+          let assert Ok(_row) =
+            storage.append_event(context, event, Some(previous))
+          // let cached = todo as "needed from inference"
+          let cached = dict.new()
+          // TODO real root
+
+          let root = Some(mfs.Directory([]))
+          let #(_result, _updated) =
+            block.resume(fetch.encode(result), env, k)
+            |> run_loop(root, context, cached)
+
+          // TODO make use of the terminal.continue function once switched to always passing around revisions
+          // Failure to write to the DB should be retried until it succeeds or the process dies
+          // Aditionally a user might send halt.
+
+          actor.continue(state)
+        }
+        _ -> actor.continue(state)
+      }
     }
   }
 }

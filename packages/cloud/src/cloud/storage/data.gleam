@@ -6,6 +6,7 @@ import cloud/storage/data/users
 import eyg/hub/schema
 import gleam/dynamic
 import gleam/dynamic/decode
+import gleam/http/response
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -39,6 +40,11 @@ pub type Event {
     root: v1.Cid,
     merged: Int,
     next: terminals.Next,
+  )
+  Fetched(
+    terminal_id: String,
+    base: Int,
+    result: Result(response.Response(BitArray), String),
   )
 }
 
@@ -95,6 +101,24 @@ fn to_row(
         #("merged", json.int(merged)),
         #("root", json.string(v1.to_string(root))),
         #("next", terminals.next_to_json(next)),
+      ]),
+    )
+    // TODO move this to terminals
+    Fetched(terminal_id:, base:, result:) -> #(
+      "terminal",
+      terminal_id,
+      "fetched",
+      json.object([
+        #("base", json.int(base)),
+        #("result", {
+          let #(key, rest) = case result {
+            Ok(response) -> #("ok", [
+              #("value", terminals.response_json(response)),
+            ])
+            Error(reason) -> #("error", [#("reason", json.string(reason))])
+          }
+          json.object([#("key", json.string(key)), #("data", json.object(rest))])
+        }),
       ]),
     )
   }

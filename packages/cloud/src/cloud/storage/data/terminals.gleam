@@ -1,5 +1,7 @@
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/http/request
+import gleam/http/response
 import gleam/json
 import multiformats/cid/v1
 import pog
@@ -45,6 +47,7 @@ pub type Event {
   // TODO rename as source
   CodeSubmitted(base: Int, code: String)
   CheckpointCommitted(root: v1.Cid, merged: Int, next: Next)
+  Fetched(base: Int, result: Result(response.Response(BitArray), String))
 }
 
 pub type Next {
@@ -121,8 +124,69 @@ fn event_decoder(kind) {
       use next <- decode.field("next", next_decoder())
       decode.success(CheckpointCommitted(root:, merged:, next:))
     }
+    "fetched" -> {
+      use base <- decode.field("base", decode.int)
+      use result <- decode.field("result", {
+        use key <- decode.field("key", decode.string)
+        decode.field(
+          "data",
+          {
+            case key {
+              "ok" -> {
+                use value <- decode.field("value", response_decoder())
+                decode.success(Ok(value))
+              }
+              "error" -> {
+                use reason <- decode.field("reason", decode.string)
+                decode.success(Error(reason))
+              }
+              _ -> decode.failure(Error(""), "response key")
+            }
+          },
+          decode.success,
+        )
+      })
+      decode.success(Fetched(base:, result:))
+    }
     _ -> decode.failure(Attached(""), "terminal event kind")
   }
 }
+
 // Despite being in the data/storage package all views/contraints/queries over a
 // specific domain event should be owned by that domain
+pub fn response_json(response: response.Response(BitArray)) {
+  json.object([
+    #("status", json.int(response.status)),
+    #("headers", headers_json(response.headers)),
+    #("body", json.string(bit_array.base64_encode(response.body, True))),
+  ])
+}
+
+pub fn response_decoder() {
+  use status <- decode.field("status", decode.int)
+  use headers <- decode.field("headers", headers_decoder())
+  use body <- decode.field("body", body_decoder())
+  decode.success(response.Response(status:, headers:, body:))
+}
+
+fn headers_json(headers) {
+  json.array(headers, fn(header: #(String, String)) {
+    json.preprocessed_array([json.string(header.0), json.string(header.1)])
+  })
+}
+
+fn headers_decoder() {
+  decode.list({
+    use name <- decode.field(0, decode.string)
+    use value <- decode.field(1, decode.string)
+    decode.success(#(name, value))
+  })
+}
+
+fn body_decoder() {
+  use encoded <- decode.then(decode.string)
+  case bit_array.base64_decode(encoded) {
+    Ok(body) -> decode.success(body)
+    Error(Nil) -> decode.failure(<<>>, "Base64")
+  }
+}
