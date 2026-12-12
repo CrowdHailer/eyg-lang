@@ -462,13 +462,13 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         let base =
           option.unwrap(
             snapshot,
-            box.Snapshot(seq: 0, root: file_system.empty_dir()),
+            data.Revision(seq: 0, root: file_system.empty_dir()),
           )
         let optional_cid = option.map(snapshot, fn(s) { s.root })
 
         use root <- result.try(
           case snapshot {
-            Some(box.Snapshot(root: cid, ..)) ->
+            Some(data.Revision(root: cid, ..)) ->
               storage.run(context, mfs.get(cid)) |> result.map(Some)
             None -> Ok(None)
           }

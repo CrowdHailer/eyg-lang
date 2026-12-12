@@ -52,7 +52,7 @@ pub fn create_box_list_revisions_test() {
   let assert Ok(revisions) = client.box_revisions_response(response)
   assert [written] == revisions.revisions
 
-  let assert Ok(#(root, <<>>)) = v1.from_string(written.root)
+  let root = written.root
   let box_context = storage.new(context.conn, org, context.bucket)
   assert Ok(Ok(bytes))
     == storage.run(box_context, file_system.read(root, "/notes/today.txt"))
@@ -75,7 +75,7 @@ pub fn create_box_list_revisions_test() {
 
   // TODO move this to client.list_entries
   let response =
-    operation.get("/roots/" <> written2.root <> "/entries/notes")
+    operation.get("/roots/" <> v1.to_string(written2.root) <> "/entries/notes")
     |> operation.set_header("Authorization", "Bearer " <> token)
     |> helpers.dispatch(context)
 
@@ -110,7 +110,8 @@ pub fn stale_delete_preserves_an_unrelated_write_test() {
     client.delete_entry_operation(token, id, Some(updated.seq), path)
     |> helpers.dispatch(context)
     |> client.delete_entry_response
-  assert ["tomorrow.txt"] == entries(context, token, revision.root, "notes")
+  assert ["tomorrow.txt"]
+    == entries(context, token, v1.to_string(revision.root), "notes")
 }
 
 pub fn disjoint_stale_writes_merge_and_repeating_a_write_is_a_no_op_test() {
@@ -122,7 +123,8 @@ pub fn disjoint_stale_writes_merge_and_repeating_a_write_is_a_no_op_test() {
     write(context, token, id, None, a, <<"a">>) |> client.write_file_response
   let assert Ok(merged) =
     write(context, token, id, None, b, <<"b">>) |> client.write_file_response
-  assert ["a.txt", "b.txt"] == entries(context, token, merged.root, "notes")
+  assert ["a.txt", "b.txt"]
+    == entries(context, token, v1.to_string(merged.root), "notes")
   assert Ok(merged)
     == {
       write(context, token, id, None, a, <<"a">>) |> client.write_file_response

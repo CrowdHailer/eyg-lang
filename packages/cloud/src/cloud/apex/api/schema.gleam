@@ -1,9 +1,11 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
 import cloud/storage/data
+import eyg/hub/schema
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option}
+import multiformats/cid/v1
 
 /// Credentials when creating a new user account
 pub type EmailAndPassword {
@@ -84,7 +86,7 @@ pub type NamedBox {
     name: String,
     // If a box is named but with no file system events it will have a NULL seq
     seq: Option(Int),
-    root: Option(String),
+    root: Option(v1.Cid),
   )
 }
 
@@ -92,7 +94,7 @@ pub fn named_box_decoder() -> decode.Decoder(NamedBox) {
   use id <- decode.field("id", decode.string)
   use name <- decode.field("name", decode.string)
   use seq <- decode.field("seq", decode.optional(decode.int))
-  use root <- decode.field("root", decode.optional(decode.string))
+  use root <- decode.field("root", decode.optional(schema.cid_decoder()))
   decode.success(NamedBox(id:, name:, seq:, root:))
 }
 
@@ -107,7 +109,7 @@ pub fn named_box_to_json(named_box: NamedBox) -> json.Json {
     }),
     #("root", case root {
       option.None -> json.null()
-      option.Some(value) -> json.string(value)
+      option.Some(value) -> json.string(v1.to_string(value))
     }),
   ])
 }
@@ -146,7 +148,7 @@ pub fn revisions_to_json(revisions: Revisions) -> json.Json {
 
 pub fn revision_decoder() -> decode.Decoder(data.Revision) {
   use seq <- decode.field("seq", decode.int)
-  use root <- decode.field("root", decode.string)
+  use root <- decode.field("root", schema.cid_decoder())
   decode.success(data.Revision(seq:, root:))
 }
 
@@ -154,6 +156,6 @@ pub fn revision_to_json(revision: data.Revision) -> json.Json {
   let data.Revision(seq:, root:) = revision
   json.object([
     #("seq", json.int(seq)),
-    #("root", json.string(root)),
+    #("root", json.string(v1.to_string(root))),
   ])
 }

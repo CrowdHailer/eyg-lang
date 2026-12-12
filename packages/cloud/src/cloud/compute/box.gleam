@@ -1,4 +1,3 @@
-import cloud/compute/file_system
 import cloud/compute/validity
 import cloud/storage
 import cloud/storage/data
@@ -6,6 +5,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import multiformats/cid/v1
+import ogre/origin
 import pog
 import unixfs/mfs
 
@@ -17,44 +17,53 @@ pub type BoxError {
   Failed(String)
 }
 
-pub type Snapshot {
-  Snapshot(seq: Int, root: v1.Cid)
-}
-
-pub fn latest(context, id) -> Result(Option(Snapshot), BoxError) {
+/// Fetch the latest revision to a boxes file system.
+pub fn latest(context, id) -> Result(Option(data.Revision), BoxError) {
   use found <- result.try(
     storage.get_box(context, id) |> result.map_error(database_error),
   )
   case found {
     Some(data.Box(seq: None, root: None, ..)) -> Ok(None)
-    Some(data.Box(seq: Some(seq), root: Some(root), ..)) -> {
-      use root <- result.map(stored_root(root))
-      Some(Snapshot(seq, root))
-    }
+    Some(data.Box(seq: Some(seq), root: Some(root), ..)) ->
+      Ok(Some(data.Revision(seq, root)))
     Some(_) -> Error(Failed("Invalid stored filesystem revision"))
     None -> Error(Missing)
   }
 }
 
-pub fn publish_revision(context, hub, id, base, ours, attempts) {
-  use head <- result.try(latest(context, id))
+/// Save a new revision to a boxs file system.
+/// The base is the Cid that was originally worked from.
+/// Ours is the vid of the new file system
+/// 
+/// The attempts is how many times it will retry in the case of concurrent updates
+/// Note: a conflict only happens if a separate process writes during the reconcilliation process.
+/// Merging of concurrent changes since the base was read is already handled.
+pub fn publish_revision(
+  context: storage.Context,
+  hub: origin.Origin,
+  box_id: String,
+  base: Option(v1.Cid),
+  ours: v1.Cid,
+  attempts: Int,
+) -> Result(data.Revision, BoxError) {
+  use head <- result.try(latest(context, box_id))
   let current = option.map(head, fn(head) { head.root })
   use root <- result.try(merge(context, base, ours, current))
-  let cid = v1.to_string(root)
+
   case head {
     // TODO test if no changes then there is no event created
-    Some(head) if root == head.root -> Ok(data.Revision(head.seq, cid))
+    Some(head) if root == head.root -> Ok(data.Revision(head.seq, root))
     _ -> {
       use Nil <- result.try(check(context, hub, root))
       let previous = option.map(head, fn(head) { head.seq })
-      case storage.update_filesystem(context, id, previous, root) {
-        Ok(row) -> Ok(data.Revision(row.seq, cid))
+      case storage.update_filesystem(context, box_id, previous, root) {
+        Ok(row) -> Ok(data.Revision(row.seq, root))
         // Only one event can extend a predecessor. Retry the original edit against the new head.
         Error(pog.ConstraintViolated(constraint: "entity_version_conflict", ..)) ->
           case attempts {
             1 -> Error(Outdated)
             _ -> {
-              publish_revision(context, hub, id, base, ours, attempts - 1)
+              publish_revision(context, hub, box_id, base, ours, attempts - 1)
             }
           }
         Error(error) -> Error(database_error(error))
@@ -89,11 +98,6 @@ fn merge(context, base, ours, current) {
     Ok(Some(root)) -> Ok(root.cid)
     _ -> Error(Conflict)
   }
-}
-
-pub fn stored_root(root) {
-  file_system.parse_root(root)
-  |> result.replace_error(Failed("Invalid stored filesystem root"))
 }
 
 pub fn database_error(error: pog.QueryError) -> BoxError {

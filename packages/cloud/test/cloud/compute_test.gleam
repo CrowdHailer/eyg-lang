@@ -46,9 +46,9 @@ pub fn read_box_filesystem_test() {
 
   let assert Ok(Some(box)) = storage.get_box(context, row.entity_id)
   let assert Some(key) = box.root
-  let assert Ok(#(stored, _)) = v1.from_string(key)
-  assert stored == root
-  assert storage.run(context, file_system.read(stored, "/hello.txt"))
+
+  assert key == root
+  assert storage.run(context, file_system.read(key, "/hello.txt"))
     == Ok(Ok(<<"world">>))
 
   let other = helpers.context()
@@ -92,7 +92,7 @@ pub fn retry_merges_concurrent_valid_edits_test() {
       fn(reference) { reference },
     )
 
-  let assert Ok(#(root, <<>>)) = v1.from_string(merged.root)
+  let root = merged.root
   let assert Ok(Ok(entries)) =
     storage.run(context, file_system.read_directory(root, "/"))
   assert ["main.eyg", "other.eyg"] == list.map(entries, fn(entry) { entry.0 })
@@ -123,7 +123,7 @@ pub fn retry_rechecks_the_new_merge_test() {
   assert string.starts_with(error, "/main.eyg: ")
   let assert Ok([winner, original]) = storage.get_box_revisions(context, id)
   assert original == one
-  let assert Ok(#(root, <<>>)) = v1.from_string(winner.root)
+  let root = winner.root
   assert Ok(Ok(<<"\"one\"">>))
     == storage.run(context, file_system.read(root, "/one.eyg"))
 }

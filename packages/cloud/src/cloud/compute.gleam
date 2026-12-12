@@ -156,7 +156,7 @@ fn base_root(context, ref: Pointer) {
         |> result.map_error(box.database_error),
       )
       case revision {
-        Some(revision) -> box.stored_root(revision.root) |> result.map(Some)
+        Some(revision) -> Ok(Some(revision.root))
         None -> Error(box.Missing)
       }
     }

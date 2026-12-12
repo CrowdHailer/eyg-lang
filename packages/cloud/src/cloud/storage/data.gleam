@@ -3,6 +3,7 @@ import cloud/storage/data/members
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import cloud/storage/data/users
+import eyg/hub/schema
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
@@ -218,7 +219,7 @@ pub type Box {
     name: Option(String),
     // If a box is named but with no file system events it will have a NULL seq
     seq: Option(Int),
-    root: Option(String),
+    root: Option(v1.Cid),
   )
 }
 
@@ -227,7 +228,7 @@ fn box_decoder() -> decode.Decoder(Box) {
   use id <- decode.field(1, decode.string)
   use name <- decode.field(2, decode.optional(decode.string))
   use seq <- decode.field(3, decode.optional(decode.int))
-  use root <- decode.field(4, decode.optional(decode.string))
+  use root <- decode.field(4, decode.optional(schema.cid_decoder()))
   decode.success(Box(organisation:, id:, name:, seq:, root:))
 }
 
@@ -258,12 +259,12 @@ ORDER BY latest_event_seq DESC"
 }
 
 pub type Revision {
-  Revision(seq: Int, root: String)
+  Revision(seq: Int, root: v1.Cid)
 }
 
 fn revision_decoder() -> decode.Decoder(Revision) {
   use seq <- decode.field(0, decode.int)
-  use root <- decode.field(1, decode.string)
+  use root <- decode.field(1, schema.cid_decoder())
   decode.success(Revision(seq:, root:))
 }
 
