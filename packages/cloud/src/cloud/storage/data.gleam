@@ -43,7 +43,7 @@ pub type Event {
   )
   Fetched(
     terminal_id: String,
-    base: Int,
+    base: Option(Int),
     result: Result(response.Response(BitArray), String),
   )
 }
@@ -112,7 +112,7 @@ fn to_row(
       terminal_id,
       "fetched",
       json.object([
-        #("base", json.int(base)),
+        #("base", json.nullable(base, json.int)),
         #("result", {
           let #(key, rest) = case result {
             Ok(response) -> #("ok", [

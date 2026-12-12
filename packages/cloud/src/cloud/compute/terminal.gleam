@@ -6,6 +6,7 @@
 // filesystem in touch grass should be somewhere else, maybe unixfs
 import cloud/compute/box
 import cloud/compute/execute
+import cloud/compute/file_system
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
@@ -27,7 +28,6 @@ import gleam/http/request
 import gleam/http/response
 import gleam/httpc
 import gleam/io
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
@@ -58,7 +58,6 @@ pub type Error {
   ConcurrencyCheckFailed(head: Int, cursor: Int)
   Busy
   DatabaseError(pog.QueryError)
-  ContentStoreError(String)
 }
 
 /// Code that is checked, ready to run.
@@ -132,7 +131,7 @@ fn lookup_type(reference, dir, visited, cached, root, context) {
 
 fn load_module(path, visited, cached, root, context) {
   use bytes <- result.try(
-    case storage.run(context, mfs.read(root, unixfs_path_segments(path))) {
+    case storage.run(context, file_system.read(root, path)) {
       Ok(Ok(bytes)) -> Ok(bytes)
       _ -> Error(Nil)
     },
@@ -163,11 +162,6 @@ fn load_module(path, visited, cached, root, context) {
 
     [_, ..] -> Error(Nil)
   }
-}
-
-fn unixfs_path_segments(path) -> List(String) {
-  // TODO remove this list.filter and split to somewhere better
-  string.split(path, "/") |> list.filter(fn(part) { part != "" })
 }
 
 fn pure_loop(return, cached) {
@@ -342,8 +336,7 @@ fn write_file(input, from, root: mfs.Entry, context: storage.Context) {
   let write_file.Input(path:, contents:) = input
   // TODO fix invalid paths absolutly should not crash. TODO use the type safe property testing to check this
   let assert Ok(path) = resolve_path(from, path)
-  let path = unixfs_path_segments(path)
-  case storage.run(context, mfs.write(root, path, contents)) {
+  case storage.run(context, file_system.write(root, path, contents)) {
     Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), root)
     // In error resume without root as no change to root.
     // A single resume with root is probably simpler
@@ -477,36 +470,25 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           True -> Error(Busy)
         })
         // The box can move in the background
-        use base <- result.try(
-          box.latest(context, box_id) |> result.map_error(BoxError),
+        use head <- result.try(
+          box.head(context, box_id) |> result.map_error(BoxError),
         )
+        let #(base, _, root) = head
 
-        use root <- result.try(
-          case base {
-            Some(data.Revision(root: cid, ..)) ->
-              storage.run(context, mfs.get(cid))
-            None -> Ok(mfs.Directory([]))
-          }
-          |> result.map_error(ContentStoreError),
-        )
-        // Result is ignored handled by the process.send(reply)
-        // First event is always attached
-        // TODO source should be commited as AST because that is stable
         use #(source, cached) <- result.try(check(code, root, context))
 
-        let b = option.map(base, fn(r) { r.seq })
-        let event = data.CodeSubmitted(terminal_id:, base: b, code:)
+        let event = data.CodeSubmitted(terminal_id:, base:, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
         use row <- result.try(
           storage.append_event(context, event, Some(previous))
           |> result.map_error(DatabaseError),
         )
-        Ok(#(source, base, cached, root, row))
+        Ok(#(source, head, cached, row))
       }
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, base, cached, root, row)) -> {
+        Ok(#(source, #(base, base_cid, root), cached, row)) -> {
           process.send(reply, Ok(row.seq))
           let #(result, updated) = run(source, root, context, cached)
           // TODO this is where we create a continue function but week need to always pass around a revision
@@ -514,19 +496,19 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
 
           // head is the revision of the box after merge and commit, or if no change at time of last reading.
           let #(merged, root) = case updated == root {
-            True -> #(
-              // seq is the box after merging and committing
-              option.map(base, fn(rev) { rev.seq }),
-              // cid is the filesystem cid before merging
-              option.map(base, fn(rev) { rev.root }),
-            )
+            True -> #(base, base_cid)
             False -> {
               let assert Ok(stored) = storage.run(context, mfs.put(updated))
-              // It's correct to return stored.cid as the root is before merge
-              // TODO this should return the cid
-              let b = option.map(base, fn(rev) { rev.root })
               let assert Ok(new) =
-                box.publish_revision(context, hub, box_id, b, stored.cid, 3)
+                box.publish_revision(
+                  context,
+                  hub,
+                  box_id,
+                  base_cid,
+                  stored.cid,
+                  3,
+                )
+              // The checkpoint records the terminal's root before merging.
               #(Some(new.seq), Some(stored.cid))
             }
           }
@@ -549,7 +531,6 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
             )
           }
 
-          // TODO don't save box event if no fs root
           // modified
           let event =
             data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
@@ -584,21 +565,13 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     Fetched(pid, result) -> {
       case task {
         Some(#(task, env, k)) if pid == task -> {
-          let base = case box.latest(context, box_id) {
-            Ok(Some(data.Revision(seq:, ..))) -> seq
-            // TODO not on the zero
-            Ok(None) -> 0
-            Error(_) -> panic
-          }
+          let assert Ok(#(base, _, root)) = box.head(context, box_id)
 
           let event = data.Fetched(terminal_id:, base:, result:)
           let assert Ok(_row) =
             storage.append_event(context, event, Some(previous))
           // let cached = todo as "needed from inference"
           let cached = dict.new()
-          // TODO real root
-
-          let root = mfs.Directory([])
           let #(_result, _updated) =
             block.resume(fetch.encode(result), env, k)
             |> run_loop(root, context, cached)

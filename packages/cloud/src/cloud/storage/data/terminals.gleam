@@ -45,10 +45,13 @@ ORDER BY seq"
 
 pub type Event {
   Attached(box_id: String)
-  // TODO rename as source
+  // TODO source should be commited as AST because that is stable
   CodeSubmitted(base: Option(Int), code: String)
   CheckpointCommitted(root: Option(v1.Cid), merged: Option(Int), next: Next)
-  Fetched(base: Int, result: Result(response.Response(BitArray), String))
+  Fetched(
+    base: Option(Int),
+    result: Result(response.Response(BitArray), String),
+  )
 }
 
 pub type Next {
@@ -130,7 +133,7 @@ fn event_decoder(kind) {
       decode.success(CheckpointCommitted(root:, merged:, next:))
     }
     "fetched" -> {
-      use base <- decode.field("base", decode.int)
+      use base <- decode.field("base", decode.optional(decode.int))
       use result <- decode.field("result", {
         use key <- decode.field("key", decode.string)
         decode.field(
