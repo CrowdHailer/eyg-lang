@@ -1,7 +1,6 @@
 //// Discord automations, checked and evaluated once at startup.
 
 import cloud/compute/execute
-import cloud/compute/file_system
 import cloud/discord/event as discord
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug
@@ -110,22 +109,4 @@ pub fn run(
     state,
     files,
   )
-}
-
-/// Execute at the Discord polling hook. File state lasts for this event; the
-/// reference cache and configured workspace secrets are retained by the client.
-pub fn run_all(triggers, channel_name, event, state, policy, emit) {
-  let assert Ok(empty) = execute.files(file_system.empty(), state)
-  let #(state, _) =
-    list.fold(triggers, #(state, empty), fn(acc, trigger) {
-      let #(state, files) = acc
-      let #(outcome, state, files) =
-        run(trigger, channel_name, event, state, policy, files, emit)
-      case outcome {
-        Ok(Nil) -> Nil
-        Error(reason) -> emit(execute.StandardError(reason))
-      }
-      #(state, files)
-    })
-  state
 }

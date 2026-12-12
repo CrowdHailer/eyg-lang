@@ -82,7 +82,12 @@ pub fn get_entry(request, cid, path, context) {
   let context = storage.new(context.conn, organisation, context.bucket)
   case file_system.parse_root(cid) {
     Ok(root) ->
-      case storage.run(context, mfs.read_entry(root, path)) {
+      case
+        storage.run(context, {
+          use root <- mfs.then(mfs.get(root))
+          mfs.read_entry(root, path)
+        })
+      {
         Ok(Ok(entry)) -> {
           let content_type = case entry {
             mfs.File(_) -> "application/octet-stream"
@@ -113,9 +118,7 @@ pub fn write_file(request, ref, path, context: context.Context) {
 pub fn delete(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
   let store = storage.new(context.conn, organisation, context.bucket)
-  box_response(
-    compute.edit_file(store, context.hub, ref, compute.delete(_, path)),
-  )
+  box_response(compute.edit_file(store, context.hub, ref, mfs.delete(_, path)))
 }
 
 fn box_response(result) {

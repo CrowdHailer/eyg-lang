@@ -123,11 +123,11 @@ fn do_try_each(
 /// Replace a file, or create it if only the final path component is missing.
 /// Missing parents return Enoent, directories cannot be overwritten.
 pub fn write(
-  root: Option(Entry),
+  root: Entry,
   path: List(String),
   contents: BitArray,
 ) -> Effect(Result(Entry, FileError)) {
-  update(root, path, Reject, fn(entry) {
+  update(Some(root), path, Reject, fn(entry) {
     case entry {
       Some(Directory(_)) -> Error(simplifile.Eisdir)
       Some(File(_)) | None -> Ok(File(contents))
@@ -137,11 +137,11 @@ pub fn write(
 
 /// Append bytes to a file, creating it if only the final component is missing.
 pub fn append(
-  root: Option(Entry),
+  root: Entry,
   path: List(String),
   contents: BitArray,
 ) -> Effect(Result(Entry, FileError)) {
-  update(root, path, Reject, fn(entry) {
+  update(Some(root), path, Reject, fn(entry) {
     case entry {
       Some(Directory(_)) -> Error(simplifile.Eisdir)
       Some(File(existing)) -> Ok(File(<<existing:bits, contents:bits>>))
@@ -152,10 +152,10 @@ pub fn append(
 
 /// Create an empty directory. Parents must exist.
 pub fn make_directory(
-  root: Option(Entry),
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(Entry, FileError)) {
-  update(root, path, Reject, fn(entry) {
+  update(Some(root), path, Reject, fn(entry) {
     case entry {
       Some(_) -> Error(simplifile.Eexist)
       None -> Ok(Directory([]))
@@ -166,10 +166,10 @@ pub fn make_directory(
 /// Ensure a directory exists, creating missing parents.
 /// Existing directories and their contents are preserved.
 pub fn make_directory_all(
-  root: Option(Entry),
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(Entry, FileError)) {
-  update(root, path, CreateDirectories, fn(entry) {
+  update(Some(root), path, CreateDirectories, fn(entry) {
     case entry {
       None -> Ok(Directory([]))
       Some(Directory(links)) -> Ok(Directory(links))
@@ -181,13 +181,13 @@ pub fn make_directory_all(
 /// Delete a file, or a directory and everything in it.
 /// The root cannot be deleted.
 pub fn delete(
-  root: Option(Entry),
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(Entry, FileError)) {
   case list.reverse(path) {
     [] -> Done(Error(simplifile.Ebusy))
     [name, ..parent] ->
-      update(root, list.reverse(parent), Reject, fn(entry) {
+      update(Some(root), list.reverse(parent), Reject, fn(entry) {
         case entry {
           Some(Directory(links)) ->
             case link_by_name(links, name) {
@@ -206,16 +206,18 @@ pub fn delete(
 
 /// Read the file or directory at a path.
 pub fn read_entry(
-  root: v1.Cid,
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(Entry, FileError)) {
-  use entry <- Get(root)
-  case entry, path {
-    _, [] -> Done(Ok(entry))
+  case root, path {
+    _, [] -> Done(Ok(root))
     File(_), _ -> Done(Error(simplifile.Enotdir))
     Directory(links), [name, ..rest] ->
       case link_by_name(links, name) {
-        Ok(link) -> read_entry(link.cid, rest)
+        Ok(link) -> {
+          use entry <- Get(link.cid)
+          read_entry(entry, rest)
+        }
         Error(_) -> Done(Error(simplifile.Enoent))
       }
   }
@@ -223,7 +225,7 @@ pub fn read_entry(
 
 /// Read the contents of a directory.
 pub fn read_directory(
-  root: v1.Cid,
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(List(unixfs.Link), FileError)) {
   use entry <- then(read_entry(root, path))
@@ -236,7 +238,7 @@ pub fn read_directory(
 
 /// Read the complete contents of a file. Reading a directory returns Eisdir.
 pub fn read(
-  root: v1.Cid,
+  root: Entry,
   path: List(String),
 ) -> Effect(Result(BitArray, FileError)) {
   use entry <- then(read_entry(root, path))

@@ -5,6 +5,7 @@ import cloud/compute
 import gleam/bool
 import gleam/int
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import howdy/controller
 
@@ -57,7 +58,8 @@ fn fs_params(ctx, then) {
     server.reason(400, "Expected a file path"),
   )
   case int.parse(seq) {
-    Ok(n) if n >= 0 -> then(compute.Pointer(box_id, n), path)
+    Ok(0) -> then(compute.Pointer(box_id, None), path)
+    Ok(n) if n > 0 -> then(compute.Pointer(box_id, Some(n)), path)
     _ -> server.reason(400, "seq must be a number")
   }
 }

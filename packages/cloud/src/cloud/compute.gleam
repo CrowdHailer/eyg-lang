@@ -67,7 +67,7 @@ import cloud/storage
 import cloud/storage/data
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
 import ogre/origin
@@ -78,10 +78,8 @@ import unixfs/mfs
 import youid/uuid
 
 /// A box and its filesystem revision. Sequence 0 is the empty starting state.
-/// 
-/// Gets created with sequence 0 if a box is named but not created
 pub type Pointer {
-  Pointer(id: String, sequence: Int)
+  Pointer(id: String, sequence: Option(Int))
 }
 
 const publish_attempts = 10
@@ -115,13 +113,20 @@ pub fn edit_file(
   context: storage.Context,
   hub: origin.Origin,
   ref: Pointer,
-  action: fn(mfs.Entry) -> mfs.Effect(Result(v1.Cid, simplifile.FileError)),
+  action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
 ) -> Result(data.Revision, box.BoxError) {
-  use base <- result.try(base_root(context, ref))
+  // box.head calls the Blob store
+  use base <- result.try(box.head(context, ref.id))
+  use Nil <- result.try(case base.0 == ref.sequence {
+    True -> Ok(Nil)
+    False -> Error(box.Conflict)
+  })
   use prepared <- result.try(
     storage.run(context, {
-      use root <- mfs.then(root(base))
-      action(root)
+      use updated <- mfs.then(action(base.2))
+      use updated <- mfs.try(updated)
+      use stored <- mfs.Put(updated)
+      mfs.Done(Ok(stored.cid))
     })
     |> result.map_error(box.Failed),
   )
@@ -130,70 +135,19 @@ pub fn edit_file(
       box.Invalid([simplifile.describe_error(error)])
     }),
   )
-  box.publish_revision(context, hub, ref.id, base, ours, publish_attempts)
+
+  box.publish_revision(context, hub, ref.id, base.1, ours, publish_attempts)
 }
 
-/// Returns a cid not an entity as the MFS merge API takes cids
-fn base_root(context, ref: Pointer) {
-  case ref.sequence {
-    0 -> {
-      // TODO test no blobs published if box doesn't exist
-      use box <- result.try(
-        storage.get_box(context, ref.id)
-        |> result.map_error(box.database_error),
-      )
-      case box {
-        Some(_) -> Ok(None)
-        // TODO separate missing box from missing revision
-        None -> Error(box.Missing)
-      }
-    }
-    // This is just a shortcut to not query the DB twice.
-    // seq, Some(head) if seq == head.seq -> Ok(Some(head.root))
-    seq -> {
-      use revision <- result.try(
-        storage.get_box_revision(context, ref.id, seq)
-        |> result.map_error(box.database_error),
-      )
-      case revision {
-        Some(revision) -> Ok(Some(revision.root))
-        None -> Error(box.Missing)
-      }
-    }
-  }
-}
-
-fn root(base) {
-  case base {
-    None -> mfs.Done(mfs.Directory([]))
-    Some(root) -> mfs.Get(root, mfs.Done)
-  }
-}
-
-pub fn write(root, path, bytes) {
+pub fn write(
+  root: mfs.Entry,
+  path: List(String),
+  bytes: BitArray,
+) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)) {
   let parents = list.take(path, list.length(path) - 1)
-  use root <- mfs.then(mfs.make_directory_all(Some(root), parents))
+  use root <- mfs.then(mfs.make_directory_all(root, parents))
   use root <- mfs.try(root)
-  use edited <- mfs.then(mfs.write(Some(root), path, bytes))
-
-  use edited <- mfs.try(edited)
-  use stored <- mfs.Put(edited)
-  mfs.Done(Ok(stored.cid))
-}
-
-pub fn delete(root, path) {
-  use edited <- mfs.then(mfs.delete(Some(root), path))
-
-  use edited <- mfs.try(edited)
-  use stored <- mfs.Put(edited)
-  mfs.Done(Ok(stored.cid))
-}
-
-/// Start an unbounded terminal.
-/// Every terminal belongs to exactly one box. Starting a terminal without selecting a box creates an unnamed box.
-/// POST /terminals
-pub fn start_terminal(_organisation: String) {
-  panic as "unimplemented"
+  mfs.write(root, path, bytes)
 }
 
 /// Create a new terminal attached to the given box.
@@ -206,7 +160,7 @@ pub fn attach_terminal(
   let terminal_id = uuid.to_string(uuid.v4())
   let event = data.TerminalAttached(terminal_id:, box_id:)
   case storage.append_event(context, event, None) {
-    Ok(row) -> Ok(Pointer(terminal_id, sequence: row.seq))
+    Ok(row) -> Ok(Pointer(terminal_id, sequence: Some(row.seq)))
     Error(reason) -> Error(box.database_error(reason))
   }
 }

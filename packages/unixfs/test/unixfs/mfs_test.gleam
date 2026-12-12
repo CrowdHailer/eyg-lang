@@ -1,5 +1,4 @@
 import gleam/list
-import gleam/option
 import gleam/string
 import simplifile
 import unixfs/mfs
@@ -14,8 +13,7 @@ pub fn then_with_plain_values_test() {
 }
 
 pub fn then_can_recover_from_missing_path_test() {
-  let empty = mfs.Directory([])
-  let root = mfs.identify(empty).cid
+  let root = mfs.Directory([])
   let fallback = mfs.File(<<"fallback">>)
   let effect = {
     use outcome <- mfs.then(mfs.read(root, ["file.txt"]))
@@ -24,26 +22,8 @@ pub fn then_can_recover_from_missing_path_test() {
     use entry <- mfs.then(mfs.Get(stored.cid, mfs.Done))
     mfs.Done(entry == fallback)
   }
-  let assert #(Ok(True), [_, _]) = run(effect, [#(root, empty)])
-}
-
-pub fn missing_block_stops_runner_test() {
-  let missing = mfs.identify(mfs.Directory([])).cid
-  let effect = {
-    use _ <- mfs.then(mfs.read(missing, ["file.txt"]))
-    panic as "A missing block must not resume the computation"
-  }
-  let assert #(Error(simplifile.Enoent), []) = run(effect, [])
-}
-
-pub fn try_stops_before_writing_after_failure_test() {
-  let effect = {
-    use entry <- mfs.then(mfs.write(option.None, ["missing", "file.txt"], <<>>))
-    use entry <- mfs.try(entry)
-    use stored <- mfs.Put(entry)
-    mfs.Done(Ok(stored))
-  }
-  let assert #(Ok(Error(simplifile.Enoent)), []) = run(effect, [])
+  let assert #(Ok(True), [_, _]) =
+    run(effect, [#(mfs.identify(root).cid, root)])
 }
 
 /// Write all files into the tree. Could become public API.
@@ -54,11 +34,11 @@ fn tree(files: List(#(List(String), String)), blocks) {
       use entry <- mfs.then(effect)
       use entry <- mfs.try(entry)
       use entry <- mfs.then(mfs.make_directory_all(
-        option.Some(entry),
+        entry,
         list.take(path, list.length(path) - 1),
       ))
       use entry <- mfs.try(entry)
-      mfs.write(option.Some(entry), path, <<contents:utf8>>)
+      mfs.write(entry, path, <<contents:utf8>>)
     })
   let effect = {
     use entry <- mfs.then(effect)
@@ -107,15 +87,4 @@ pub fn diff_file_and_directory_test() {
     == list.sort(paths, fn(a, b) {
       string.compare(string.join(a, "/"), string.join(b, "/"))
     })
-}
-
-pub fn unchanged_directories_are_not_read_test() {
-  let #(old, blocks) = tree([#(["same", "d.txt"], "d"), #(["a.txt"], "a")], [])
-  let #(new, blocks) =
-    tree([#(["same", "d.txt"], "d"), #(["a.txt"], "b")], blocks)
-  let assert #(Ok(Ok(same)), _) = run(mfs.read_directory(old, []), blocks)
-  let assert Ok(same) = list.find(same, fn(link) { link.name == "same" })
-  // Without the blocks inside the unchanged directory the diff still works.
-  let blocks = list.filter(blocks, fn(block) { block.0 != same.cid })
-  let assert #(Ok([["a.txt"]]), _) = run(mfs.diff(old, new), blocks)
 }

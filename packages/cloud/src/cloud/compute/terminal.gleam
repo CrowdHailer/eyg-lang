@@ -69,7 +69,11 @@ pub type Node =
 /// Code cannot refer to packages or files yet.
 /// check within a root
 /// check.check_module from the mfs package assumes all the files are loaded into memory already
-pub fn check(code: String, root, context) -> Result(_, Error) {
+fn check(
+  code: String,
+  root: mfs.Entry,
+  context: storage.Context,
+) -> Result(_, Error) {
   use source <- result.try(
     source.parse(code, source.Inline) |> result.map_error(SyntaxError),
   )
@@ -210,19 +214,19 @@ type RunSegmentResult {
 /// It is always returned because writing the same content to an existing file changes nothing.
 fn run(
   source: Node,
-  root,
+  root: mfs.Entry,
   context,
   cached,
-) -> #(RunSegmentResult, Option(mfs.Entry)) {
+) -> #(RunSegmentResult, mfs.Entry) {
   run_loop(block.execute(source, []), root, context, cached)
 }
 
 fn run_loop(
   return,
-  root,
+  root: mfs.Entry,
   context,
   cached,
-) -> #(RunSegmentResult, Option(mfs.Entry)) {
+) -> #(RunSegmentResult, mfs.Entry) {
   case return {
     Ok(#(value, _scope)) -> #(
       Finished(Ok(
@@ -273,7 +277,7 @@ fn run_loop(
 
 pub type Effect {
   Resume(value: state.Value(source.Location))
-  ResumeWithRoot(value: state.Value(source.Location), root: Option(mfs.Entry))
+  ResumeWithRoot(value: state.Value(source.Location), root: mfs.Entry)
   Fetch(request: request.Request(BitArray))
   Unimplemented
 }
@@ -332,24 +336,20 @@ fn random(max) {
   Resume(random.encode(random.sync(max)))
 }
 
-fn write_file(input, from, root, context) {
+/// All file operations take an mfs.Entry, not Option.
+/// The caller is expected to check if any changes occurs,
+/// therefore returning an empty directory for a box which has never had a file operation won't write file system events.
+fn write_file(input, from, root: mfs.Entry, context: storage.Context) {
   let write_file.Input(path:, contents:) = input
   // TODO fix invalid paths absolutly should not crash. TODO use the type safe property testing to check this
   let assert Ok(path) = resolve_path(from, path)
   let path = unixfs_path_segments(path)
-  case
-    storage.run(
-      context,
-      mfs.write(Some(option.unwrap(root, mfs.Directory([]))), path, contents),
-    )
-  {
-    Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), Some(root))
+  case storage.run(context, mfs.write(root, path, contents)) {
+    Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), root)
+    // In error resume without root as no change to root.
+    // A single resume with root is probably simpler
     Ok(Error(reason)) ->
-      ResumeWithRoot(
-        write_file.encode(Error(simplifile.describe_error(reason))),
-        // leave root as is which may be nothing
-        root,
-      )
+      Resume(write_file.encode(Error(simplifile.describe_error(reason))))
     Error(_) -> panic as "blob store failing"
   }
 }
@@ -478,67 +478,57 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           True -> Error(Busy)
         })
         // The box can move in the background
-        use snapshot <- result.try(
+        use base <- result.try(
           box.latest(context, box_id) |> result.map_error(BoxError),
         )
 
-        let base =
-          option.unwrap(
-            snapshot,
-            data.Revision(seq: 0, root: file_system.empty_dir()),
-          )
-        let optional_cid = option.map(snapshot, fn(s) { s.root })
-
         use root <- result.try(
-          case snapshot {
+          case base {
             Some(data.Revision(root: cid, ..)) ->
-              storage.run(context, mfs.get(cid)) |> result.map(Some)
-            None -> Ok(None)
+              storage.run(context, mfs.get(cid))
+            None -> Ok(mfs.Directory([]))
           }
           |> result.map_error(ContentStoreError),
         )
         // Result is ignored handled by the process.send(reply)
         // First event is always attached
-        use #(source, cached) <- result.try(check(code, base.root, context))
+        // TODO source should be commited as AST because that is stable
+        use #(source, cached) <- result.try(check(code, root, context))
 
-        let event = data.CodeSubmitted(terminal_id:, base: base.seq, code:)
+        let b = option.map(base, fn(r) { r.seq })
+        let event = data.CodeSubmitted(terminal_id:, base: b, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
         use row <- result.try(
           storage.append_event(context, event, Some(previous))
           |> result.map_error(DatabaseError),
         )
-        Ok(#(source, base, cached, root, row, optional_cid))
+        Ok(#(source, base, cached, root, row))
       }
       // Can end in a bad
 
       let state = case result {
-        Ok(#(source, base, cached, root, row, optional_cid)) -> {
+        Ok(#(source, base, cached, root, row)) -> {
           process.send(reply, Ok(row.seq))
           let #(result, updated) = run(source, root, context, cached)
           // TODO this is where we create a continue function but week need to always pass around a revision
           // Outcome is saved as a string because we don't need that value going forward
-          // TODO source should be commited as AST because that is stable
 
-          // save with the latest box
-          // update filesystem/then is the process of using a transaction
-          // TODO equivalent of publish
-
-          let #(root, merged) = case updated == root {
-            True -> #(base.root, base.seq)
+          // head is the revision of the box after merge and commit, or if no change at time of last reading.
+          let #(merged, root) = case updated == root {
+            True -> #(
+              // seq is the box after merging and committing
+              option.map(base, fn(rev) { rev.seq }),
+              // cid is the filesystem cid before merging
+              option.map(base, fn(rev) { rev.root }),
+            )
             False -> {
-              let assert Some(updated) = updated
               let assert Ok(stored) = storage.run(context, mfs.put(updated))
               // It's correct to return stored.cid as the root is before merge
-              let assert Ok(row) =
-                box.publish_revision(
-                  context,
-                  hub,
-                  box_id,
-                  optional_cid,
-                  stored.cid,
-                  3,
-                )
-              #(stored.cid, row.seq)
+              // TODO this should return the cid
+              let b = option.map(base, fn(rev) { rev.root })
+              let assert Ok(new) =
+                box.publish_revision(context, hub, box_id, b, stored.cid, 3)
+              #(Some(new.seq), Some(stored.cid))
             }
           }
           let #(next, task) = case result {
@@ -561,6 +551,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           }
 
           // TODO don't save box event if no fs root
+          // modified
           let event =
             data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
           let task =
@@ -596,6 +587,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         Some(#(task, env, k)) if pid == task -> {
           let base = case box.latest(context, box_id) {
             Ok(Some(data.Revision(seq:, ..))) -> seq
+            // TODO not on the zero
             Ok(None) -> 0
             Error(_) -> panic
           }
@@ -607,7 +599,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           let cached = dict.new()
           // TODO real root
 
-          let root = Some(mfs.Directory([]))
+          let root = mfs.Directory([])
           let #(_result, _updated) =
             block.resume(fetch.encode(result), env, k)
             |> run_loop(root, context, cached)

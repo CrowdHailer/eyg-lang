@@ -28,8 +28,8 @@ pub type Event {
   // 
   // Use attached because a terminal can exist outside a box.
   TerminalAttached(terminal_id: String, box_id: String)
-  // TODO should box_id and base be combined into a pointer?
-  CodeSubmitted(terminal_id: String, base: Int, code: String)
+
+  CodeSubmitted(terminal_id: String, base: Option(Int), code: String)
   // TODO what was committed Execution/Changes/Outcome
   // Is action or next better
   // root is the file system after execution
@@ -37,8 +37,8 @@ pub type Event {
   // TODO add transaction id to data or providence to file changes
   CheckpointCommitted(
     terminal_id: String,
-    root: v1.Cid,
-    merged: Int,
+    root: Option(v1.Cid),
+    merged: Option(Int),
     next: terminals.Next,
   )
   Fetched(
@@ -91,15 +91,18 @@ fn to_row(
       "terminal",
       terminal_id,
       "code_submitted",
-      json.object([#("base", json.int(base)), #("code", json.string(code))]),
+      json.object([
+        #("base", json.nullable(base, json.int)),
+        #("code", json.string(code)),
+      ]),
     )
     CheckpointCommitted(terminal_id:, root:, merged:, next:) -> #(
       "terminal",
       terminal_id,
       "checkpoint_committed",
       json.object([
-        #("merged", json.int(merged)),
-        #("root", json.string(v1.to_string(root))),
+        #("merged", json.nullable(merged, json.int)),
+        #("root", json.nullable(root, fn(r) { json.string(v1.to_string(r)) })),
         #("next", terminals.next_to_json(next)),
       ]),
     )
