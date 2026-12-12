@@ -68,6 +68,20 @@ The chat replies to one message at a time, a message sent while it is replying i
 | `POST /chats/:id/messages` with `{message}` | `202` when the chat starts replying |
 | `POST /chats/:id/cancel` | `204`, the reply stops and the code running in its terminal is halted |
 
+## Schedules
+
+A named box runs code on a schedule from its configuration, the `/_box/config.eyg` module,
+so schedules are made and changed by writing that file and the box only accepts them if they type check.
+Each field of `schedules` is a schedule, with a `cron` expression in UTC and a `run` function called with an empty record.
+
+```eyg
+{schedules: {hacker_news: {cron: "7 8 * * *", run: import "../hn.eyg"}}}
+```
+
+Each run is the code of an ephemeral terminal of its own in the box, it is listed with the terminals of the box.
+A schedule first runs the next time its cron expression matches, a run missed while the service was stopped runs once when it starts again.
+See `cloud/compute/schedule.gleam`.
+
 ## Connections
 
 Data sources that are cached/pulled
