@@ -5,6 +5,7 @@ import cloud/storage/data/chats
 import cloud/storage/data/members
 import cloud/storage/data/organisations
 import cloud/storage/data/providers
+import cloud/storage/data/schedules
 import cloud/storage/data/secrets
 import cloud/storage/data/terminals
 import cloud/storage/data/users
@@ -122,6 +123,38 @@ pub fn box_terminals(conn, organisation, box_id) {
   |> result.map(fn(returned) { returned.rows })
 }
 
+/// The named boxes of every organisation.
+pub fn all_named_boxes(conn) {
+  box.all_named_boxes()
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The latest event of a schedule of a box, if it was seen.
+pub fn get_schedule(conn, organisation, box_id, name) {
+  schedules.latest(organisation, schedules.id(box_id, name))
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+/// A schedule of a box is an entity of its own, its id is the box and the schedule's name.
+pub fn append_schedule_event(
+  conn,
+  organisation,
+  event,
+  box_id,
+  name,
+  previous,
+) {
+  organisations.EntityEvent(
+    entity_type: "schedule",
+    entity_id: schedules.id(box_id, name),
+    kind: schedules.event_kind(event),
+    payload: schedules.event_to_json(event),
+  )
+  |> append_event(conn, organisation, _, previous)
+}
+
 /// The chats started in a box, the most recently started first.
 pub fn box_chats(conn, organisation, box_id) {
   chats.for_box(organisation, box_id)
@@ -150,6 +183,14 @@ pub fn terminal_history(conn, organisation, terminal_id) {
   terminals.history(organisation, terminal_id)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+/// Whether a query failed because another writer extended the same version of an entity first.
+pub fn is_conflict(error: pog.QueryError) -> Bool {
+  case error {
+    pog.ConstraintViolated(constraint: "entity_version_conflict", ..) -> True
+    _ -> False
+  }
 }
 
 pub fn append_terminal_event(conn, organisation, event, terminal_id, previous) {

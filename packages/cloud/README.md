@@ -65,6 +65,20 @@ A message sent while the chat is replying steers it, the llm is given it with th
 | `POST /chats/:id/abort` | `200` with the status, the reply stops and the code of its tool calls is halted |
 | `POST /chats/:id/retry` | `200` with the status, the request of a reply that failed is made again |
 
+## Schedules
+
+A named box runs code on a schedule from its configuration, the `/_box/config.eyg` module,
+so schedules are made and changed by writing that file and the box only accepts them if they type check.
+Each field of `schedules` is a schedule, with a `cron` expression in UTC and a `run` function called with an empty record.
+
+```eyg
+{schedules: {hacker_news: {cron: "7 8 * * *", run: import "../hn.eyg"}}}
+```
+
+Each run is the code of an ephemeral terminal of its own in the box, it is listed with the terminals of the box.
+A schedule first runs the next time its cron expression matches, a run missed while the service was stopped runs once when it starts again.
+See `cloud/compute/schedule.gleam`.
+
 ## Connections
 
 Data sources that are cached/pulled
