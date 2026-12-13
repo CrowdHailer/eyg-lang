@@ -63,7 +63,7 @@ Auto resolution of relative imports is a hidden side-effect.
 It relies on the location of the caller in a file system without that being reflected in the type system.
 
 EYG always favours explicitness.
-Making the `CWD` effect explicit forces a program to disclose it if relies on the concept of a location in the filesystem.
+Making the `CWD` effect explicit forces a program to disclose it if it relies on the concept of a location in the filesystem.
 It is possible to systems to expose filesystem effects without a `CWD` effect.
 
 Currently imports are resolved relative to source directory.
@@ -89,7 +89,7 @@ let source = perform Source({})
 }
 ```
 
-At the top level `CWD` is unavailabe and in the script function `Source` is unavailable.
+At the top level `CWD` is unavailable and in the script function `Source` is unavailable.
 This might be better but doesn't increase expressive power at all.
 It also doesn't match perfectly with imports because imports can be used in the script function but are still source relative.
 

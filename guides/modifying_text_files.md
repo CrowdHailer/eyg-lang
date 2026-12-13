@@ -22,7 +22,7 @@ match edit.write_text({path: "./notes.txt", text: "first draft\n"}) {
 
 ## Patch a file
 
-Find and replace all occurances of a string within a file.
+Find and replace all occurrences of a string within a file.
 
 ```eyg
 let edit = import "../eyg_packages/edit/index.eyg"

@@ -14,7 +14,7 @@ For behaviour that varies between runtime use effect.
 Conventions:
 
 - `{}` is the unit record.
-- Fallible builtins (e.g. `!string_from_binary`, `!int_parse`) return a `Ok(vale) | Error(reason)`.
+- Fallible builtins (e.g. `!string_from_binary`, `!int_parse`) return a `Ok(value) | Error(reason)`.
 
 ## General
 
