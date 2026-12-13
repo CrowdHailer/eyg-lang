@@ -52,10 +52,13 @@ pub type Event {
     base: Option(Int),
     result: Result(response.Response(BitArray), String),
   )
+  Slept(base: Option(Int))
+  Halted
 }
 
 pub type Next {
   Fetch(request.Request(BitArray))
+  Sleep(Int)
   Concluded(Result(String, String))
 }
 
@@ -64,6 +67,9 @@ pub type Next {
 pub fn next_to_json(next: Next) {
   let #(key, rest) = case next {
     Fetch(_request) -> #("fetch", [])
+    Sleep(milliseconds) -> #("sleep", [
+      #("milliseconds", json.int(milliseconds)),
+    ])
     Concluded(result) -> #("concluded", {
       let #(key, rest) = case result {
         Ok(value) -> #("ok", [#("value", json.string(value))])
@@ -83,6 +89,10 @@ fn next_decoder() {
       case key {
         "fetch" ->
           decode.success(Fetch(request.new() |> request.set_body(<<>>)))
+        "sleep" -> {
+          use milliseconds <- decode.field("milliseconds", decode.int)
+          decode.success(Sleep(milliseconds))
+        }
         "concluded" -> {
           use key <- decode.field("key", decode.string)
           decode.field(
@@ -156,6 +166,11 @@ fn event_decoder(kind) {
       })
       decode.success(Fetched(base:, result:))
     }
+    "slept" -> {
+      use base <- decode.field("base", decode.optional(decode.int))
+      decode.success(Slept(base:))
+    }
+    "halted" -> decode.success(Halted)
     _ -> decode.failure(Attached(""), "terminal event kind")
   }
 }

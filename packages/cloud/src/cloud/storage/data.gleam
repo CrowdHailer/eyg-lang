@@ -46,6 +46,8 @@ pub type Event {
     base: Option(Int),
     result: Result(response.Response(BitArray), String),
   )
+  Slept(terminal_id: String, base: Option(Int))
+  Halted(terminal_id: String)
 }
 
 fn to_row(
@@ -124,6 +126,15 @@ fn to_row(
         }),
       ]),
     )
+    Slept(terminal_id:, base:) -> #(
+      "terminal",
+      terminal_id,
+      "slept",
+      json.object([
+        #("base", json.nullable(base, json.int)),
+      ]),
+    )
+    Halted(terminal_id) -> #("terminal", terminal_id, "halted", json.object([]))
   }
   InsertEvent(
     organisation:,

@@ -111,6 +111,36 @@ pub fn write_files_and_directories_in_new_box_test() {
   assert terminals.Concluded(Ok("Ok({})")) == next
 }
 
+pub fn halt_sleep_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+  let code = "perform Sleep(5000)"
+
+  let assert Ok(_seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  // GetStatus forces current processing to finish.
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([_attach, _submitted, commit]) =
+    storage.terminal_history(context, terminal_id)
+  assert status.head == commit.0
+  assert status.working
+  let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
+  assert None == merged
+
+  assert terminals.Sleep(5000) == next
+  let status = process.call(worker, 5000, terminal.Halt)
+  assert !status.working
+  let assert Ok([_attach, _submitted, _commit, halt]) =
+    storage.terminal_history(context, terminal_id)
+  assert terminals.Halted == halt.1
+  assert halt.0 == status.head
+}
+
 pub fn fetching_makes_terminal_busy_until_resumed_write_commits_test() {
   let context = helpers.context()
   let hub = helpers.hub()

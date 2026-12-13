@@ -47,6 +47,7 @@ import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/now
 import touch_grass/random
+import touch_grass/sleep
 import touch_grass/source
 import unixfs/mfs
 
@@ -198,6 +199,11 @@ type RunSegmentResult {
     env: state.Env(source.Location),
     k: state.Stack(source.Location),
   )
+  Sleeping(
+    milliseconds: Int,
+    env: state.Env(source.Location),
+    k: state.Stack(source.Location),
+  )
 }
 
 fn run_loop(
@@ -233,6 +239,7 @@ fn run_loop(
                   root,
                 )
                 Fetch(request:) -> #(Fetching(request, env, k), root)
+                Sleep(milliseconds:) -> #(Sleeping(milliseconds, env, k), root)
               }
             }
             Error(break) -> #(
@@ -258,6 +265,7 @@ pub type Effect {
   Resume(value: state.Value(source.Location))
   ResumeWithRoot(value: state.Value(source.Location), root: mfs.Entry)
   Fetch(request: request.Request(BitArray))
+  Sleep(milliseconds: Int)
   Unimplemented
 }
 
@@ -282,7 +290,7 @@ fn perform(effect: computer.Effect, from, root, context) {
     computer.ReadDirectory(path: _) -> Unimplemented
     computer.ReadFile(_) -> Unimplemented
     computer.Sign(_) -> Unimplemented
-    computer.Sleep(_) -> Unimplemented
+    computer.Sleep(milliseconds) -> sleep(milliseconds)
     computer.StandardError(_) -> Unimplemented
     computer.StandardIn -> Unimplemented
     computer.StandardOut(_) -> Unimplemented
@@ -313,6 +321,10 @@ fn now() {
 
 fn random(max) {
   Resume(random.encode(random.sync(max)))
+}
+
+fn sleep(milliseconds) {
+  Sleep(milliseconds:)
 }
 
 /// All file operations take an mfs.Entry, not Option.
@@ -348,6 +360,8 @@ pub type Message {
     task: process.Pid,
     result: Result(response.Response(BitArray), String),
   )
+  Slept(task: process.Pid)
+  Halt(reply: process.Subject(Status))
 }
 
 pub type Status {
@@ -365,6 +379,11 @@ pub fn submit_code(registry, context, hub, terminal_id, cursor, code) {
   process.call(worker, 5000, SubmitCode(_, cursor, code))
 }
 
+pub fn halt(registry, context, hub, terminal_id) {
+  let assert Ok(worker) = get_worker(registry, context, hub, terminal_id)
+  process.call(worker, 5000, Halt)
+}
+
 // Reki links to children and will shut them down if reki shuts them down
 fn get_worker(registry, context, hub, terminal_id) {
   reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
@@ -380,16 +399,18 @@ pub type Worker {
     id: String,
     box_id: String,
     previous: Int,
-    task: Option(
-      #(
-        process.Pid,
-        state.Env(source.Location),
-        state.Stack(source.Location),
-        dict.Dict(String, cache.Module(source.Location)),
-      ),
-    ),
+    task: Option(Task),
     context: storage.Context,
     hub: origin.Origin,
+  )
+}
+
+pub type Task {
+  Task(
+    pid: process.Pid,
+    env: state.Env(source.Location),
+    k: state.Stack(source.Location),
+    cached: dict.Dict(String, cache.Module(source.Location)),
   )
 }
 
@@ -434,10 +455,13 @@ fn do_replay(rest, seq, working) {
         terminals.CodeSubmitted(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
-            terminals.Fetch(_) -> True
+            terminals.Fetch(_) | terminals.Sleep(_) -> True
             terminals.Concluded(_) -> False
           }
-        terminals.Fetched(..) -> True
+        // CheckpointCommitted is busy because the next task is an external action for Fetch and Sleep
+        // Fetched and Slept are busy because work is continuing.
+        terminals.Fetched(..) | terminals.Slept(..) -> True
+        terminals.Halted -> False
       }
       do_replay(rest, seq, working)
     }
@@ -498,7 +522,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     }
     Fetched(pid, result) -> {
       case task {
-        Some(#(task, env, k, cached)) if pid == task -> {
+        Some(Task(task, env, k, cached)) if pid == task -> {
           let assert Ok(head) = box.head(context, box_id)
           let #(base, _, _) = head
 
@@ -511,6 +535,30 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         }
         _ -> actor.continue(state)
       }
+    }
+    Slept(pid) -> {
+      case task {
+        Some(Task(task, env, k, cached)) if pid == task -> {
+          let assert Ok(head) = box.head(context, box_id)
+          let #(base, _, _) = head
+
+          let event = data.Slept(terminal_id:, base:)
+          let assert Ok(row) =
+            storage.append_event(context, event, Some(previous))
+          block.resume(sleep.encode(Nil), env, k)
+          |> run_segment(state, row.seq, head, cached)
+          |> actor.continue
+        }
+        _ -> actor.continue(state)
+      }
+    }
+    Halt(reply:) -> {
+      // Halted doesn't need a base as there is no further working
+      let event = data.Halted(terminal_id:)
+      let assert Ok(row) = storage.append_event(context, event, Some(previous))
+      let state = Worker(..state, task: None, previous: row.seq)
+      process.send(reply, Status(working: False, head: state.previous))
+      actor.continue(state)
     }
   }
 }
@@ -532,6 +580,7 @@ fn run_segment(step, state: Worker, previous, head, cached) {
   let next = case result {
     Finished(outcome) -> terminals.Concluded(outcome)
     Fetching(request:, ..) -> terminals.Fetch(request)
+    Sleeping(milliseconds:, ..) -> terminals.Sleep(milliseconds)
   }
   let event = data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
   case storage.append_event(context, event, Some(previous)) {
@@ -545,7 +594,18 @@ fn run_segment(step, state: Worker, previous, head, cached) {
                 httpc.send_bits(request) |> result.map_error(string.inspect)
               process.send(self, Fetched(task: process.self(), result:))
             })
-          Some(#(pid, env, k, cached))
+          Some(Task(pid, env, k, cached))
+        }
+        Sleeping(milliseconds:, env:, k:) -> {
+          let pid =
+            process.spawn(fn() {
+              process.send_after(
+                self,
+                milliseconds,
+                Slept(task: process.self()),
+              )
+            })
+          Some(Task(pid, env, k, cached))
         }
       }
       Worker(..state, previous: row.seq, task:)

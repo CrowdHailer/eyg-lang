@@ -176,6 +176,11 @@ pub fn submit_code(
 
 /// Stop any work a terminal is currently doing.
 /// This commits an event into the terminal history so it is not restarted
-pub fn halt_terminal(_terminal_id: String) {
-  panic as "unimplemented"
+pub fn halt_terminal(
+  registry: reki.Registry(String, terminal.Message),
+  context: storage.Context,
+  hub: origin.Origin,
+  terminal_id: String,
+) -> terminal.Status {
+  terminal.halt(registry, context, hub, terminal_id)
 }
