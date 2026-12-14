@@ -491,10 +491,16 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
 
         use #(source, cached) <- result.try(check(code, root, context))
 
-        let event = data.CodeSubmitted(terminal_id:, base:, code:)
+        let event = terminals.CodeSubmitted(base:, code:)
         // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
         use row <- result.try(
-          storage.append_event(context, event, Some(previous))
+          data.append_terminal_event(
+            context.conn,
+            context.organisation,
+            event,
+            terminal_id,
+            Some(previous),
+          )
           |> result.map_error(DatabaseError),
         )
         Ok(#(source, head, cached, row))
@@ -526,9 +532,15 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           let assert Ok(head) = box.head(context, box_id)
           let #(base, _, _) = head
 
-          let event = data.Fetched(terminal_id:, base:, result:)
+          let event = terminals.Fetched(base:, result:)
           let assert Ok(row) =
-            storage.append_event(context, event, Some(previous))
+            data.append_terminal_event(
+              context.conn,
+              context.organisation,
+              event,
+              terminal_id,
+              Some(previous),
+            )
           block.resume(fetch.encode(result), env, k)
           |> run_segment(state, row.seq, head, cached)
           |> actor.continue
@@ -542,9 +554,15 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           let assert Ok(head) = box.head(context, box_id)
           let #(base, _, _) = head
 
-          let event = data.Slept(terminal_id:, base:)
+          let event = terminals.Slept(base:)
           let assert Ok(row) =
-            storage.append_event(context, event, Some(previous))
+            data.append_terminal_event(
+              context.conn,
+              context.organisation,
+              event,
+              terminal_id,
+              Some(previous),
+            )
           block.resume(sleep.encode(Nil), env, k)
           |> run_segment(state, row.seq, head, cached)
           |> actor.continue
@@ -554,8 +572,15 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     }
     Halt(reply:) -> {
       // Halted doesn't need a base as there is no further working
-      let event = data.Halted(terminal_id:)
-      let assert Ok(row) = storage.append_event(context, event, Some(previous))
+      let event = terminals.Halted
+      let assert Ok(row) =
+        data.append_terminal_event(
+          context.conn,
+          context.organisation,
+          event,
+          terminal_id,
+          Some(previous),
+        )
       let state = Worker(..state, task: None, previous: row.seq)
       process.send(reply, Status(working: False, head: state.previous))
       actor.continue(state)
@@ -582,8 +607,16 @@ fn run_segment(step, state: Worker, previous, head, cached) {
     Fetching(request:, ..) -> terminals.Fetch(request)
     Sleeping(milliseconds:, ..) -> terminals.Sleep(milliseconds)
   }
-  let event = data.CheckpointCommitted(terminal_id:, root:, merged:, next:)
-  case storage.append_event(context, event, Some(previous)) {
+  let event = terminals.CheckpointCommitted(root:, merged:, next:)
+  case
+    data.append_terminal_event(
+      context.conn,
+      context.organisation,
+      event,
+      terminal_id,
+      Some(previous),
+    )
+  {
     Ok(row) -> {
       let task = case result {
         Finished(_) -> None

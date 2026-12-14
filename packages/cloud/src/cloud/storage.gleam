@@ -39,10 +39,6 @@ pub fn create_box(context: Context, name, previous) {
   data.create_box(context.conn, context.organisation, name, previous)
 }
 
-pub fn box_registry_version(context: Context) {
-  data.box_registry_version(context.conn, context.organisation)
-}
-
 pub fn update_filesystem(context: Context, box_id, previous, root) {
   data.update_filesystem(
     context.conn,
@@ -55,8 +51,4 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
 
 pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
-}
-
-pub fn append_event(context: Context, event, previous) {
-  data.append_event(context.conn, context.organisation, event, previous)
 }

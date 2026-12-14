@@ -3,6 +3,7 @@ import cloud/compute/box
 import cloud/compute/file_system
 import cloud/helpers
 import cloud/storage
+import cloud/storage/data
 import cloud/storage/data/terminals
 import cloud/system
 import eyg/ir/cid as ir_cid
@@ -33,6 +34,13 @@ pub fn create_box_test() {
   let assert Ok([b2, b1]) = compute.list_boxes(context)
   assert Some(name2) == b2.name
   assert Some(name1) == b1.name
+}
+
+pub fn create_box_after_attaching_a_terminal_test() {
+  let context = helpers.context()
+  let assert Ok(data.Box(id:, ..)) = compute.create_named_box(context, "first")
+  let assert Ok(_) = compute.attach_terminal(context, id)
+  let assert Ok(_) = compute.create_named_box(context, "second")
 }
 
 pub fn read_box_filesystem_test() {
@@ -86,7 +94,7 @@ pub fn rejects_an_invalid_initial_snapshot_test() {
 
 pub fn retry_merges_concurrent_valid_edits_test() {
   let context = helpers.context()
-  let assert Ok(id) = compute.create_named_box(context, "home")
+  let assert Ok(data.Box(id:, ..)) = compute.create_named_box(context, "home")
   let base = compute.Pointer(id, None)
   let assert Ok(merged) =
     write_while_head_moves(
@@ -114,7 +122,7 @@ pub fn retry_merges_concurrent_valid_edits_test() {
 pub fn retry_rechecks_the_new_merge_test() {
   let context = helpers.context()
   let hub = origin.https("eyg.test")
-  let assert Ok(id) = compute.create_named_box(context, "home")
+  let assert Ok(data.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(one) =
     write(context, hub, compute.Pointer(id, None), "one.eyg", "1")
   let base = compute.Pointer(id, Some(one.seq))
@@ -192,9 +200,9 @@ fn write_while_head_moves(context, ref, advance, code) {
 pub fn start_a_terminal_with_pure_code_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert Ok(box_id) = compute.create_named_box(context, "home")
+  let assert Ok(data.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(compute.Pointer(id: terminal_id, sequence: Some(sequence))) =
-    compute.attach_terminal(context, box_id)
+    compute.attach_terminal(context, id)
 
   let registry = reki.new()
   let assert Ok(_) = reki.start(registry)
@@ -207,7 +215,7 @@ pub fn start_a_terminal_with_pure_code_test() {
 
   assert history(context, terminal_id)
     == [
-      terminals.Attached(box_id:),
+      terminals.Attached(box_id: id),
       terminals.CodeSubmitted(base: None, code:),
       terminals.CheckpointCommitted(
         root: None,

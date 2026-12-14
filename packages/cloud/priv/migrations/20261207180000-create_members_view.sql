@@ -8,7 +8,7 @@ WITH latest AS (
     payload->>'role' AS role,
     kind
   FROM organisation_events
-  WHERE entity_type = 'self' AND entity_id = organisation
+  WHERE entity_type = 'organisation' AND entity_id = organisation
     AND kind IN ('member_role_set', 'member_removed')
   ORDER BY organisation, payload->>'user_id', seq DESC
 )

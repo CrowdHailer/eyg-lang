@@ -6,6 +6,7 @@ SELECT DISTINCT ON (organisation)
   seq,
   recorded_at AS last_modified
 FROM organisation_events
+WHERE entity_type = 'organisation'
 ORDER BY organisation, seq DESC;
 
 --- migration:down

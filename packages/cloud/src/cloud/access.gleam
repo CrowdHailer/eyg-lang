@@ -23,8 +23,7 @@ pub fn create_organisation(
   organisation: String,
   owner: String,
 ) -> Result(Nil, pog.QueryError) {
-  data.MemberRoleSet(user_id: owner, role: members.Owner)
-  |> data.append_event(conn, organisation, _, None)
+  data.set_member_role(conn, organisation, owner, members.Owner, None)
   |> result.replace(Nil)
 }
 
@@ -34,8 +33,13 @@ pub fn add_member(context: storage.Context, user_id) {
     context.organisation,
   ))
 
-  data.MemberRoleSet(user_id:, role: members.Member)
-  |> data.append_event(context.conn, context.organisation, _, previous)
+  data.set_member_role(
+    context.conn,
+    context.organisation,
+    user_id,
+    members.Member,
+    previous,
+  )
   |> result.replace(Nil)
 }
 
@@ -45,8 +49,7 @@ pub fn remove_member(context: storage.Context, user_id) {
     context.organisation,
   ))
 
-  data.MemberRemoved(user_id:)
-  |> data.append_event(context.conn, context.organisation, _, previous)
+  data.remove_member(context.conn, context.organisation, user_id, previous)
   |> result.replace(Nil)
 }
 

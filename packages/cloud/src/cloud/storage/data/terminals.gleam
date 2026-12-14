@@ -56,6 +56,52 @@ pub type Event {
   Halted
 }
 
+pub fn event_kind(event: Event) {
+  case event {
+    Attached(..) -> "attached"
+    CodeSubmitted(..) -> "code_submitted"
+    CheckpointCommitted(..) -> "checkpoint_committed"
+    Fetched(..) -> "fetched"
+    Slept(..) -> "slept"
+    Halted -> "halted"
+  }
+}
+
+pub fn event_to_json(event: Event) {
+  case event {
+    Attached(box_id:) -> json.object([#("box_id", json.string(box_id))])
+    CodeSubmitted(base:, code:) ->
+      json.object([
+        #("base", json.nullable(base, json.int)),
+        #("code", json.string(code)),
+      ])
+    CheckpointCommitted(root:, merged:, next:) ->
+      json.object([
+        #("merged", json.nullable(merged, json.int)),
+        #("root", json.nullable(root, fn(r) { json.string(v1.to_string(r)) })),
+        #("next", next_to_json(next)),
+      ])
+    Fetched(base:, result:) ->
+      json.object([
+        #("base", json.nullable(base, json.int)),
+        #("result", {
+          let #(key, rest) = case result {
+            Ok(response) -> #("ok", [
+              #("value", response_json(response)),
+            ])
+            Error(reason) -> #("error", [#("reason", json.string(reason))])
+          }
+          json.object([#("key", json.string(key)), #("data", json.object(rest))])
+        }),
+      ])
+    Slept(base:) ->
+      json.object([
+        #("base", json.nullable(base, json.int)),
+      ])
+    Halted -> json.object([])
+  }
+}
+
 pub type Next {
   Fetch(request.Request(BitArray))
   Sleep(Int)

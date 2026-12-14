@@ -65,6 +65,8 @@ import cloud/compute/box
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data
+import cloud/storage/data/organisations
+import cloud/storage/data/terminals
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -90,7 +92,10 @@ pub fn list_boxes(context: storage.Context) {
 
 /// Create a new named box and return its ID.
 pub fn create_named_box(context: storage.Context, name: String) {
-  use previous <- result.try(storage.box_registry_version(context))
+  use previous <- result.try(data.organisation_sequence(
+    context.conn,
+    context.organisation,
+  ))
   storage.create_box(context, name, previous)
 }
 
@@ -98,7 +103,7 @@ pub fn create_unnamed_box(
   context: storage.Context,
   hub: origin.Origin,
   root: v1.Cid,
-) -> Result(data.Row, box.BoxError) {
+) -> Result(organisations.Row, box.BoxError) {
   use <- bool.guard(
     root.content_type != unixfs.dag_pb_code,
     Error(box.Invalid(["Expected a directory root"])),
@@ -154,8 +159,16 @@ pub fn attach_terminal(
 ) -> Result(Pointer, box.BoxError) {
   use _revision <- result.try(box.latest(context, box_id))
   let terminal_id = uuid.to_string(uuid.v4())
-  let event = data.TerminalAttached(terminal_id:, box_id:)
-  case storage.append_event(context, event, None) {
+  let event = terminals.Attached(box_id:)
+  case
+    data.append_terminal_event(
+      context.conn,
+      context.organisation,
+      event,
+      terminal_id,
+      None,
+    )
+  {
     Ok(row) -> Ok(Pointer(terminal_id, sequence: Some(row.seq)))
     Error(reason) -> Error(box.database_error(reason))
   }

@@ -59,9 +59,9 @@ names AS (
     seq,
     payload->>'name' AS name
   FROM organisation_events
-  WHERE entity_type = 'box_registry'
+  WHERE entity_type = 'organisation'
     AND entity_id = organisation
-    AND kind = 'rename'
+    AND kind = 'box_renamed'
   ORDER BY organisation, payload->>'box', seq DESC
 )
 SELECT organisation, id, names.name, roots.seq, roots.root,

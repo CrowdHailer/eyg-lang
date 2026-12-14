@@ -2,6 +2,7 @@ import cloud/compute
 import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
+import cloud/storage/data
 import cloud/storage/data/terminals
 import gleam/bytes_tree
 import gleam/erlang/atom
@@ -255,7 +256,7 @@ pub fn parse_error_test() {
 }
 
 fn attached_terminal(context) {
-  let assert Ok(box_id) = compute.create_named_box(context, "home")
-  let assert Ok(head) = compute.attach_terminal(context, box_id)
+  let assert Ok(data.Box(id:, ..)) = compute.create_named_box(context, "home")
+  let assert Ok(head) = compute.attach_terminal(context, id)
   head
 }

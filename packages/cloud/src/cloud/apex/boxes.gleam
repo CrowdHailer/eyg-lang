@@ -48,10 +48,10 @@ pub fn create(request, context) {
   let context = storage.new(context.conn, organisation, context.bucket)
   use payload <- server.read_json(request, schema.create_box_decoder())
   case compute.create_named_box(context, payload.name) {
-    Ok(id) ->
+    Ok(box) ->
       server.json(
         schema.named_box_to_json(schema.NamedBox(
-          id:,
+          id: box.id,
           name: payload.name,
           seq: None,
           root: None,

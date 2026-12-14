@@ -1,150 +1,17 @@
 import cloud/storage/data/auth_sessions
+import cloud/storage/data/box
 import cloud/storage/data/members
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import cloud/storage/data/users
 import eyg/hub/schema
-import gleam/dynamic
 import gleam/dynamic/decode
-import gleam/http/response
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
 import pog
 import youid/uuid
-
-// This should porentially be split into box.Event and member.Event (or org.Event it's not completly clear yet)
-pub type Event {
-  BoxRenamed(box_id: String, name: String)
-  BoxFilesystemUpdated(box_id: String, root: v1.Cid)
-  MemberRoleSet(user_id: String, role: members.Role)
-  MemberRemoved(user_id: String)
-
-  // TODO move other events to entity groupings
-  // 
-  // But we know that storage understands all the tables so the storage domain,
-  // or at least storage of organisation domain knows everything that gets stored
-  // 
-  // Use attached because a terminal can exist outside a box.
-  TerminalAttached(terminal_id: String, box_id: String)
-
-  CodeSubmitted(terminal_id: String, base: Option(Int), code: String)
-  // TODO what was committed Execution/Changes/Outcome
-  // Is action or next better
-  // root is the file system after execution
-  // merged is the box revision after merging, saved as a single transaction
-  // TODO add transaction id to data or providence to file changes
-  CheckpointCommitted(
-    terminal_id: String,
-    root: Option(v1.Cid),
-    merged: Option(Int),
-    next: terminals.Next,
-  )
-  Fetched(
-    terminal_id: String,
-    base: Option(Int),
-    result: Result(response.Response(BitArray), String),
-  )
-  Slept(terminal_id: String, base: Option(Int))
-  Halted(terminal_id: String)
-}
-
-fn to_row(
-  event: Event,
-  organisation: String,
-  previous_seq: Option(Int),
-) -> InsertEvent {
-  let #(entity, entity_id, kind, payload) = case event {
-    BoxRenamed(box_id:, name:) -> #(
-      "box_registry",
-      organisation,
-      "rename",
-      json.object([#("box", json.string(box_id)), #("name", json.string(name))]),
-    )
-    BoxFilesystemUpdated(box_id:, root:) -> #(
-      "box",
-      box_id,
-      "filesystem_updated",
-      json.object([#("root", json.string(v1.to_string(root)))]),
-    )
-    MemberRoleSet(user_id:, role:) -> #(
-      "self",
-      organisation,
-      "member_role_set",
-      json.object([
-        #("user_id", json.string(user_id)),
-        #("role", json.string(members.role_to_string(role))),
-      ]),
-    )
-    MemberRemoved(user_id:) -> #(
-      "self",
-      organisation,
-      "member_removed",
-      json.object([#("user_id", json.string(user_id))]),
-    )
-    TerminalAttached(terminal_id:, box_id:) -> #(
-      "terminal",
-      terminal_id,
-      "attached",
-      json.object([#("box_id", json.string(box_id))]),
-    )
-    CodeSubmitted(terminal_id:, base:, code:) -> #(
-      "terminal",
-      terminal_id,
-      "code_submitted",
-      json.object([
-        #("base", json.nullable(base, json.int)),
-        #("code", json.string(code)),
-      ]),
-    )
-    CheckpointCommitted(terminal_id:, root:, merged:, next:) -> #(
-      "terminal",
-      terminal_id,
-      "checkpoint_committed",
-      json.object([
-        #("merged", json.nullable(merged, json.int)),
-        #("root", json.nullable(root, fn(r) { json.string(v1.to_string(r)) })),
-        #("next", terminals.next_to_json(next)),
-      ]),
-    )
-    // TODO move this to terminals
-    Fetched(terminal_id:, base:, result:) -> #(
-      "terminal",
-      terminal_id,
-      "fetched",
-      json.object([
-        #("base", json.nullable(base, json.int)),
-        #("result", {
-          let #(key, rest) = case result {
-            Ok(response) -> #("ok", [
-              #("value", terminals.response_json(response)),
-            ])
-            Error(reason) -> #("error", [#("reason", json.string(reason))])
-          }
-          json.object([#("key", json.string(key)), #("data", json.object(rest))])
-        }),
-      ]),
-    )
-    Slept(terminal_id:, base:) -> #(
-      "terminal",
-      terminal_id,
-      "slept",
-      json.object([
-        #("base", json.nullable(base, json.int)),
-      ]),
-    )
-    Halted(terminal_id) -> #("terminal", terminal_id, "halted", json.object([]))
-  }
-  InsertEvent(
-    organisation:,
-    entity:,
-    entity_id:,
-    kind:,
-    payload:,
-    previous_seq:,
-  )
-}
 
 pub type InsertEvent {
   InsertEvent(
@@ -157,61 +24,9 @@ pub type InsertEvent {
   )
 }
 
-pub type Row {
-  Row(
-    organisation: String,
-    entity: String,
-    entity_id: String,
-    kind: String,
-    seq: Int,
-    previous: Option(Int),
-    payload: dynamic.Dynamic,
-  )
-}
-
-fn insert_event(
-  event: Event,
-  previous: Option(Int),
-  organisation: String,
-) -> pog.Query(Row) {
-  let row = to_row(event, organisation, previous)
-  {
-    "INSERT INTO organisation_events (organisation, entity_type, entity_id, kind, previous_seq, payload)
-  VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-  RETURNING organisation, entity_type, entity_id, kind, seq, previous_seq, payload::TEXT, (EXTRACT(EPOCH FROM recorded_at) * 1000000)::BIGINT"
-  }
-  |> pog.query()
-  |> pog.parameter(pog.text(row.organisation))
-  |> pog.parameter(pog.text(row.entity))
-  |> pog.parameter(pog.text(row.entity_id))
-  |> pog.parameter(pog.text(row.kind))
-  |> pog.parameter(pog.nullable(pog.int, row.previous_seq))
-  |> pog.parameter(pog.text(json.to_string(row.payload)))
-  |> pog.returning(row_decoder())
-}
-
-fn row_decoder() -> decode.Decoder(Row) {
-  use organisation <- decode.field(0, decode.string)
-  use entity <- decode.field(1, decode.string)
-  use entity_id <- decode.field(2, decode.string)
-  use kind <- decode.field(3, decode.string)
-  use seq <- decode.field(4, decode.int)
-  use previous <- decode.field(5, decode.optional(decode.int))
-  use payload <- decode.field(6, decode.dynamic)
-  decode.success(Row(
-    organisation:,
-    entity:,
-    entity_id:,
-    kind:,
-    seq:,
-    previous:,
-    payload:,
-  ))
-}
-
 /// Append a trusted event to its entity stream at the given version.
-pub fn append_event(conn, organisation, event, previous) {
-  insert_event(event, previous, organisation)
+fn append_event(conn, organisation, event, previous) {
+  organisations.insert_event(event, previous, organisation)
   |> pog.execute(conn)
   |> result.try(expected)
 }
@@ -223,6 +38,25 @@ pub fn organisation_sequence(
   organisations.current_sequence(organisation)
   |> pog.execute(conn)
   |> result.try(single)
+}
+
+fn organisation_event(event) {
+  organisations.OrganisationEvent(
+    kind: organisations.event_kind(event),
+    payload: organisations.event_to_json(event),
+  )
+}
+
+pub fn set_member_role(conn, organisation, user_id, role, previous) {
+  organisations.MemberRoleSet(user_id:, role:)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
+}
+
+pub fn remove_member(conn, organisation, user_id, previous) {
+  organisations.MemberRemoved(user_id:)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
 }
 
 pub fn member_role(
@@ -245,8 +79,16 @@ pub fn member_roles(conn, user_id) {
 /// Create a named box with no filesystem revisions and return its ID.
 pub fn create_box(conn, organisation, name, previous) {
   let box_id = uuid.to_string(uuid.v4())
-  append_event(conn, organisation, BoxRenamed(box_id:, name:), previous)
-  |> result.replace(box_id)
+  organisations.BoxRenamed(box_id:, name:)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
+  |> result.replace(Box(
+    organisation:,
+    id: box_id,
+    name: Some(name),
+    seq: None,
+    root: None,
+  ))
 }
 
 // TODO move this, and box queries, to a box module
@@ -334,16 +176,6 @@ pub fn get_box_revision(conn, organisation, box_id, seq) {
   |> result.try(single)
 }
 
-pub fn box_registry_version(conn, organisation) {
-  "SELECT max(seq) FROM organisation_events
-WHERE organisation = $1 AND entity_type = 'box_registry' AND entity_id = $1"
-  |> pog.query
-  |> pog.parameter(pog.text(organisation))
-  |> pog.returning(decode.field(0, decode.optional(decode.int), decode.success))
-  |> pog.execute(conn)
-  |> result.try(expected)
-}
-
 pub fn box_terminals(conn, organisation, box_id) {
   terminals.for_box(organisation, box_id)
   |> pog.execute(conn)
@@ -354,6 +186,12 @@ pub fn terminal_history(conn, organisation, terminal_id) {
   terminals.history(organisation, terminal_id)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+pub fn append_terminal_event(conn, organisation, event, terminal_id, previous) {
+  event
+  |> terminal_event(terminal_id)
+  |> append_event(conn, organisation, _, previous)
 }
 
 pub fn sign_up_user(conn, email, encoded_hash) {
@@ -402,12 +240,27 @@ fn single(returned: pog.Returned(_)) {
   }
 }
 
+fn box_event(event: box.Event, box_id) {
+  organisations.EntityEvent(
+    entity_type: "box",
+    entity_id: box_id,
+    kind: box.event_kind(event),
+    payload: box.event_to_json(event),
+  )
+}
+
+fn terminal_event(event: terminals.Event, box_id) {
+  organisations.EntityEvent(
+    entity_type: "terminal",
+    entity_id: box_id,
+    kind: terminals.event_kind(event),
+    payload: terminals.event_to_json(event),
+  )
+}
+
 /// previous is optional so a new unnamed box can be created by updating the file system.
 pub fn update_filesystem(conn, organisation, box_id, previous, new) {
-  append_event(
-    conn,
-    organisation,
-    BoxFilesystemUpdated(box_id:, root: new),
-    previous,
-  )
+  box.FilesystemUpdated(root: new)
+  |> box_event(box_id)
+  |> append_event(conn, organisation, _, previous)
 }
