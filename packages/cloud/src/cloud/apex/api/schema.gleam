@@ -1,6 +1,6 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
-import cloud/storage/data
+import cloud/storage/data/box
 import eyg/hub/schema
 import gleam/dynamic/decode
 import gleam/json
@@ -131,7 +131,7 @@ pub fn create_box_to_json(create_box: CreateBox) -> json.Json {
 }
 
 pub type Revisions {
-  Revisions(revisions: List(data.Revision))
+  Revisions(revisions: List(box.Revision))
 }
 
 pub fn revisions_decoder() -> decode.Decoder(Revisions) {
@@ -146,14 +146,14 @@ pub fn revisions_to_json(revisions: Revisions) -> json.Json {
   ])
 }
 
-pub fn revision_decoder() -> decode.Decoder(data.Revision) {
+pub fn revision_decoder() -> decode.Decoder(box.Revision) {
   use seq <- decode.field("seq", decode.int)
   use root <- decode.field("root", schema.cid_decoder())
-  decode.success(data.Revision(seq:, root:))
+  decode.success(box.Revision(seq:, root:))
 }
 
-pub fn revision_to_json(revision: data.Revision) -> json.Json {
-  let data.Revision(seq:, root:) = revision
+pub fn revision_to_json(revision: box.Revision) -> json.Json {
+  let box.Revision(seq:, root:) = revision
   json.object([
     #("seq", json.int(seq)),
     #("root", json.string(v1.to_string(root))),

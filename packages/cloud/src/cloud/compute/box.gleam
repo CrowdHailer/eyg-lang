@@ -1,6 +1,6 @@
 import cloud/compute/validity
 import cloud/storage
-import cloud/storage/data
+import cloud/storage/data/box
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -20,14 +20,14 @@ pub type BoxError {
 /// Fetch the latest revision to a boxes file system.
 /// This returns an option of a revision.
 /// A box that has been named but never had a file operation will always
-pub fn latest(context, id) -> Result(Option(data.Revision), BoxError) {
+pub fn latest(context, id) -> Result(Option(box.Revision), BoxError) {
   use found <- result.try(
     storage.get_box(context, id) |> result.map_error(database_error),
   )
   case found {
-    Some(data.Box(seq: None, root: None, ..)) -> Ok(None)
-    Some(data.Box(seq: Some(seq), root: Some(root), ..)) ->
-      Ok(Some(data.Revision(seq, root)))
+    Some(box.Box(seq: None, root: None, ..)) -> Ok(None)
+    Some(box.Box(seq: Some(seq), root: Some(root), ..)) ->
+      Ok(Some(box.Revision(seq, root)))
     Some(_) -> Error(Failed("Invalid stored filesystem revision"))
     None -> Error(Missing)
   }
@@ -36,7 +36,7 @@ pub fn latest(context, id) -> Result(Option(data.Revision), BoxError) {
 pub fn head(context, id) {
   use revision <- result.try(latest(context, id))
   case revision {
-    Some(data.Revision(seq:, root:)) -> {
+    Some(box.Revision(seq:, root:)) -> {
       use dir <- result.try(
         storage.run(context, mfs.get(root)) |> result.map_error(Failed),
       )
@@ -60,7 +60,7 @@ pub fn at(context, id, sequence) {
         |> result.map_error(database_error),
       )
       case revision {
-        Some(data.Revision(seq:, root:)) -> {
+        Some(box.Revision(seq:, root:)) -> {
           use dir <- result.try(
             storage.run(context, mfs.get(root)) |> result.map_error(Failed),
           )
@@ -86,19 +86,19 @@ pub fn publish_revision(
   base: Option(v1.Cid),
   ours: v1.Cid,
   attempts: Int,
-) -> Result(data.Revision, BoxError) {
+) -> Result(box.Revision, BoxError) {
   use head <- result.try(latest(context, box_id))
   let current = option.map(head, fn(head) { head.root })
   use root <- result.try(merge(context, base, ours, current))
 
   case head {
     // TODO test if no changes then there is no event created
-    Some(head) if root == head.root -> Ok(data.Revision(head.seq, root))
+    Some(head) if root == head.root -> Ok(box.Revision(head.seq, root))
     _ -> {
       use Nil <- result.try(check(context, hub, root))
       let previous = option.map(head, fn(head) { head.seq })
       case storage.update_filesystem(context, box_id, previous, root) {
-        Ok(row) -> Ok(data.Revision(row.seq, root))
+        Ok(row) -> Ok(box.Revision(row.seq, root))
         // Only one event can extend a predecessor. Retry the original edit against the new head.
         Error(pog.ConstraintViolated(constraint: "entity_version_conflict", ..)) ->
           case attempts {

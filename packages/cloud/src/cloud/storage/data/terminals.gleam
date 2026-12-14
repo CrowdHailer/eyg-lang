@@ -10,7 +10,7 @@ import pog
 pub fn for_box(organisation: String, box_id: String) -> pog.Query(String) {
   "SELECT entity_id FROM organisation_events
 WHERE organisation = $1 AND entity_type = 'terminal' AND kind = 'attached'
-AND payload ->> 'box' = $2
+AND payload ->> 'box_id' = $2
 ORDER BY seq DESC"
   |> pog.query
   |> pog.parameter(pog.text(organisation))

@@ -118,7 +118,7 @@ pub fn edit_file(
   hub: origin.Origin,
   ref: Pointer,
   action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
-) -> Result(data.Revision, box.BoxError) {
+) -> Result(_, box.BoxError) {
   // box.at calls the Blob store
   use base <- result.try(box.at(context, ref.id, ref.sequence))
   use prepared <- result.try(
