@@ -8,6 +8,21 @@ Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
 running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
 storage checks, and resetting local data.
 
+## Terminal interface
+
+The `cloud_client` package is a terminal interface that runs in the browser, built with etui and lustre.
+It only uses the API, the token is kept in the browser.
+
+- Sign in, or make an account.
+- The boxes of the organisation: `n` makes a box, `s` shows the organisation's secrets and `o` signs out.
+- In a box: `t` opens a new terminal, `a` a new chat with a model of the organisation's first provider and one of the box's policies, and `f` shows the files.
+  A terminal is attached when its first code runs and a chat starts when its first message is sent.
+- Files: `↑↓` or `j k` move, `enter`, `→` or `l` opens, `←` or `h` goes up, `g` and `G` go to the top and bottom,
+  a letter jumps to the next entry starting with it and `~` returns to the root.
+- A terminal: `enter` runs the draft, `shift+enter` starts a new line, `↑` with nothing written recalls earlier code,
+  `ctrl+x` halts what is running and `ctrl+r` reads the terminal again to show what it returned.
+- A chat: `enter` sends once the chat has replied, `ctrl+x` cancels the reply.
+
 ## Sessions
 
 A session is a shell session and/or agent session with persistent state and file system.

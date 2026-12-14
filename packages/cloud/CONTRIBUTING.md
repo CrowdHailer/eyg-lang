@@ -36,6 +36,10 @@ Run the migrations using application dev scripts
 (set -a; source .env.local; set +a; gleam dev rollback 1)
 ```
 
+### Chats
+
+Chats need an llm, `OLLAMA_ORIGIN` and `OLLAMA_MODEL` point the service at an Ollama, such as one running locally.
+
 ### S3 storage
 
 S3 from railway.com is the backend for the content addressible storage (CAS).
