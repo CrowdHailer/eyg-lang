@@ -1,6 +1,5 @@
 import cloud/compute
 import cloud/compute/box
-import cloud/compute/file_system
 import cloud/helpers
 import cloud/storage
 import cloud/storage/data
@@ -46,11 +45,9 @@ pub fn create_box_after_attaching_a_terminal_test() {
 pub fn read_box_filesystem_test() {
   let context = helpers.context()
   let hub = origin.https("eyg.test")
+  let assert Ok(path) = mfs.path("hello.txt")
   let assert Ok(Ok(root)) =
-    storage.run(
-      context,
-      file_system.write(mfs.Directory([]), "/hello.txt", <<"world">>),
-    )
+    storage.run(context, mfs.write(mfs.Directory([]), path, <<"world">>))
   let assert Ok(mfs.Stored(cid: root, ..)) = storage.run(context, mfs.put(root))
 
   let assert Ok(row) = compute.create_unnamed_box(context, hub, root)
@@ -61,7 +58,7 @@ pub fn read_box_filesystem_test() {
   assert key == root
   assert storage.run(context, {
       use dir <- mfs.then(mfs.get(key))
-      file_system.read(dir, "/hello.txt")
+      mfs.read(dir, path)
     })
     == Ok(Ok(<<"world">>))
 
@@ -79,12 +76,11 @@ pub fn read_box_filesystem_test() {
 
 pub fn rejects_an_invalid_initial_snapshot_test() {
   let context = helpers.context()
+  let assert Ok(path) = mfs.path("main.eyg")
   let assert Ok(Ok(root)) =
     storage.run(
       context,
-      file_system.write(mfs.Directory([]), "/main.eyg", <<
-        "import \"./missing.eyg\"",
-      >>),
+      mfs.write(mfs.Directory([]), path, <<"import \"./missing.eyg\"">>),
     )
   let assert Ok(mfs.Stored(cid: root, ..)) = storage.run(context, mfs.put(root))
   let assert Error(box.Invalid([_, ..])) =
@@ -112,9 +108,10 @@ pub fn retry_merges_concurrent_valid_edits_test() {
   let assert Ok(Ok(entries)) =
     storage.run(context, {
       use dir <- mfs.then(mfs.get(root))
-      file_system.read_directory(dir, "/")
+      mfs.read_directory(dir, [])
     })
-  assert ["main.eyg", "other.eyg"] == list.map(entries, fn(entry) { entry.0 })
+  let names = list.map(entries, fn(link) { mfs.segment_to_string(link.name) })
+  assert ["main.eyg", "other.eyg"] == list.sort(names, string.compare)
   let assert Ok([latest, _]) = storage.get_box_revisions(context, id)
   assert merged == latest
 }
@@ -143,10 +140,11 @@ pub fn retry_rechecks_the_new_merge_test() {
   let assert Ok([winner, original]) = storage.get_box_revisions(context, id)
   assert original == one
   let root = winner.root
+  let assert Ok(path) = mfs.path("one.eyg")
   assert Ok(Ok(<<"\"one\"">>))
     == storage.run(context, {
       use dir <- mfs.then(mfs.get(root))
-      file_system.read(dir, "/one.eyg")
+      mfs.read(dir, path)
     })
 }
 

@@ -5,7 +5,6 @@
 
 import cloud/compute/box
 import cloud/compute/execute
-import cloud/compute/file_system
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
@@ -178,11 +177,25 @@ fn pure_loop(return, cached) {
 
 fn relative_value(origin, location, cached) {
   use path <- result.try(
-    file_system.resolve_from(origin, location) |> result.replace_error(Nil),
+    resolve_from(origin, location) |> result.replace_error(Nil),
   )
   use module <- result.map(dict.get(cached, path))
   let cache.Module(value:, ..) = module
   value
+}
+
+// Inline code starts at the box root; imported code starts at its directory.
+fn resolve_from(origin: source.Origin, path: String) {
+  use base <- result.try(case origin, path {
+    _, "/" <> _ | source.Inline, _ -> Ok([])
+    source.Host(file), _ ->
+      mfs.path(file)
+      |> result.map(mfs.parent)
+      |> result.replace_error(simplifile.Einval)
+    // Published code has no directory for relative paths.
+    source.Content(_), _ | source.Release(..), _ -> Error(simplifile.Einval)
+  })
+  mfs.resolve_path(base, path) |> result.replace_error(simplifile.Einval)
 }
 
 fn cycle_check(visited, path) {
@@ -337,7 +350,7 @@ fn sleep(milliseconds) {
 fn write_file(input, from, root: mfs.Entry, context: storage.Context) {
   let write_file.Input(path:, contents:) = input
   let write = {
-    use path <- mfs.try(file_system.resolve_from(from, path))
+    use path <- mfs.try(resolve_from(from, path))
     mfs.write(root, path, contents)
   }
   case storage.run(context, write) {

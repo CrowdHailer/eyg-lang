@@ -2,7 +2,6 @@ import cloud/access
 import cloud/apex/api/client
 import cloud/apex/api/schema
 import cloud/apex/context
-import cloud/compute/file_system
 import cloud/helpers
 import cloud/identity
 import cloud/storage
@@ -58,7 +57,7 @@ pub fn create_box_list_revisions_test() {
   assert Ok(Ok(bytes))
     == storage.run(box_context, {
       use dir <- mfs.then(mfs.get(root))
-      file_system.read(dir, "/notes/today.txt")
+      mfs.read(dir, path)
     })
 
   let bytes = <<"future">>

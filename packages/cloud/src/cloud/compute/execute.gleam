@@ -1,7 +1,6 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
-import cloud/compute/file_system
 import cloud/storage/blobs
 import cloud/system
 import eyg/analysis/inference/levels_j/contextual as infer
@@ -49,6 +48,7 @@ import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_out
+import unixfs
 import unixfs/mfs
 
 pub type Output {
@@ -278,30 +278,31 @@ fn perform_effect(effect, label, state: State, root, emit) {
       #(Ok(standard_error.encode(Nil)), root)
     }
     computer.AppendFile(input) ->
-      file_system.append(root, input.path, input.contents)
+      at_path(input.path, mfs.append(root, _, input.contents))
       |> change(state, root, append_file.encode)
     computer.Cwd -> #(cwd(), root)
     computer.DecodeJson(bytes) -> #(decode_json(bytes), root)
     computer.DeleteFile(path) ->
-      file_system.delete(root, path) |> change(state, root, delete_file.encode)
+      at_path(path, mfs.delete(root, _))
+      |> change(state, root, delete_file.encode)
     computer.Env(name:) -> #(get_env(name, state.secrets), root)
     computer.Fetch(request) -> #(fetch(request), root)
     computer.Flip -> #(flip(), root)
     computer.Hash(input) -> #(hash(input), root)
     computer.MakeDirectory(path) ->
-      file_system.make_directory(root, path)
+      at_path(path, mfs.make_directory_all(root, _))
       |> change(state, root, make_directory.encode)
     computer.Now -> #(now(), root)
     computer.Random(max) -> #(random(max), root)
     computer.ReadDirectory(path) ->
-      file_system.read_directory(root, path)
-      |> read(state, root, read_directory.encode)
-    computer.ReadFile(input) ->
-      file_system.read_range(root, input.path, input.offset, input.limit)
+      at_path(path, mfs.read_directory(root, _))
+      |> read(state, root, encode_directory)
+    computer.ReadFile(read_file.Input(path:, offset:, limit:)) ->
+      at_path(path, mfs.read_range(root, _, offset, limit))
       |> read(state, root, read_file.encode)
     computer.Sleep(milliseconds) -> #(sleep(milliseconds), root)
     computer.WriteFile(input) ->
-      file_system.write(root, input.path, input.contents)
+      at_path(input.path, mfs.write(root, _, input.contents))
       |> change(state, root, write_file.encode)
     computer.CreateKey(_)
     | computer.Exit(_)
@@ -309,6 +310,30 @@ fn perform_effect(effect, label, state: State, root, emit) {
     | computer.Sign(_)
     | computer.StandardIn -> #(Error("Unhandled effect: " <> label), root)
   }
+}
+
+fn at_path(path, operation) {
+  // Resolve the final effect input, which may have been rewritten by policy.
+  mfs.try(
+    mfs.resolve_path([], path) |> result.replace_error(simplifile.Einval),
+    operation,
+  )
+}
+
+fn encode_directory(outcome: Result(List(unixfs.Link), String)) {
+  outcome
+  |> result.map(fn(links) {
+    links
+    |> list.map(fn(link) {
+      let metadata = case link.cid.content_type == unixfs.raw_code {
+        True -> read_directory.File(link.size)
+        False -> read_directory.Directory
+      }
+      #(mfs.segment_to_string(link.name), metadata)
+    })
+    |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+  })
+  |> read_directory.encode
 }
 
 // A failed file operation is a value for the program and leaves the root unchanged.

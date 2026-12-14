@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -315,6 +316,26 @@ pub fn read(
     File(contents) -> Done(Ok(contents))
     Directory(_) -> Done(Error(simplifile.Eisdir))
   }
+}
+
+/// Read up to `limit` bytes starting at `offset`. Reads starting at or beyond
+/// EOF return empty bytes. A negative offset or limit returns `Einval`.
+pub fn read_range(
+  root: Entry,
+  path: List(Segment),
+  offset: Int,
+  limit: Int,
+) -> Effect(Result(BitArray, FileError)) {
+  use bytes <- then(read(root, path))
+  use bytes <- try(bytes)
+  let size = bit_array.byte_size(bytes)
+  Done(case offset < 0 || limit < 0 {
+    True -> Error(simplifile.Einval)
+    False if offset >= size -> Ok(<<>>)
+    False ->
+      bit_array.slice(bytes, offset, int.min(limit, size - offset))
+      |> result.replace_error(simplifile.Einval)
+  })
 }
 
 type MissingParents {

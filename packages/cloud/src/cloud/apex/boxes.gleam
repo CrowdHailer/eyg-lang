@@ -3,7 +3,6 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
 import cloud/compute/box
-import cloud/compute/file_system
 import cloud/storage
 import gleam/bytes_tree
 import gleam/http/request
@@ -12,6 +11,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import howdy/content
+import multiformats/cid/v1
+import unixfs
 import unixfs/mfs
 
 pub fn list(request, context: context.Context) {
@@ -80,8 +81,8 @@ pub fn revisions(
 pub fn get_entry(request, cid, path, context) {
   use organisation <- server.authorize(request, context)
   let context = storage.new(context.conn, organisation, context.bucket)
-  case file_system.parse_root(cid) {
-    Ok(root) ->
+  case v1.from_string(cid) {
+    Ok(#(root, <<>>)) if root.content_type == unixfs.dag_pb_code ->
       case
         storage.run(context, {
           use root <- mfs.then(mfs.get(root))
@@ -102,7 +103,7 @@ pub fn get_entry(request, cid, path, context) {
           server.reason(404, "Entry not found")
         Error(reason) -> server.reason(500, reason)
       }
-    Error(Nil) -> server.reason(400, "Invalid filesystem root CID")
+    _ -> server.reason(400, "Invalid filesystem root CID")
   }
 }
 
