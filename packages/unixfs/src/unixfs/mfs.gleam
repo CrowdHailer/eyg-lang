@@ -5,10 +5,78 @@ import gleam/crypto
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import multiformats/cid/v1
 import multiformats/hashes
 import simplifile.{type FileError}
 import unixfs
+
+pub type Segment =
+  unixfs.Segment
+
+pub type Error {
+  InvalidSegment(String)
+  EmptyPath
+  AboveRoot
+}
+
+/// Parse one directory entry name without interpreting any path syntax.
+pub fn segment(name: String) -> Result(Segment, Error) {
+  unixfs.segment(name) |> result.replace_error(InvalidSegment(name))
+}
+
+pub fn segment_to_string(segment: Segment) -> String {
+  unixfs.segment_to_string(segment)
+}
+
+/// Parse a root-relative path, with or without an initial slash. `/` is the
+/// root. Empty components and `.` or `..` are invalid in a plain path.
+pub fn path(text: String) -> Result(List(Segment), Error) {
+  case text {
+    "" -> Error(EmptyPath)
+    "/" -> Ok([])
+    "/" <> rest -> list.try_map(string.split(rest, "/"), segment)
+    _ -> list.try_map(string.split(text, "/"), segment)
+  }
+}
+
+/// Resolve path text from an already validated directory. A leading slash
+/// starts at the root. Repeated separators and `.` are ignored, and `..`
+/// moves up one directory, failing if it would go above the root.
+pub fn resolve_path(
+  directory: List(Segment),
+  text: String,
+) -> Result(List(Segment), Error) {
+  case text {
+    "" -> Error(EmptyPath)
+    "/" <> rest -> resolve_segments([], rest)
+    _ -> resolve_segments(list.reverse(directory), text)
+  }
+}
+
+fn resolve_segments(reversed, text) {
+  use reversed <- result.map(
+    list.try_fold(string.split(text, "/"), reversed, fn(base, name) {
+      case name, base {
+        "", _ | ".", _ -> Ok(base)
+        "..", [_, ..parent] -> Ok(parent)
+        "..", [] -> Error(AboveRoot)
+        _, _ -> result.map(segment(name), fn(name) { [name, ..base] })
+      }
+    }),
+  )
+  list.reverse(reversed)
+}
+
+/// Render a canonical path with its leading slash, without URL encoding.
+pub fn path_to_string(path: List(Segment)) -> String {
+  "/" <> string.join(list.map(path, segment_to_string), "/")
+}
+
+/// The containing directory, or the root itself for an empty path.
+pub fn parent(path: List(Segment)) -> List(Segment) {
+  list.take(path, list.length(path) - 1)
+}
 
 pub type Entry {
   File(contents: BitArray)
@@ -124,7 +192,7 @@ fn do_try_each(
 /// Missing parents return Enoent, directories cannot be overwritten.
 pub fn write(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
   contents: BitArray,
 ) -> Effect(Result(Entry, FileError)) {
   update(Some(root), path, Reject, fn(entry) {
@@ -138,7 +206,7 @@ pub fn write(
 /// Append bytes to a file, creating it if only the final component is missing.
 pub fn append(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
   contents: BitArray,
 ) -> Effect(Result(Entry, FileError)) {
   update(Some(root), path, Reject, fn(entry) {
@@ -153,7 +221,7 @@ pub fn append(
 /// Create an empty directory. Parents must exist.
 pub fn make_directory(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(Entry, FileError)) {
   update(Some(root), path, Reject, fn(entry) {
     case entry {
@@ -167,7 +235,7 @@ pub fn make_directory(
 /// Existing directories and their contents are preserved.
 pub fn make_directory_all(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(Entry, FileError)) {
   update(Some(root), path, CreateDirectories, fn(entry) {
     case entry {
@@ -182,7 +250,7 @@ pub fn make_directory_all(
 /// The root cannot be deleted.
 pub fn delete(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(Entry, FileError)) {
   case list.reverse(path) {
     [] -> Done(Error(simplifile.Ebusy))
@@ -207,7 +275,7 @@ pub fn delete(
 /// Read the file or directory at a path.
 pub fn read_entry(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(Entry, FileError)) {
   case root, path {
     _, [] -> Done(Ok(root))
@@ -226,7 +294,7 @@ pub fn read_entry(
 /// Read the contents of a directory.
 pub fn read_directory(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(List(unixfs.Link), FileError)) {
   use entry <- then(read_entry(root, path))
   use entry <- try(entry)
@@ -239,7 +307,7 @@ pub fn read_directory(
 /// Read the complete contents of a file. Reading a directory returns Eisdir.
 pub fn read(
   root: Entry,
-  path: List(String),
+  path: List(Segment),
 ) -> Effect(Result(BitArray, FileError)) {
   use entry <- then(read_entry(root, path))
   use entry <- try(entry)
@@ -257,7 +325,7 @@ type MissingParents {
 // None represents an absent entry, not a failed store lookup.
 fn update(
   root: Option(Entry),
-  path: List(String),
+  path: List(Segment),
   missing_parents: MissingParents,
   change: fn(Option(Entry)) -> Result(Entry, FileError),
 ) -> Effect(Result(Entry, FileError)) {
@@ -294,7 +362,7 @@ fn update(
 
 fn upsert_link(
   links: List(unixfs.Link),
-  name: String,
+  name: Segment,
   change: fn(Option(unixfs.Link)) -> Effect(Result(unixfs.Link, FileError)),
 ) -> Effect(Result(List(unixfs.Link), FileError)) {
   case links {
@@ -318,13 +386,13 @@ fn upsert_link(
 
 fn link_by_name(
   links: List(unixfs.Link),
-  name: String,
+  name: Segment,
 ) -> Result(unixfs.Link, Nil) {
   list.find(links, fn(link) { link.name == name })
 }
 
 /// List the paths of all files that differ between old and new tree.
-pub fn diff(old: v1.Cid, new: v1.Cid) -> Effect(List(List(String))) {
+pub fn diff(old: v1.Cid, new: v1.Cid) -> Effect(List(List(Segment))) {
   case old == new {
     True -> Done([])
     False -> {
@@ -362,12 +430,12 @@ pub fn diff(old: v1.Cid, new: v1.Cid) -> Effect(List(List(String))) {
 }
 
 /// The paths of every file in a tree.
-pub fn files(root: v1.Cid) -> Effect(List(List(String))) {
+pub fn files(root: v1.Cid) -> Effect(List(List(Segment))) {
   use entry <- Get(root)
   entry_files(entry)
 }
 
-fn entry_files(entry: Entry) -> Effect(List(List(String))) {
+fn entry_files(entry: Entry) -> Effect(List(List(Segment))) {
   case entry {
     File(_) -> Done([[]])
     Directory(links) -> {

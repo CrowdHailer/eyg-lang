@@ -4,13 +4,12 @@
 import gleam/bit_array
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
 import gleam/result
 import gleam/string
 import multiformats/cid/v1
 import simplifile.{type FileError}
-import touch_grass/file_system as filesystem_request
 import touch_grass/file_system/read_directory
+import touch_grass/source
 import unixfs
 import unixfs/mfs
 
@@ -26,13 +25,26 @@ pub fn parse_root(cid: String) -> Result(v1.Cid, Nil) {
   }
 }
 
-// Resolve from the virtual root using the same rules as policy checks.
-fn path_parts(path: String) -> Result(List(String), FileError) {
-  use path <- result.map(
-    filesystem_request.resolve_path(Some("/"), path)
-    |> result.replace_error(simplifile.Einval),
-  )
-  string.split(path, "/") |> list.filter(fn(part) { part != "" })
+/// Resolve a box path from the source location. Published code has no base
+/// directory, so only absolute paths are available to it.
+pub fn resolve_from(
+  origin: source.Origin,
+  path: String,
+) -> Result(List(mfs.Segment), FileError) {
+  case origin, path {
+    _, "/" <> _ | source.Inline, _ -> resolve_path([], path)
+    source.Host(file), _ -> {
+      use file <- result.try(
+        mfs.path(file) |> result.replace_error(simplifile.Einval),
+      )
+      resolve_path(mfs.parent(file), path)
+    }
+    source.Content(_), _ | source.Release(..), _ -> Error(simplifile.Einval)
+  }
+}
+
+fn resolve_path(base, path) {
+  mfs.resolve_path(base, path) |> result.replace_error(simplifile.Einval)
 }
 
 /// The root of a file system with no files.
@@ -43,40 +55,30 @@ pub fn empty() -> mfs.Effect(v1.Cid) {
 
 fn at(
   path: String,
-  then: fn(List(String)) -> mfs.Effect(Result(a, FileError)),
+  then: fn(List(mfs.Segment)) -> mfs.Effect(Result(a, FileError)),
 ) -> mfs.Effect(Result(a, FileError)) {
-  case path_parts(path) {
-    Ok(parts) -> then(parts)
-    Error(reason) -> mfs.Done(Error(reason))
-  }
-}
-
-// Every change returns the root of the changed file system.
-fn change(
-  root: mfs.Entry,
-  path: String,
-  operation,
-) -> mfs.Effect(Result(mfs.Entry, FileError)) {
-  use parts <- at(path)
-  use entry <- mfs.then(operation(root, parts))
-  use entry <- mfs.try(entry)
-  mfs.Done(Ok(entry))
+  // Policy can rewrite the string passed to an effect. Validate that value too.
+  mfs.try(resolve_path([], path), then)
 }
 
 pub fn write(root: mfs.Entry, path: String, contents: BitArray) {
-  change(root, path, fn(root, parts) { mfs.write(root, parts, contents) })
+  use parts <- at(path)
+  mfs.write(root, parts, contents)
 }
 
 pub fn append(root: mfs.Entry, path: String, contents: BitArray) {
-  change(root, path, fn(root, parts) { mfs.append(root, parts, contents) })
+  use parts <- at(path)
+  mfs.append(root, parts, contents)
 }
 
 pub fn make_directory(root: mfs.Entry, path: String) {
-  change(root, path, mfs.make_directory_all)
+  use parts <- at(path)
+  mfs.make_directory_all(root, parts)
 }
 
 pub fn delete(root: mfs.Entry, path: String) {
-  change(root, path, mfs.delete)
+  use parts <- at(path)
+  mfs.delete(root, parts)
 }
 
 pub fn read_range(
@@ -106,7 +108,7 @@ pub fn read(
   mfs.read(root, parts)
 }
 
-/// Read the contents of a diractory in a file system at the given path.
+/// Read the contents of a directory in a file system at the given path.
 ///
 /// Directory contents are not loaded from blob store.
 pub fn read_directory(
@@ -117,14 +119,14 @@ pub fn read_directory(
   use links <- mfs.then(mfs.read_directory(root, parts))
   use links <- mfs.try(links)
   links
-  |> list.sort(fn(a, b) { string.compare(a.name, b.name) })
   |> list.map(fn(link) {
     let metadata = case link.cid.content_type == unixfs.raw_code {
       True -> read_directory.File(link.size)
       False -> read_directory.Directory
     }
-    #(link.name, metadata)
+    #(mfs.segment_to_string(link.name), metadata)
   })
+  |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
   |> Ok
   |> mfs.Done
 }

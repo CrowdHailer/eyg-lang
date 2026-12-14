@@ -3,7 +3,6 @@
 //// Terminals are attached to boxes.
 //// Imports and file operations are resolved in the box.
 
-// filesystem in touch grass should be somewhere else, maybe unixfs
 import cloud/compute/box
 import cloud/compute/execute
 import cloud/compute/file_system
@@ -19,7 +18,6 @@ import eyg/interpreter/expression
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
-import filepath
 import gleam/bit_array
 import gleam/crypto
 import gleam/dict
@@ -40,7 +38,6 @@ import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
 import touch_grass/fetch
-import touch_grass/file_system.{resolve_path} as _
 import touch_grass/file_system/write_file
 import touch_grass/flip
 import touch_grass/harness/computer
@@ -88,7 +85,7 @@ fn type_check(source, root, context) {
   // TODO move interface.types to a general policy approach
   |> infer.with_effects(interface.types(computer.effects()))
   |> infer.check(source)
-  |> check_loop("/", [], dict.new(), root, context)
+  |> check_loop([], [], dict.new(), root, context)
 }
 
 /// Cli check_loop tracks paths and imports
@@ -114,8 +111,9 @@ fn check_loop(step, dir, visited, cached, root, context) -> #(_, _) {
 fn lookup_type(reference, dir, visited, cached, root, context) {
   case reference {
     ir.Relative(location:) -> {
-      // This path is absolute and expanded so useful as a cache key.
-      use path <- result.try(resolve_path(Some(dir), location))
+      use path <- result.try(
+        mfs.resolve_path(dir, location) |> result.replace_error(Nil),
+      )
 
       use Nil <- result.try(
         cycle_check(visited, path) |> result.replace_error(Nil),
@@ -131,31 +129,25 @@ fn lookup_type(reference, dir, visited, cached, root, context) {
 }
 
 fn load_module(path, visited, cached, root, context) {
-  use bytes <- result.try(
-    case storage.run(context, file_system.read(root, path)) {
-      Ok(Ok(bytes)) -> Ok(bytes)
-      _ -> Error(Nil)
-    },
-  )
+  use bytes <- result.try(case storage.run(context, mfs.read(root, path)) {
+    Ok(Ok(bytes)) -> Ok(bytes)
+    _ -> Error(Nil)
+  })
   use code <- result.try(bit_array.to_string(bytes))
   use source <- result.try(
-    // Make sure to use the resolved path
-    source.parse_input(code, source.File(path)) |> result.replace_error(Nil),
+    source.parse_input(code, source.File(mfs.path_to_string(path)))
+    |> result.replace_error(Nil),
   )
   let #(analysis, cached) =
     infer.pure()
     |> infer.check(source)
-    |> check_loop(
-      // TODO replace filepath with unixfs helpers
-      filepath.directory_name(path),
-      [path, ..visited],
-      cached,
-      root,
-      context,
-    )
+    |> check_loop(mfs.parent(path), [path, ..visited], cached, root, context)
   case infer.all_errors(analysis) {
     [] -> {
-      let assert Ok(value) = pure_loop(expression.execute(source, []), cached)
+      use value <- result.try(
+        pure_loop(expression.execute(source, []), cached)
+        |> result.replace_error(Nil),
+      )
       let module = cache.Module(value:, type_: infer.poly_type(analysis))
       let cached = dict.insert(cached, path, module)
       Ok(#(module, cached))
@@ -168,16 +160,29 @@ fn load_module(path, visited, cached, root, context) {
 fn pure_loop(return, cached) {
   case return {
     Ok(value) -> Ok(value)
-    Error(#(break.UndefinedReference(ir.Relative(location:)), meta, env, k)) -> {
-      let source.Location(origin, _) = meta
-      // NOTE this "/" works because the terminal is always running at the top level
-      let dir = source.base(origin, "/")
-      let assert Ok(path) = resolve_path(dir, location)
-      let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
-      pure_loop(expression.resume(value, env, k), cached)
-    }
+    Error(
+      #(
+        break.UndefinedReference(ir.Relative(location:)),
+        source.Location(origin, _),
+        env,
+        k,
+      ) as debug,
+    ) ->
+      case relative_value(origin, location, cached) {
+        Ok(value) -> pure_loop(expression.resume(value, env, k), cached)
+        Error(Nil) -> Error(debug)
+      }
     Error(debug) -> Error(debug)
   }
+}
+
+fn relative_value(origin, location, cached) {
+  use path <- result.try(
+    file_system.resolve_from(origin, location) |> result.replace_error(Nil),
+  )
+  use module <- result.map(dict.get(cached, path))
+  let cache.Module(value:, ..) = module
+  value
 }
 
 fn cycle_check(visited, path) {
@@ -219,7 +224,7 @@ fn run_loop(
       )),
       root,
     )
-    Error(#(reason, meta, env, k) as debug) ->
+    Error(#(reason, source.Location(origin, _) as meta, env, k) as debug) ->
       case reason {
         break.UnhandledEffect(label, input) -> {
           // In Loam there is a separate platform/computer module that implements computer.execute
@@ -227,9 +232,7 @@ fn run_loop(
           let effect = computer.cast(label, input)
           case effect {
             Ok(effect) -> {
-              let source.Location(origin, ..) = meta
-              let dir = source.base(origin, "/")
-              case perform(effect, dir, root, context) {
+              case perform(effect, origin, root, context) {
                 Resume(value:) ->
                   run_loop(block.resume(value, env, k), root, context, cached)
                 ResumeWithRoot(value:, root:) ->
@@ -248,14 +251,15 @@ fn run_loop(
             )
           }
         }
-        break.UndefinedReference(ir.Relative(location:)) -> {
-          let source.Location(origin, _) = meta
-          // NOTE this "/" works because the terminal is always running at the top level
-          let dir = source.base(origin, "/")
-          let assert Ok(path) = resolve_path(dir, location)
-          let assert Ok(cache.Module(value:, ..)) = dict.get(cached, path)
-          run_loop(block.resume(value, env, k), root, context, cached)
-        }
+        break.UndefinedReference(ir.Relative(location:)) ->
+          case relative_value(origin, location, cached) {
+            Ok(value) ->
+              run_loop(block.resume(value, env, k), root, context, cached)
+            Error(Nil) -> #(
+              Finished(Error(execute.describe_debug(debug))),
+              root,
+            )
+          }
         _ -> #(Finished(Error(execute.describe_debug(debug))), root)
       }
   }
@@ -332,9 +336,11 @@ fn sleep(milliseconds) {
 /// therefore returning an empty directory for a box which has never had a file operation won't write file system events.
 fn write_file(input, from, root: mfs.Entry, context: storage.Context) {
   let write_file.Input(path:, contents:) = input
-  // TODO fix invalid paths absolutly should not crash. TODO use the type safe property testing to check this
-  let assert Ok(path) = resolve_path(from, path)
-  case storage.run(context, file_system.write(root, path, contents)) {
+  let write = {
+    use path <- mfs.try(file_system.resolve_from(from, path))
+    mfs.write(root, path, contents)
+  }
+  case storage.run(context, write) {
     Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), root)
     // In error resume without root as no change to root.
     // A single resume with root is probably simpler
@@ -410,7 +416,7 @@ pub type Task {
     pid: process.Pid,
     env: state.Env(source.Location),
     k: state.Stack(source.Location),
-    cached: dict.Dict(String, cache.Module(source.Location)),
+    cached: dict.Dict(List(mfs.Segment), cache.Module(source.Location)),
   )
 }
 

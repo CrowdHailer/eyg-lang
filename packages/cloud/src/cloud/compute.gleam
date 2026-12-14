@@ -68,7 +68,6 @@ import cloud/storage/data
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import gleam/bool
-import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
@@ -142,11 +141,10 @@ pub fn edit_file(
 
 pub fn write(
   root: mfs.Entry,
-  path: List(String),
+  path: List(mfs.Segment),
   bytes: BitArray,
 ) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)) {
-  let parents = list.take(path, list.length(path) - 1)
-  use root <- mfs.then(mfs.make_directory_all(root, parents))
+  use root <- mfs.then(mfs.make_directory_all(root, mfs.parent(path)))
   use root <- mfs.try(root)
   mfs.write(root, path, bytes)
 }

@@ -21,15 +21,12 @@ import eyg/parser/parser.{type Reason} as _
 import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/list
-import gleam/option.{Some}
 import gleam/result
 import gleam/string
-import touch_grass/file_system
-import unixfs
 import unixfs/mfs
 
 pub type Path =
-  List(String)
+  List(mfs.Segment)
 
 pub type Problem {
   MissingModule
@@ -73,8 +70,8 @@ fn cache_loop(step, cache) {
 /// Check the type of a set of already loaded files
 /// The caller of this function needs to loop through all package lookups.
 pub fn files(
-  files: List(#(List(String), BitArray)),
-) -> infer.Step(Dict(List(String), Result(binding.Poly, Problem))) {
+  files: List(#(Path, BitArray)),
+) -> infer.Step(Dict(Path, Result(binding.Poly, Problem))) {
   do_files(files, dict.from_list(files), dict.new())
 }
 
@@ -96,16 +93,14 @@ fn do_files(remaining, all_files, checked) {
 
 fn is_entry_file(path) {
   case list.last(path) {
-    Ok(name) -> string.ends_with(name, ".eyg")
+    Ok(name) -> string.ends_with(mfs.segment_to_string(name), ".eyg")
     Error(Nil) -> True
   }
 }
 
 /// Load all files from an entry starting point.
 /// This could be moved to the unixfs module.
-pub fn load_files(
-  entry: mfs.Entry,
-) -> mfs.Effect(List(#(List(String), BitArray))) {
+pub fn load_files(entry: mfs.Entry) -> mfs.Effect(List(#(Path, BitArray))) {
   do_load_files(entry, [])
 }
 
@@ -115,9 +110,8 @@ fn do_load_files(entry, reversed) {
     mfs.Directory(links:) -> {
       use files <- mfs.then(
         mfs.each(links, fn(link) {
-          let unixfs.Link(cid:, name:, size: _) = link
-          use entry <- mfs.Get(cid)
-          do_load_files(entry, [name, ..reversed])
+          use entry <- mfs.Get(link.cid)
+          do_load_files(entry, [link.name, ..reversed])
         }),
       )
       mfs.Done(list.flatten(files))
@@ -197,21 +191,9 @@ fn loop(step, checker, path, importing) {
   }
 }
 
-// Links are already well-formed segments. Resolve import text from the importing
-// file's directory, rejecting traversal above the virtual root.
-// TODO touch grass should expose a Path (list of segments based API) or path resolution gets moved lower
 fn resolve(path: Path, location: String) -> Result(Path, Problem) {
-  let directory =
-    path
-    |> list.reverse
-    |> list.drop(1)
-    |> list.reverse
-    |> string.join("/")
-  use resolved <- result.map(
-    file_system.resolve_path(Some("/" <> directory), location)
-    |> result.replace_error(MissingModule),
-  )
-  string.split(resolved, "/") |> list.filter(fn(part) { part != "" })
+  mfs.resolve_path(mfs.parent(path), location)
+  |> result.replace_error(MissingModule)
 }
 
 fn cycle_check(visited, path) {

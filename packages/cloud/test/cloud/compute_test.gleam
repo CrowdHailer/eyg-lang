@@ -151,11 +151,12 @@ pub fn retry_rechecks_the_new_merge_test() {
 }
 
 fn write(context, hub, ref, file, contents) {
+  let assert Ok(path) = mfs.path(file)
   compute.edit_file(
     context,
     hub,
     ref,
-    compute.write(_, [file], <<contents:utf8>>),
+    compute.write(_, path, <<contents:utf8>>),
   )
 }
 

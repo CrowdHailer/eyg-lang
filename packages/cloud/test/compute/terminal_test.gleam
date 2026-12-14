@@ -47,16 +47,18 @@ pub fn can_use_effects_test() {
 pub fn read_import_from_box_test() {
   let context = helpers.context()
   let hub = helpers.hub()
+  let assert Ok(src) = mfs.path("/src/lib")
+  let assert Ok(number) = mfs.path("/src/number.eyg")
+  let assert Ok(main) = mfs.path("/src/lib/main.eyg")
   let assert Ok(stored) =
     storage.run(context, {
       let dir = mfs.Directory([])
-      // TODO don't create list instead unixfs helper
-      use dir <- mfs.then(mfs.make_directory_all(dir, ["src"]))
+      use dir <- mfs.then(mfs.make_directory_all(dir, src))
       let assert Ok(dir) = dir
-      use dir <- mfs.then(mfs.write(dir, ["src", "number.eyg"], <<"4">>))
+      use dir <- mfs.then(mfs.write(dir, number, <<"4">>))
       let assert Ok(dir) = dir
       use dir <- mfs.then(
-        mfs.write(dir, ["src", "main.eyg"], <<"import \"./number.eyg\"">>),
+        mfs.write(dir, main, <<"import \".././number.eyg\"">>),
       )
       let assert Ok(dir) = dir
       mfs.put(dir)
@@ -69,7 +71,7 @@ pub fn read_import_from_box_test() {
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
 
-  let code = "let x = import \"/src/main.eyg\"\n!int_add(x, 1)"
+  let code = "let x = import \"/src/lib//main.eyg\"\n!int_add(x, 1)"
 
   let assert Ok(seq) =
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
@@ -110,6 +112,34 @@ pub fn write_files_and_directories_in_new_box_test() {
   echo merged
   // assert box.seq == merged
   assert terminals.Concluded(Ok("Ok({})")) == next
+}
+
+pub fn write_above_root_returns_an_effect_error_test() {
+  let context = helpers.context()
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:),
+      context,
+      helpers.hub(),
+    )
+  let code =
+    "perform WriteFile({path: \"../hello.txt\", contents: !string_to_binary(\"hello\")})"
+
+  let assert Ok(seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = process.call(worker, 5000, terminal.GetStatus)
+  assert status.head > seq
+  assert !status.working
+  let assert Ok([_, _, #(_, commit)]) =
+    storage.terminal_history(context, terminal_id)
+  assert commit
+    == terminals.CheckpointCommitted(
+      root: None,
+      merged: None,
+      next: terminals.Concluded(Ok("Error(\"Invalid argument\")")),
+    )
 }
 
 pub fn halt_sleep_test() {
@@ -203,8 +233,8 @@ perform WriteFile({path: \"result.txt\", contents: !string_to_binary(\"done\")})
     terminals.Concluded(Ok(_)),
   ) = final.1
   let assert Ok(root) = storage.run(context, mfs.get(cid))
-  assert storage.run(context, mfs.read(root, ["result.txt"]))
-    == Ok(Ok(<<"done">>))
+  let assert Ok(path) = mfs.path("result.txt")
+  assert storage.run(context, mfs.read(root, path)) == Ok(Ok(<<"done">>))
   process.unlink(server.pid)
   process.send_abnormal_exit(server.pid, atom.create("shutdown"))
 }

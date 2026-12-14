@@ -2,9 +2,12 @@ import cloud/apex/api/schema
 import gleam/http/response
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option
 import gleam/string
+import gleam/uri
 import ogre/operation
+import unixfs/mfs
 
 pub fn sign_in_operation(email, password) {
   let credentials = schema.EmailAndPassword(email:, password:)
@@ -87,12 +90,7 @@ pub fn box_revisions_response(response: response.Response(BitArray)) {
 }
 
 pub fn write_file_operation(token, box_id, previous, path, bytes) {
-  let previous = option.unwrap(previous, 0) |> int.to_string
-  let path =
-    ["boxes", box_id, "revisions", previous, "files", ..path]
-    // TODO use unixfs segements to path
-    |> string.join("/")
-  operation.post(path)
+  operation.post(file_operation_path(box_id, previous, "files", path))
   |> operation.set_body(bytes)
   |> authenticate(token)
 }
@@ -109,12 +107,7 @@ pub fn write_file_response(response: response.Response(BitArray)) {
 }
 
 pub fn delete_entry_operation(token, box_id, previous, path) {
-  let previous = option.unwrap(previous, 0) |> int.to_string
-  let path =
-    ["boxes", box_id, "revisions", previous, "delete", ..path]
-    // TODO use unixfs segements to path
-    |> string.join("/")
-  operation.post(path)
+  operation.post(file_operation_path(box_id, previous, "delete", path))
   |> authenticate(token)
 }
 
@@ -127,6 +120,16 @@ pub fn delete_entry_response(response: response.Response(BitArray)) {
       }
     _ -> Error("unexpected status: " <> int.to_string(response.status))
   }
+}
+
+fn file_operation_path(box_id, previous, action, path: List(mfs.Segment)) {
+  let previous = option.unwrap(previous, 0) |> int.to_string
+  let path =
+    list.map(path, fn(segment) {
+      uri.percent_encode(mfs.segment_to_string(segment))
+    })
+  "/"
+  <> string.join(["boxes", box_id, "revisions", previous, action, ..path], "/")
 }
 
 fn authenticate(operation, token) {

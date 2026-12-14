@@ -37,7 +37,7 @@ pub fn create_box_list_revisions_test() {
   assert [] == revisions.revisions
 
   let bytes = <<"hello", 0, 255>>
-  let path = ["notes", "today.txt"]
+  let assert Ok(path) = mfs.path("notes/today.txt")
   let response =
     client.write_file_operation(token, box.id, None, path, bytes)
     |> helpers.dispatch(context)
@@ -62,7 +62,7 @@ pub fn create_box_list_revisions_test() {
     })
 
   let bytes = <<"future">>
-  let path = ["notes", "tomorrow.txt"]
+  let assert Ok(path) = mfs.path("notes/tomorrow #%.txt")
   let response =
     client.write_file_operation(token, box.id, Some(written.seq), path, bytes)
     |> helpers.dispatch(context)
@@ -85,14 +85,14 @@ pub fn create_box_list_revisions_test() {
 
   assert 200 == response.status
   let assert Ok(entries) = unixfs.decode_directory(response.body)
-  assert ["today.txt", "tomorrow.txt"]
-    == list.map(entries, fn(link) { link.name })
+  assert ["today.txt", "tomorrow #%.txt"]
+    == list.map(entries, fn(link) { mfs.segment_to_string(link.name) })
 }
 
 pub fn stale_delete_preserves_an_unrelated_write_test() {
   let context = helpers.apex_context()
   let #(token, id) = new_box(context)
-  let path = ["notes", "today.txt"]
+  let assert Ok(path) = mfs.path("notes/today.txt")
   let assert Ok(written) =
     write(context, token, id, None, path, <<"hello", 0, 255>>)
     |> client.write_file_response
@@ -105,7 +105,7 @@ pub fn stale_delete_preserves_an_unrelated_write_test() {
     |> helpers.dispatch(context)
   assert 409 == response.status
 
-  let sibling = ["notes", "tomorrow.txt"]
+  let assert Ok(sibling) = mfs.path("notes/tomorrow.txt")
   let assert Ok(_) =
     write(context, token, id, Some(updated.seq), sibling, <<"future">>)
     |> client.write_file_response
@@ -121,8 +121,8 @@ pub fn stale_delete_preserves_an_unrelated_write_test() {
 pub fn disjoint_stale_writes_merge_and_repeating_a_write_is_a_no_op_test() {
   let context = helpers.apex_context()
   let #(token, id) = new_box(context)
-  let a = ["notes", "a.txt"]
-  let b = ["notes", "b.txt"]
+  let assert Ok(a) = mfs.path("notes/a.txt")
+  let assert Ok(b) = mfs.path("notes/b.txt")
   let assert Ok(first) =
     write(context, token, id, None, a, <<"a">>) |> client.write_file_response
   let assert Ok(merged) =
@@ -134,6 +134,29 @@ pub fn disjoint_stale_writes_merge_and_repeating_a_write_is_a_no_op_test() {
       write(context, token, id, None, a, <<"a">>) |> client.write_file_response
     }
   assert revisions(context, token, id) == [merged, first]
+}
+
+pub fn snapshot_paths_allow_root_but_routes_reject_navigation_test() {
+  let context = helpers.apex_context()
+  let #(token, id) = new_box(context)
+  let assert Ok(path) = mfs.path("notes/a.txt")
+  let assert Ok(written) =
+    write(context, token, id, None, path, <<"a">>) |> client.write_file_response
+  let root = v1.to_string(written.root)
+  assert ["notes"] == entries(context, token, root, "")
+
+  let response =
+    operation.get("/roots/" <> root <> "/entries/notes/../notes/a.txt")
+    |> operation.set_header("Authorization", "Bearer " <> token)
+    |> helpers.dispatch(context)
+  assert 400 == response.status
+
+  let response =
+    operation.post("/boxes/" <> id <> "/revisions/0/files/./a.txt")
+    |> operation.set_header("Authorization", "Bearer " <> token)
+    |> helpers.dispatch(context)
+  assert 400 == response.status
+  assert [written] == revisions(context, token, id)
 }
 
 fn new_box(context: context.Context) {
@@ -167,5 +190,5 @@ fn entries(context, token, root, path) {
     |> helpers.dispatch(context)
   assert 200 == response.status
   let assert Ok(entries) = unixfs.decode_directory(response.body)
-  list.map(entries, fn(link) { link.name })
+  list.map(entries, fn(link) { mfs.segment_to_string(link.name) })
 }

@@ -4,10 +4,9 @@ import cloud/apex/identity
 import cloud/compute
 import gleam/bool
 import gleam/int
-import gleam/list
 import gleam/option.{None, Some}
-import gleam/string
 import howdy/controller
+import unixfs/mfs
 
 pub fn route(context) {
   controller.new("/")
@@ -38,11 +37,7 @@ pub fn route(context) {
   })
   |> controller.get("/roots/:cid/entries/*path", fn(ctx) {
     let assert Ok(cid) = controller.param(ctx, "cid")
-    let assert Ok(path) = controller.param(ctx, "path")
-    let path = case path {
-      "" -> []
-      _ -> string.split(path, "/")
-    }
+    use path <- entry_path(ctx)
     boxes.get_entry(ctx.request, cid, path, context)
   })
   |> controller.build
@@ -51,15 +46,19 @@ pub fn route(context) {
 fn fs_params(ctx, then) {
   let assert Ok(box_id) = controller.param(ctx, "id")
   let assert Ok(seq) = controller.param(ctx, "seq")
-  let assert Ok(path) = controller.param(ctx, "path")
-  let path = string.split(path, "/")
-  use <- bool.guard(
-    list.any(path, fn(part) { part == "" || part == "." || part == ".." }),
-    server.reason(400, "Expected a file path"),
-  )
+  use path <- entry_path(ctx)
+  use <- bool.guard(path == [], server.reason(400, "Expected a file path"))
   case int.parse(seq) {
     Ok(0) -> then(compute.Pointer(box_id, None), path)
     Ok(n) if n > 0 -> then(compute.Pointer(box_id, Some(n)), path)
     _ -> server.reason(400, "seq must be a number")
+  }
+}
+
+fn entry_path(ctx, then) {
+  let assert Ok(path) = controller.param(ctx, "path")
+  case mfs.path("/" <> path) {
+    Ok(path) -> then(path)
+    Error(_) -> server.reason(400, "Invalid filesystem path")
   }
 }

@@ -31,7 +31,8 @@ pub fn check(
     let #(path, outcome) = entry
     case outcome {
       Ok(_) -> Error(Nil)
-      Error(problem) -> Ok(render_path(path) <> ": " <> describe(problem))
+      Error(problem) ->
+        Ok(mfs.path_to_string(path) <> ": " <> describe(problem))
     }
   })
   |> list.sort(string.compare)
@@ -47,17 +48,14 @@ fn loop(step, hub, packages) {
   }
 }
 
-fn render_path(path) {
-  "/" <> string.join(path, "/")
-}
-
 fn describe(problem) {
   case problem {
     checker.MissingModule -> simplifile.describe_error(simplifile.Enoent)
     checker.NotUtf8 -> "is not text"
     checker.InvalidSource(reason, source) -> parser.format_error(reason, source)
     checker.CircularImport(paths) ->
-      "circular import: " <> string.join(list.map(paths, render_path), " -> ")
+      "circular import: "
+      <> string.join(list.map(paths, mfs.path_to_string), " -> ")
     checker.TypeErrors(errors) ->
       errors
       |> list.map(fn(error) { debug.render_reason(error.1) })
