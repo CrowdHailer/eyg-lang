@@ -176,8 +176,8 @@ pub fn attach_terminal(
 /// POST /box_/:box_id/terminals
 pub fn submit_code(
   registry: reki.Registry(String, terminal.Message),
-  context,
-  hub,
+  context: storage.Context,
+  hub: origin.Origin,
   terminal_id: String,
   cursor: Int,
   code: String,

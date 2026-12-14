@@ -1,6 +1,7 @@
 import cloud/apex/api/server
 import cloud/apex/boxes
 import cloud/apex/identity
+import cloud/apex/terminals
 import cloud/compute
 import gleam/bool
 import gleam/int
@@ -39,6 +40,10 @@ pub fn route(context) {
     let assert Ok(cid) = controller.param(ctx, "cid")
     use path <- entry_path(ctx)
     boxes.get_entry(ctx.request, cid, path, context)
+  })
+  |> controller.get("/boxes/:id/terminals", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    terminals.list(ctx.request, box, context)
   })
   |> controller.build
 }

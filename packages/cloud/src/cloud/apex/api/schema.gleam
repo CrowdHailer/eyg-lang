@@ -130,6 +130,41 @@ pub fn create_box_to_json(create_box: CreateBox) -> json.Json {
   ])
 }
 
+pub type Terminal {
+  Terminal(id: String, box: String, cursor: Int)
+}
+
+pub fn terminal_decoder() -> decode.Decoder(Terminal) {
+  use id <- decode.field("id", decode.string)
+  use box <- decode.field("box", decode.string)
+  use cursor <- decode.field("cursor", decode.int)
+
+  decode.success(Terminal(id:, box:, cursor:))
+}
+
+pub fn terminal_to_json(terminal: Terminal) -> json.Json {
+  let Terminal(id:, box:, cursor:) = terminal
+  json.object([
+    #("id", json.string(id)),
+    #("box", json.string(box)),
+    #("cursor", json.int(cursor)),
+  ])
+}
+
+pub type Terminals {
+  Terminals(ids: List(String))
+}
+
+pub fn terminals_decoder() -> decode.Decoder(Terminals) {
+  use ids <- decode.field("ids", decode.list(decode.string))
+  decode.success(Terminals(ids:))
+}
+
+pub fn terminals_to_json(terminals: Terminals) -> json.Json {
+  let Terminals(ids:) = terminals
+  json.object([#("ids", json.array(ids, json.string))])
+}
+
 pub type Revisions {
   Revisions(revisions: List(box.Revision))
 }
