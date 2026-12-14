@@ -40,3 +40,12 @@ pub fn list(
     Error(r) -> server.reason(400, string.inspect(r))
   }
 }
+
+pub fn halt(request: request.Request(_), id: String, context: context.Context) {
+  use organisation <- server.authorize(request, context)
+  let storage = storage.new(context.conn, organisation, context.bucket)
+  case compute.halt_terminal(context.terminals, storage, context.hub, id) {
+    Ok(_) -> server.status(204)
+    Error(_) -> server.status(500)
+  }
+}

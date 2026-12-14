@@ -18,6 +18,7 @@ import multiformats/base32
 import ogre/operation
 import ogre/origin
 import pog
+import reki
 
 @external(erlang, "cloud_ffi", "identity")
 fn unsafe_global_name(atom: Atom) -> Name(a)
@@ -57,6 +58,7 @@ pub fn apex_context() {
     conn: conn(),
     bucket:,
     hub: hub(),
+    terminals: terminals(),
   )
 }
 
@@ -104,4 +106,10 @@ pub fn email() {
 
 pub fn password() {
   base32.encode(crypto.strong_random_bytes(15))
+}
+
+pub fn terminals() {
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+  registry
 }

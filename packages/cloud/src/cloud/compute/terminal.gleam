@@ -45,6 +45,9 @@ import touch_grass/sleep
 import touch_grass/source
 import unixfs/mfs
 
+pub type Registry =
+  reki.Registry(String, Message)
+
 pub type Error {
   // Syntax error or using unpinned references
   SyntaxError(String)
