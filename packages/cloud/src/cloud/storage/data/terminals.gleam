@@ -43,17 +43,20 @@ ORDER BY seq"
   })
 }
 
+/// next is the follow up after a segment is committed.
+/// Follow up is some Action (can also be called a plan)
 pub type Event {
   Attached(box_id: String)
   // TODO source should be commited as AST because that is stable
   CodeSubmitted(base: Option(Int), code: String)
   CheckpointCommitted(root: Option(v1.Cid), merged: Option(Int), next: Next)
-  Fetched(
-    base: Option(Int),
-    result: Result(response.Response(BitArray), String),
-  )
-  Slept(base: Option(Int))
+  Completed(base: Option(Int), receipt: Receipt)
   Halted
+}
+
+pub type Receipt {
+  Fetched(Result(response.Response(BitArray), String))
+  Slept
 }
 
 pub fn event_kind(event: Event) {
@@ -61,8 +64,7 @@ pub fn event_kind(event: Event) {
     Attached(..) -> "attached"
     CodeSubmitted(..) -> "code_submitted"
     CheckpointCommitted(..) -> "checkpoint_committed"
-    Fetched(..) -> "fetched"
-    Slept(..) -> "slept"
+    Completed(..) -> "completed"
     Halted -> "halted"
   }
 }
@@ -81,39 +83,76 @@ pub fn event_to_json(event: Event) {
         #("root", json.nullable(root, fn(r) { json.string(v1.to_string(r)) })),
         #("next", next_to_json(next)),
       ])
-    Fetched(base:, result:) ->
+    Completed(base:, receipt:) ->
       json.object([
         #("base", json.nullable(base, json.int)),
-        #("result", {
-          let #(key, rest) = case result {
-            Ok(response) -> #("ok", [
-              #("value", response_json(response)),
-            ])
-            Error(reason) -> #("error", [#("reason", json.string(reason))])
-          }
-          json.object([#("key", json.string(key)), #("data", json.object(rest))])
-        }),
-      ])
-    Slept(base:) ->
-      json.object([
-        #("base", json.nullable(base, json.int)),
+        #("receipt", receipt_to_json(receipt)),
       ])
     Halted -> json.object([])
   }
 }
 
+fn receipt_to_json(receipt: Receipt) -> json.Json {
+  let #(key, data) = case receipt {
+    Fetched(result) -> #("fetched", {
+      let #(key, rest) = case result {
+        Ok(response) -> #("ok", [#("value", response_json(response))])
+        Error(reason) -> #("error", [#("reason", json.string(reason))])
+      }
+      json.object([#("key", json.string(key)), #("data", json.object(rest))])
+    })
+    Slept -> #("slept", json.object([]))
+  }
+  json.object([#("key", json.string(key)), #("data", data)])
+}
+
+fn receipt_decoder() -> decode.Decoder(Receipt) {
+  use key <- decode.field("key", decode.string)
+  decode.field(
+    "data",
+    case key {
+      "fetched" -> decode.map(fetch_result_decoder(), Fetched)
+      "slept" -> decode.success(Slept)
+      _ -> decode.failure(Slept, "receipt key")
+    },
+    decode.success,
+  )
+}
+
+fn fetch_result_decoder() {
+  use key <- decode.field("key", decode.string)
+  decode.field(
+    "data",
+    case key {
+      "ok" -> {
+        use value <- decode.field("value", response_decoder())
+        decode.success(Ok(value))
+      }
+      "error" -> {
+        use reason <- decode.field("reason", decode.string)
+        decode.success(Error(reason))
+      }
+      _ -> decode.failure(Error(""), "response key")
+    },
+    decode.success,
+  )
+}
+
 pub type Next {
-  Fetch(request.Request(BitArray))
-  Sleep(Int)
+  Pending(Action)
   Concluded(Result(String, String))
 }
 
-/// Fetch does not commit the request as it might have sensitive information.
-/// Restarting always resumes with a network error response
+// Marker
+pub type Action {
+  Fetch(request: request.Request(BitArray))
+  Sleep(milliseconds: Int)
+}
+
 pub fn next_to_json(next: Next) {
   let #(key, rest) = case next {
-    Fetch(_request) -> #("fetch", [])
-    Sleep(milliseconds) -> #("sleep", [
+    Pending(Fetch(..)) -> #("fetch", [])
+    Pending(Sleep(milliseconds)) -> #("sleep", [
       #("milliseconds", json.int(milliseconds)),
     ])
     Concluded(result) -> #("concluded", {
@@ -134,10 +173,16 @@ fn next_decoder() {
     {
       case key {
         "fetch" ->
-          decode.success(Fetch(request.new() |> request.set_body(<<>>)))
+          decode.success(
+            // The dummy request is built because it should always return with a network error and so is not needed.
+            // It is beneficial to not commit requests as the header might include secrets.
+            // However this dummy value only works because a restore always returns network error.
+            // It does make sense to use the same Action type at creation and restore
+            Pending(Fetch(request.new() |> request.set_body(<<>>))),
+          )
         "sleep" -> {
           use milliseconds <- decode.field("milliseconds", decode.int)
-          decode.success(Sleep(milliseconds))
+          decode.success(Pending(Sleep(milliseconds)))
         }
         "concluded" -> {
           use key <- decode.field("key", decode.string)
@@ -188,33 +233,10 @@ fn event_decoder(kind) {
       use next <- decode.field("next", next_decoder())
       decode.success(CheckpointCommitted(root:, merged:, next:))
     }
-    "fetched" -> {
+    "completed" -> {
       use base <- decode.field("base", decode.optional(decode.int))
-      use result <- decode.field("result", {
-        use key <- decode.field("key", decode.string)
-        decode.field(
-          "data",
-          {
-            case key {
-              "ok" -> {
-                use value <- decode.field("value", response_decoder())
-                decode.success(Ok(value))
-              }
-              "error" -> {
-                use reason <- decode.field("reason", decode.string)
-                decode.success(Error(reason))
-              }
-              _ -> decode.failure(Error(""), "response key")
-            }
-          },
-          decode.success,
-        )
-      })
-      decode.success(Fetched(base:, result:))
-    }
-    "slept" -> {
-      use base <- decode.field("base", decode.optional(decode.int))
-      decode.success(Slept(base:))
+      use receipt <- decode.field("receipt", receipt_decoder())
+      decode.success(Completed(base:, receipt:))
     }
     "halted" -> decode.success(Halted)
     _ -> decode.failure(Attached(""), "terminal event kind")

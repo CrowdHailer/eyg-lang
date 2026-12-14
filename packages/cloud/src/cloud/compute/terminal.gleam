@@ -21,8 +21,6 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
-import gleam/http/request
-import gleam/http/response
 import gleam/httpc
 import gleam/io
 import gleam/option.{type Option, None, Some}
@@ -212,13 +210,8 @@ fn do_cycle_check(visited, path, acc) {
 
 type RunSegmentResult {
   Finished(outcome: Result(String, String))
-  Fetching(
-    request: request.Request(BitArray),
-    env: state.Env(source.Location),
-    k: state.Stack(source.Location),
-  )
-  Sleeping(
-    milliseconds: Int,
+  Waiting(
+    action: terminals.Action,
     env: state.Env(source.Location),
     k: state.Stack(source.Location),
   )
@@ -254,8 +247,7 @@ fn run_loop(
                   Finished(Error(execute.describe_debug(debug))),
                   root,
                 )
-                Fetch(request:) -> #(Fetching(request, env, k), root)
-                Sleep(milliseconds:) -> #(Sleeping(milliseconds, env, k), root)
+                Wait(action) -> #(Waiting(action, env, k), root)
               }
             }
             Error(break) -> #(
@@ -281,8 +273,7 @@ fn run_loop(
 pub type Effect {
   Resume(value: state.Value(source.Location))
   ResumeWithRoot(value: state.Value(source.Location), root: mfs.Entry)
-  Fetch(request: request.Request(BitArray))
-  Sleep(milliseconds: Int)
+  Wait(terminals.Action)
   Unimplemented
 }
 
@@ -298,7 +289,7 @@ fn perform(effect: computer.Effect, from, root, context) {
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source: _) -> Unimplemented
-    computer.Fetch(request) -> Fetch(request:)
+    computer.Fetch(request) -> Wait(terminals.Fetch(request))
     computer.Flip -> flip()
     computer.Hash(input) -> hash(input)
     computer.MakeDirectory(path: _) -> Unimplemented
@@ -307,7 +298,7 @@ fn perform(effect: computer.Effect, from, root, context) {
     computer.ReadDirectory(path: _) -> Unimplemented
     computer.ReadFile(_) -> Unimplemented
     computer.Sign(_) -> Unimplemented
-    computer.Sleep(milliseconds) -> sleep(milliseconds)
+    computer.Sleep(milliseconds) -> Wait(terminals.Sleep(milliseconds))
     computer.StandardError(_) -> Unimplemented
     computer.StandardIn -> Unimplemented
     computer.StandardOut(_) -> Unimplemented
@@ -338,10 +329,6 @@ fn now() {
 
 fn random(max) {
   Resume(random.encode(random.sync(max)))
-}
-
-fn sleep(milliseconds) {
-  Sleep(milliseconds:)
 }
 
 /// All file operations take an mfs.Entry, not Option.
@@ -375,11 +362,7 @@ pub type Message {
     code: String,
   )
   GetStatus(reply: process.Subject(Status))
-  Fetched(
-    task: process.Pid,
-    result: Result(response.Response(BitArray), String),
-  )
-  Slept(task: process.Pid)
+  Completed(task: process.Pid, receipt: terminals.Receipt)
   Halt(reply: process.Subject(Status))
 }
 
@@ -474,12 +457,11 @@ fn do_replay(rest, seq, working) {
         terminals.CodeSubmitted(..) -> True
         terminals.CheckpointCommitted(next:, ..) ->
           case next {
-            terminals.Fetch(_) | terminals.Sleep(_) -> True
+            terminals.Pending(_) -> True
             terminals.Concluded(_) -> False
           }
-        // CheckpointCommitted is busy because the next task is an external action for Fetch and Sleep
-        // Fetched and Slept are busy because work is continuing.
-        terminals.Fetched(..) | terminals.Slept(..) -> True
+        // The interpreter still has to resume after the task completes.
+        terminals.Completed(..) -> True
         terminals.Halted -> False
       }
       do_replay(rest, seq, working)
@@ -545,13 +527,13 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       )
       actor.continue(state)
     }
-    Fetched(pid, result) -> {
+    Completed(pid, receipt) -> {
       case task {
         Some(Task(task, env, k, cached)) if pid == task -> {
           let assert Ok(head) = box.head(context, box_id)
           let #(base, _, _) = head
 
-          let event = terminals.Fetched(base:, result:)
+          let event = terminals.Completed(base:, receipt:)
           let assert Ok(row) =
             data.append_terminal_event(
               context.conn,
@@ -560,29 +542,11 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
               terminal_id,
               Some(previous),
             )
-          block.resume(fetch.encode(result), env, k)
-          |> run_segment(state, row.seq, head, cached)
-          |> actor.continue
-        }
-        _ -> actor.continue(state)
-      }
-    }
-    Slept(pid) -> {
-      case task {
-        Some(Task(task, env, k, cached)) if pid == task -> {
-          let assert Ok(head) = box.head(context, box_id)
-          let #(base, _, _) = head
-
-          let event = terminals.Slept(base:)
-          let assert Ok(row) =
-            data.append_terminal_event(
-              context.conn,
-              context.organisation,
-              event,
-              terminal_id,
-              Some(previous),
-            )
-          block.resume(sleep.encode(Nil), env, k)
+          let value = case receipt {
+            terminals.Fetched(result) -> fetch.encode(result)
+            terminals.Slept -> sleep.encode(Nil)
+          }
+          block.resume(value, env, k)
           |> run_segment(state, row.seq, head, cached)
           |> actor.continue
         }
@@ -623,8 +587,7 @@ fn run_segment(step, state: Worker, previous, head, cached) {
   }
   let next = case result {
     Finished(outcome) -> terminals.Concluded(outcome)
-    Fetching(request:, ..) -> terminals.Fetch(request)
-    Sleeping(milliseconds:, ..) -> terminals.Sleep(milliseconds)
+    Waiting(action:, ..) -> terminals.Pending(action)
   }
   let event = terminals.CheckpointCommitted(root:, merged:, next:)
   case
@@ -639,24 +602,8 @@ fn run_segment(step, state: Worker, previous, head, cached) {
     Ok(row) -> {
       let task = case result {
         Finished(_) -> None
-        Fetching(request:, env:, k:) -> {
-          let pid =
-            process.spawn(fn() {
-              let result =
-                httpc.send_bits(request) |> result.map_error(string.inspect)
-              process.send(self, Fetched(task: process.self(), result:))
-            })
-          Some(Task(pid, env, k, cached))
-        }
-        Sleeping(milliseconds:, env:, k:) -> {
-          let pid =
-            process.spawn(fn() {
-              process.send_after(
-                self,
-                milliseconds,
-                Slept(task: process.self()),
-              )
-            })
+        Waiting(action:, env:, k:) -> {
+          let pid = process.spawn(fn() { run_action(action, self) })
           Some(Task(pid, env, k, cached))
         }
       }
@@ -665,6 +612,21 @@ fn run_segment(step, state: Worker, previous, head, cached) {
     Error(reason) -> {
       io.println_error(string.inspect(reason))
       Worker(..state, previous:, task: None)
+    }
+  }
+}
+
+fn run_action(action: terminals.Action, worker: process.Subject(Message)) {
+  let pid = process.self()
+  case action {
+    terminals.Fetch(request) -> {
+      let result = httpc.send_bits(request) |> result.map_error(string.inspect)
+      process.send(worker, Completed(pid, terminals.Fetched(result)))
+    }
+    terminals.Sleep(milliseconds) -> {
+      let message = Completed(pid, terminals.Slept)
+      let _ = process.send_after(worker, milliseconds, message)
+      Nil
     }
   }
 }

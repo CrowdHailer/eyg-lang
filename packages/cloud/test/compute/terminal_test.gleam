@@ -7,8 +7,6 @@ import cloud/storage/data/terminals
 import gleam/bytes_tree
 import gleam/erlang/atom
 import gleam/erlang/process
-import gleam/http
-import gleam/http/request
 import gleam/http/response
 import gleam/int
 import gleam/option.{None, Some}
@@ -156,20 +154,47 @@ pub fn halt_sleep_test() {
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
   // GetStatus forces current processing to finish.
   let status = process.call(worker, 5000, terminal.GetStatus)
-  let assert Ok([_attach, _submitted, commit]) =
+  let assert Ok([_attach, _submitted, commit] as history) =
     storage.terminal_history(context, terminal_id)
   assert status.head == commit.0
   assert status.working
+  assert terminal.replay(history).1 == #(status.head, True)
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
   assert None == merged
 
-  assert terminals.Sleep(5000) == next
+  assert terminals.Pending(terminals.Sleep(5000)) == next
   let status = process.call(worker, 5000, terminal.Halt)
   assert !status.working
   let assert Ok([_attach, _submitted, _commit, halt]) =
     storage.terminal_history(context, terminal_id)
   assert terminals.Halted == halt.1
   assert halt.0 == status.head
+}
+
+pub fn sleep_records_completion_before_resuming_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
+
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+  let code = "perform Sleep(1)"
+
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = await_idle(worker, 200)
+  let assert Ok([
+    _attach,
+    _submitted,
+    #(
+      _,
+      terminals.CheckpointCommitted(_, _, terminals.Pending(terminals.Sleep(1))),
+    ),
+    #(_, terminals.Completed(None, terminals.Slept)),
+    #(head, terminals.CheckpointCommitted(_, _, terminals.Concluded(Ok("{}")))),
+  ]) = storage.terminal_history(context, terminal_id)
+  assert status.head == head
 }
 
 pub fn fetching_makes_terminal_busy_until_resumed_write_commits_test() {
@@ -208,24 +233,27 @@ perform WriteFile({path: \"result.txt\", contents: !string_to_binary(\"done\")})
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
   // GetStatus forces current processing to finish.
   let status = process.call(worker, 5000, terminal.GetStatus)
-  let assert Ok([_attach, _submitted, commit]) =
+  let assert Ok([_attach, _submitted, commit] as history) =
     storage.terminal_history(context, terminal_id)
   assert status.head == commit.0
   assert True == status.working
+  assert terminal.replay(history).1 == #(status.head, True)
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
   assert merged == None
-  // Note always submits an empty request
-  let request =
-    request.Request(http.Get, [], <<>>, http.Https, "localhost", None, "", None)
-  assert terminals.Fetch(request) == next
+  let assert terminals.Pending(terminals.Fetch(..)) = next
   // The commit.0 is the sequence number of the terminal
   let assert Error(terminal.Busy) =
     process.call(worker, 5000, terminal.SubmitCode(_, commit.0, "3"))
   let assert Ok(reply) = process.receive(pending, 2000)
   process.send(reply, Nil)
   let status = await_idle(worker, 200)
-  let assert Ok([_, _, _, #(_, terminals.Fetched(None, Ok(_))), final]) =
-    storage.terminal_history(context, terminal_id)
+  let assert Ok([
+    _,
+    _,
+    _,
+    #(_, terminals.Completed(None, terminals.Fetched(Ok(_)))),
+    final,
+  ]) = storage.terminal_history(context, terminal_id)
   assert status.head == final.0
   let assert terminals.CheckpointCommitted(
     Some(cid),
