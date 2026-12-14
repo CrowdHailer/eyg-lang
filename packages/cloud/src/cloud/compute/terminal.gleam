@@ -470,8 +470,22 @@ fn do_replay(rest, seq, working) {
   }
 }
 
+fn record(
+  state: Worker,
+  event: terminals.Event,
+) -> Result(Worker, pog.QueryError) {
+  use row <- result.map(data.append_terminal_event(
+    state.context.conn,
+    state.context.organisation,
+    event,
+    state.id,
+    Some(state.previous),
+  ))
+  Worker(..state, previous: row.seq)
+}
+
 fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
-  let Worker(id: terminal_id, box_id:, previous:, task:, context:, ..) = state
+  let Worker(box_id:, previous:, task:, context:, ..) = state
   case message {
     SubmitCode(reply:, cursor:, code:) -> {
       let result = {
@@ -493,25 +507,16 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
         use #(source, cached) <- result.try(check(code, root, context))
 
         let event = terminals.CodeSubmitted(base:, code:)
-        // storage accepts an org bound context, maybe it should be moved to org/tenant as a name not storage
-        use row <- result.try(
-          data.append_terminal_event(
-            context.conn,
-            context.organisation,
-            event,
-            terminal_id,
-            Some(previous),
-          )
-          |> result.map_error(DatabaseError),
+        use state <- result.try(
+          record(state, event) |> result.map_error(DatabaseError),
         )
-        Ok(#(source, head, cached, row))
+        Ok(#(source, head, cached, state))
       }
-      // Can end in a bad
 
       let state = case result {
-        Ok(#(source, head, cached, row)) -> {
-          process.send(reply, Ok(row.seq))
-          run_segment(block.execute(source, []), state, row.seq, head, cached)
+        Ok(#(source, head, cached, state)) -> {
+          process.send(reply, Ok(state.previous))
+          run_segment(block.execute(source, []), state, head, cached)
         }
         Error(reason) -> {
           process.send(reply, Error(reason))
@@ -534,45 +539,29 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
           let #(base, _, _) = head
 
           let event = terminals.Completed(base:, receipt:)
-          let assert Ok(row) =
-            data.append_terminal_event(
-              context.conn,
-              context.organisation,
-              event,
-              terminal_id,
-              Some(previous),
-            )
+          let assert Ok(state) = record(state, event)
           let value = case receipt {
             terminals.Fetched(result) -> fetch.encode(result)
             terminals.Slept -> sleep.encode(Nil)
           }
           block.resume(value, env, k)
-          |> run_segment(state, row.seq, head, cached)
+          |> run_segment(state, head, cached)
           |> actor.continue
         }
         _ -> actor.continue(state)
       }
     }
     Halt(reply:) -> {
-      // Halted doesn't need a base as there is no further working
-      let event = terminals.Halted
-      let assert Ok(row) =
-        data.append_terminal_event(
-          context.conn,
-          context.organisation,
-          event,
-          terminal_id,
-          Some(previous),
-        )
-      let state = Worker(..state, task: None, previous: row.seq)
+      let assert Ok(state) = record(state, terminals.Halted)
+      let state = Worker(..state, task: None)
       process.send(reply, Status(working: False, head: state.previous))
       actor.continue(state)
     }
   }
 }
 
-fn run_segment(step, state: Worker, previous, head, cached) {
-  let Worker(id: terminal_id, context:, hub:, box_id:, self:, ..) = state
+fn run_segment(step, state: Worker, head, cached) {
+  let Worker(context:, hub:, box_id:, self:, ..) = state
   let #(base, base_cid, root) = head
   let #(result, updated) = run_loop(step, root, context, cached)
   let #(merged, root) = case updated == root {
@@ -590,16 +579,8 @@ fn run_segment(step, state: Worker, previous, head, cached) {
     Waiting(action:, ..) -> terminals.Pending(action)
   }
   let event = terminals.CheckpointCommitted(root:, merged:, next:)
-  case
-    data.append_terminal_event(
-      context.conn,
-      context.organisation,
-      event,
-      terminal_id,
-      Some(previous),
-    )
-  {
-    Ok(row) -> {
+  case record(state, event) {
+    Ok(state) -> {
       let task = case result {
         Finished(_) -> None
         Waiting(action:, env:, k:) -> {
@@ -607,11 +588,11 @@ fn run_segment(step, state: Worker, previous, head, cached) {
           Some(Task(pid, env, k, cached))
         }
       }
-      Worker(..state, previous: row.seq, task:)
+      Worker(..state, task:)
     }
     Error(reason) -> {
       io.println_error(string.inspect(reason))
-      Worker(..state, previous:, task: None)
+      Worker(..state, task: None)
     }
   }
 }
