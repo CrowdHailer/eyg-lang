@@ -13,6 +13,7 @@ import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/string
 import mist
+import reki
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -158,7 +159,8 @@ pub fn halt_sleep_test() {
     storage.terminal_history(context, terminal_id)
   assert status.head == commit.0
   assert status.working
-  assert terminal.replay(history).1 == #(status.head, True)
+  let assert Ok(current) = terminal.replay(history)
+  assert current.1 == #(status.head, True)
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
   assert None == merged
 
@@ -237,7 +239,8 @@ perform WriteFile({path: \"result.txt\", contents: !string_to_binary(\"done\")})
     storage.terminal_history(context, terminal_id)
   assert status.head == commit.0
   assert True == status.working
-  assert terminal.replay(history).1 == #(status.head, True)
+  let assert Ok(current) = terminal.replay(history)
+  assert current.1 == #(status.head, True)
   let assert terminals.CheckpointCommitted(root: _, merged:, next:) = commit.1
   assert merged == None
   let assert terminals.Pending(terminals.Fetch(..)) = next
@@ -311,6 +314,14 @@ pub fn parse_error_test() {
     process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
   let assert terminal.SyntaxError(message) = reason
   assert string.contains(message, "unexpected `}`")
+}
+
+pub fn submit_to_a_terminal_that_does_not_exist_test() {
+  let context = helpers.context()
+  let registry = reki.new()
+  let assert Ok(_) = reki.start(registry)
+  let assert Error(_) =
+    terminal.submit_code(registry, context, helpers.hub(), "missing", 0, "3")
 }
 
 fn attached_terminal(context) {

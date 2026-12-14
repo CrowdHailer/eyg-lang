@@ -192,6 +192,6 @@ pub fn halt_terminal(
   context: storage.Context,
   hub: origin.Origin,
   terminal_id: String,
-) -> terminal.Status {
+) -> Result(terminal.Status, terminal.Error) {
   terminal.halt(registry, context, hub, terminal_id)
 }

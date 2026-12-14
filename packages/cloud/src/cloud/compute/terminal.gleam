@@ -53,6 +53,7 @@ pub type Error {
   ConcurrencyCheckFailed(head: Int, cursor: Int)
   Busy
   DatabaseError(pog.QueryError)
+  WorkerNotStarted(actor.StartError)
 }
 
 /// Code that is checked, ready to run.
@@ -377,13 +378,13 @@ pub fn start_worker(init_args, context, hub) {
 }
 
 pub fn submit_code(registry, context, hub, terminal_id, cursor, code) {
-  let assert Ok(worker) = get_worker(registry, context, hub, terminal_id)
+  use worker <- result.try(get_worker(registry, context, hub, terminal_id))
   process.call(worker, 5000, SubmitCode(_, cursor, code))
 }
 
 pub fn halt(registry, context, hub, terminal_id) {
-  let assert Ok(worker) = get_worker(registry, context, hub, terminal_id)
-  process.call(worker, 5000, Halt)
+  use worker <- result.try(get_worker(registry, context, hub, terminal_id))
+  Ok(process.call(worker, 5000, Halt))
 }
 
 // Reki links to children and will shut them down if reki shuts them down
@@ -391,6 +392,7 @@ fn get_worker(registry, context, hub, terminal_id) {
   reki.lookup_or_start(registry, terminal_id, fn(terminal_id) {
     start_worker(InitArgs(terminal_id:), context, hub)
   })
+  |> result.map_error(WorkerNotStarted)
 }
 
 // Internal worker process
@@ -419,33 +421,33 @@ pub type Task {
 // Worker doesn't need reference to self
 fn init(self, context, hub, init_args) {
   let InitArgs(terminal_id:) = init_args
-  case storage.terminal_history(context, terminal_id) {
-    Ok(history) -> {
-      let #(box_id, #(previous, _working)) = replay(history)
-      let state =
-        Worker(
-          self:,
-          id: terminal_id,
-          box_id:,
-          previous:,
-          task: None,
-          context:,
-          hub:,
-        )
-      Ok(actor.initialised(state) |> actor.returning(self))
-    }
-    Error(_) -> Error("unable to fetch history")
-  }
+  use history <- result.try(
+    storage.terminal_history(context, terminal_id)
+    |> result.replace_error("unable to fetch history"),
+  )
+
+  use #(box_id, #(previous, _working)) <- result.try(
+    replay(history) |> result.replace_error("terminal not found"),
+  )
+  let state =
+    Worker(
+      self:,
+      id: terminal_id,
+      box_id:,
+      previous:,
+      task: None,
+      context:,
+      hub:,
+    )
+  Ok(actor.initialised(state) |> actor.returning(self))
 }
 
 // TODO make private
 pub fn replay(history) {
   case history {
-    [#(seq, terminals.Attached(box_id:)), ..rest] -> #(
-      box_id,
-      do_replay(rest, seq, False),
-    )
-    _ -> panic as "first event should always be attached"
+    [#(seq, terminals.Attached(box_id:)), ..rest] ->
+      Ok(#(box_id, do_replay(rest, seq, False)))
+    _ -> Error(Nil)
   }
 }
 
