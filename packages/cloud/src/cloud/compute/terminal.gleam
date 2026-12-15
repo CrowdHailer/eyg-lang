@@ -73,7 +73,7 @@ fn check(
 }
 
 pub fn parse_source(code) {
-  source.parse(code, source.Inline) |> result.map_error(SyntaxError)
+  source.parse_block(code, source.Inline) |> result.map_error(SyntaxError)
 }
 
 pub fn check_source(source, root, context) {

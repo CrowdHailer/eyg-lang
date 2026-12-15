@@ -76,6 +76,30 @@ pub fn parse(
   }
 }
 
+pub fn parse_block(code, origin) {
+  let code = strip_shebang(code)
+  case json.parse(code, dag_json.decoder(Location(origin, Json))) {
+    Ok(source) -> Ok(source)
+    Error(_) ->
+      case parser.block_from_string(code) {
+        Ok(#(#(assignments, tail), _)) -> {
+          let tail = option.unwrap(tail, #(ir.Vacant, #(0, 0)))
+          let source =
+            list.fold_right(assignments, tail, fn(acc, assignment) {
+              let #(label, value, at) = assignment
+              #(ir.Let(label, value, acc), at)
+            })
+          let located =
+            ir.map_annotation(source, fn(span) {
+              Location(Inline, Text(code, span))
+            })
+          Ok(located)
+        }
+        Error(reason) -> Error(parser.format_error(reason, code))
+      }
+  }
+}
+
 pub fn parse_input(code: String, input: Input) {
   let origin = input_origin(input)
   parse(code, origin)

@@ -43,8 +43,8 @@ fn do_gather(exp, acc) {
   case exp {
     ir.Let(label, value, then) ->
       do_gather(then, [#(label, value, span), ..acc])
-    ir.Vacant -> #(acc, None)
-    _ -> #(acc, Some(#(exp, span)))
+    ir.Vacant -> #(list.reverse(acc), None)
+    _ -> #(list.reverse(acc), Some(#(exp, span)))
   }
 }
 
