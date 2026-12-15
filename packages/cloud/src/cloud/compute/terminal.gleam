@@ -68,7 +68,7 @@ fn check(
   context: storage.Context,
 ) -> Result(_, Error) {
   use source <- result.try(parse_source(code))
-  use cached <- result.try(check_source(source, root, context))
+  use cached <- result.try(check_source(source, infer.pure(), root, context))
   Ok(#(source, cached))
 }
 
@@ -76,20 +76,18 @@ pub fn parse_source(code) {
   source.parse_block(code, source.Inline) |> result.map_error(SyntaxError)
 }
 
-pub fn check_source(source, root, context) {
-  let #(analysis, cached) = type_check(source, root, context)
+/// This takes in an inferences which in the REPL is already setup with scope variables.
+pub fn check_source(source, inference, root, context) {
+  let #(analysis, cached) =
+    inference
+    // TODO move interface.types to a general policy approach
+    |> infer.with_effects(interface.types(computer.effects()))
+    |> infer.check(source)
+    |> check_loop([], [], dict.new(), root, context)
   case infer.all_errors(analysis) {
     [] -> Ok(cached)
     errors -> Error(TypeErrors(errors))
   }
-}
-
-fn type_check(source, root, context) {
-  infer.pure()
-  // TODO move interface.types to a general policy approach
-  |> infer.with_effects(interface.types(computer.effects()))
-  |> infer.check(source)
-  |> check_loop([], [], dict.new(), root, context)
 }
 
 /// Cli check_loop tracks paths and imports

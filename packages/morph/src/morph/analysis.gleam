@@ -170,6 +170,12 @@ pub fn env_to_tenv(scope, meta) {
   })
 }
 
+/// Check a new REPL block against the values from the last successful block.
+pub fn repl_context(scope, meta) -> infer.Context {
+  let #(bindings, env) = env_to_tenv(scope, meta)
+  infer.Context(..infer.pure(), env:, level: 0, bindings:)
+}
+
 pub fn scope_vars(projection: projection.Projection, analysis) {
   env_at(analysis, projection.path_to_zoom(projection.1, []))
 }

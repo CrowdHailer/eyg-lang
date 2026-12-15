@@ -20,6 +20,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/pair
 import gleam/result
+import morph/analysis
 import morph/repl/history
 import ogre/origin
 import reki
@@ -116,7 +117,13 @@ pub fn handle(state: Worker, message: terminal.Message) {
           box.head(context, state.box_id)
           |> result.map_error(terminal.BoxError),
         )
-        use cached <- result.try(terminal.check_source(source, root, context))
+        let inference = analysis.repl_context(state.scope, source.1)
+        use cached <- result.try(terminal.check_source(
+          checkable_block(source),
+          inference,
+          root,
+          context,
+        ))
         let segment = Segment(source:, cached:, effects: [])
         let state = loop(block.execute(source, state.scope), state, segment)
         Ok(#(0, state))
@@ -153,6 +160,23 @@ pub fn handle(state: Worker, message: terminal.Message) {
       process.send(reply, terminal.Status(working: False, head: 0))
       actor.continue(state)
     }
+  }
+}
+
+// parse_block represents an omitted result as a vacant node with an empty
+// span. Check it as unit, but execute the original block so it returns None.
+// TODO remove this analysing a block would be a better API. Look for other places with it.
+fn checkable_block(node) {
+  case node {
+    #(ir.Let(label, value, rest), meta) -> #(
+      ir.Let(label, value, checkable_block(rest)),
+      meta,
+    )
+    #(ir.Vacant, source.Location(_, source.Text(_, #(0, 0))) as meta) -> #(
+      ir.Empty,
+      meta,
+    )
+    _ -> node
   }
 }
 

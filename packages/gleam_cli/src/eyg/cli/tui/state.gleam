@@ -174,12 +174,7 @@ pub fn init(
 pub fn repl_context(
   scope: List(#(String, istate.Value(source.Location))),
 ) -> infer.Context {
-  let #(bindings, env) =
-    analysis.env_to_tenv(
-      scope,
-      source.Location(origin: source.Inline, source: source.Json),
-    )
-  infer.Context(..infer.pure(), env:, level: 0, bindings:)
+  analysis.repl_context(scope, source.Location(source.Inline, source.Json))
   |> infer.with_effects(effect_types())
 }
 
