@@ -5,6 +5,7 @@
 
 import cloud/compute/box
 import cloud/compute/execute
+import cloud/compute/platform
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
@@ -15,10 +16,8 @@ import eyg/interpreter/block
 import eyg/interpreter/break
 import eyg/interpreter/expression
 import eyg/interpreter/state
-import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/bit_array
-import gleam/crypto
 import gleam/dict
 import gleam/erlang/process
 import gleam/httpc
@@ -31,16 +30,9 @@ import ogre/origin
 import overlay/agent
 import pog
 import reki
-import simplifile
-import touch_grass/cryptography/hash
-import touch_grass/decode_json
 import touch_grass/fetch
-import touch_grass/file_system/write_file
-import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
-import touch_grass/now
-import touch_grass/random
 import touch_grass/sleep
 import touch_grass/source
 import unixfs/mfs
@@ -179,25 +171,11 @@ fn pure_loop(return, cached) {
 
 fn relative_value(origin, location, cached) {
   use path <- result.try(
-    resolve_from(origin, location) |> result.replace_error(Nil),
+    platform.resolve_from(origin, location) |> result.replace_error(Nil),
   )
   use module <- result.map(dict.get(cached, path))
   let cache.Module(value:, ..) = module
   value
-}
-
-// Inline code starts at the box root; imported code starts at its directory.
-fn resolve_from(origin: source.Origin, path: String) {
-  use base <- result.try(case origin, path {
-    _, "/" <> _ | source.Inline, _ -> Ok([])
-    source.Host(file), _ ->
-      mfs.path(file)
-      |> result.map(mfs.parent)
-      |> result.replace_error(simplifile.Einval)
-    // Published code has no directory for relative paths.
-    source.Content(_), _ | source.Release(..), _ -> Error(simplifile.Einval)
-  })
-  mfs.resolve_path(base, path) |> result.replace_error(simplifile.Einval)
 }
 
 fn cycle_check(visited, path) {
@@ -242,16 +220,16 @@ fn run_loop(
           let effect = computer.cast(label, input)
           case effect {
             Ok(effect) -> {
-              case perform(effect, origin, root, context) {
-                Resume(value:) ->
+              case platform.perform(effect, origin, root, context) {
+                platform.Resume(value:) ->
                   run_loop(block.resume(value, env, k), root, context, cached)
-                ResumeWithRoot(value:, root:) ->
+                platform.ResumeWithRoot(value:, root:) ->
                   run_loop(block.resume(value, env, k), root, context, cached)
-                Unimplemented -> #(
+                platform.Unimplemented -> #(
                   Finished(Error(execute.describe_debug(debug))),
                   root,
                 )
-                Wait(action) -> #(Waiting(action, env, k), root)
+                platform.Wait(action) -> #(Waiting(action, env, k), root)
               }
             }
             Error(break) -> #(
@@ -271,86 +249,6 @@ fn run_loop(
           }
         _ -> #(Finished(Error(execute.describe_debug(debug))), root)
       }
-  }
-}
-
-pub type Effect {
-  Resume(value: state.Value(source.Location))
-  ResumeWithRoot(value: state.Value(source.Location), root: mfs.Entry)
-  Wait(terminals.Action)
-  Unimplemented
-}
-
-// TODO add in history inline effects
-fn perform(effect: computer.Effect, from, root, context) {
-  case effect {
-    computer.AppendFile(_) -> Unimplemented
-    computer.CreateKey(_) -> Unimplemented
-    computer.Cwd -> cwd()
-    computer.DecodeJson(bytes) -> decode_json(bytes)
-    computer.DeleteFile(path: _) -> Unimplemented
-    computer.Env(name: _) -> Unimplemented
-    // Should this terminal have an exit code?
-    computer.Exit(status: _) -> Unimplemented
-    computer.EygParse(source: _) -> Unimplemented
-    computer.Fetch(request) -> Wait(terminals.Fetch(request))
-    computer.Flip -> flip()
-    computer.Hash(input) -> hash(input)
-    computer.MakeDirectory(path: _) -> Unimplemented
-    computer.Now -> now()
-    computer.Random(input) -> random(input)
-    computer.ReadDirectory(path: _) -> Unimplemented
-    computer.ReadFile(_) -> Unimplemented
-    computer.Sign(_) -> Unimplemented
-    computer.Sleep(milliseconds) -> Wait(terminals.Sleep(milliseconds))
-    computer.StandardError(_) -> Unimplemented
-    computer.StandardIn -> Unimplemented
-    computer.StandardOut(_) -> Unimplemented
-    computer.WriteFile(input) -> write_file(input, from, root, context)
-  }
-}
-
-fn cwd() {
-  Resume(v.ok(v.String("/")))
-}
-
-fn decode_json(bytes) {
-  Resume(decode_json.sync(bytes))
-}
-
-fn flip() {
-  Resume(flip.encode(flip.sync()))
-}
-
-fn hash(input) {
-  let hash.Input(algorithm: hash.Sha256, bytes:) = input
-  Resume(hash.encode(crypto.hash(crypto.Sha256, bytes)))
-}
-
-fn now() {
-  Resume(now.encode(now.sync()))
-}
-
-fn random(max) {
-  Resume(random.encode(random.sync(max)))
-}
-
-/// All file operations take an mfs.Entry, not Option.
-/// The caller is expected to check if any changes occurs,
-/// therefore returning an empty directory for a box which has never had a file operation won't write file system events.
-fn write_file(input, from, root: mfs.Entry, context: storage.Context) {
-  let write_file.Input(path:, contents:) = input
-  let write = {
-    use path <- mfs.try(resolve_from(from, path))
-    mfs.write(root, path, contents)
-  }
-  case storage.run(context, write) {
-    Ok(Ok(root)) -> ResumeWithRoot(write_file.encode(Ok(Nil)), root)
-    // In error resume without root as no change to root.
-    // A single resume with root is probably simpler
-    Ok(Error(reason)) ->
-      Resume(write_file.encode(Error(simplifile.describe_error(reason))))
-    Error(_) -> panic as "blob store failing"
   }
 }
 
