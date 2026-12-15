@@ -1,11 +1,12 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
+import cloud/compute/ephemeral.{type Turn, Turn}
 import cloud/storage/data/artifacts
 import cloud/storage/data/box
 import eyg/hub/schema
 import gleam/dynamic/decode
 import gleam/json
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import multiformats/cid/v1
 import unixfs/mfs
 
@@ -169,6 +170,42 @@ pub fn terminals_to_json(terminals: Terminals) -> json.Json {
 
 pub type TerminalStatus {
   TerminalStatus(working: Bool, cursor: Int)
+}
+
+pub fn turns_to_json(turns: List(Turn)) -> json.Json {
+  json.object([
+    #(
+      "turns",
+      json.array(turns, fn(turn) {
+        let outcome = case turn.outcome {
+          None -> #("finished", json.bool(False))
+          Some(Ok(value)) -> #("value", json.string(value))
+          Some(Error(reason)) -> #("error", json.string(reason))
+        }
+        json.object([#("code", json.string(turn.code)), outcome])
+      }),
+    ),
+  ])
+}
+
+pub fn turns_decoder() -> decode.Decoder(List(Turn)) {
+  decode.at(["turns"], decode.list(turn_decoder()))
+}
+
+fn turn_decoder() {
+  use code <- decode.field("code", decode.string)
+  use finished <- decode.optional_field("finished", True, decode.bool)
+  case finished {
+    False -> decode.success(Turn(code:, outcome: None))
+    True -> {
+      use outcome <- decode.then(
+        decode.one_of(decode.at(["value"], decode.string) |> decode.map(Ok), [
+          decode.at(["error"], decode.string) |> decode.map(Error),
+        ]),
+      )
+      decode.success(Turn(code:, outcome: Some(outcome)))
+    }
+  }
 }
 
 pub fn terminal_status_decoder() -> decode.Decoder(TerminalStatus) {

@@ -188,6 +188,16 @@ pub fn get_terminal_response(response) {
   expect(response, 200, schema.terminal_status_decoder())
 }
 
+pub fn get_turns_operation(token, id, offset) {
+  operation.get("/terminals/" <> id <> "/turns")
+  |> operation.set_query([#("offset", int.to_string(offset))])
+  |> authenticate(token)
+}
+
+pub fn get_turns_response(response) {
+  expect(response, 200, schema.turns_decoder())
+}
+
 pub fn submit_operation(token, id, cursor, code) {
   operation.post("/terminals/" <> id <> "/submissions")
   |> authenticate(token)

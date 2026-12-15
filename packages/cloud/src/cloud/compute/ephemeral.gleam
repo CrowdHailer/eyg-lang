@@ -5,9 +5,11 @@
 //// What do we do to show the break 
 
 import cloud/compute/box
+import cloud/compute/execute
 import cloud/compute/platform
 import cloud/compute/terminal
 import cloud/storage
+import cloud/storage/data/terminals
 import eyg/hub/cache
 import eyg/interpreter/block
 import eyg/interpreter/break
@@ -24,6 +26,7 @@ import gleam/result
 import morph/analysis
 import morph/repl/history
 import ogre/origin
+import overlay/agent
 import reki
 import simplifile
 import touch_grass/harness/computer
@@ -33,7 +36,24 @@ import youid/uuid
 
 /// Workers are registered under the organisation and box they can access.
 pub type Registry =
-  reki.Registry(#(String, String, String), terminal.Message)
+  reki.Registry(#(String, String, String), Message)
+
+pub type Turn {
+  Turn(code: String, outcome: Option(Result(String, String)))
+}
+
+pub type Message {
+  SubmitCode(
+    reply: process.Subject(Result(Int, terminal.Error)),
+    // This can be removed but it might have value, once we normalise ephemeral and durable terminals
+    cursor: Int,
+    code: String,
+  )
+  GetStatus(reply: process.Subject(terminal.Status))
+  GetTurns(reply: process.Subject(List(Turn)), offset: Int)
+  Completed(task: process.Pid, receipt: terminals.Receipt)
+  Halt(reply: process.Subject(terminal.Status))
+}
 
 pub fn attach(
   registry: Registry,
@@ -66,6 +86,7 @@ pub fn start(id, box_id, context, hub) {
         hub:,
         scope: [],
         history: [],
+        finished: 0,
       )
     Ok(actor.initialised(state) |> actor.returning(self))
   })
@@ -85,21 +106,21 @@ pub fn list(registry: Registry, organisation, box_id) {
 
 pub fn submit_code(registry, organisation, terminal_id, cursor, code) {
   use result <- result.try(
-    call(registry, organisation, terminal_id, terminal.SubmitCode(
-      _,
-      cursor,
-      code,
-    )),
+    call(registry, organisation, terminal_id, SubmitCode(_, cursor, code)),
   )
   result
 }
 
 pub fn status(registry, organisation, terminal_id) {
-  call(registry, organisation, terminal_id, terminal.GetStatus)
+  call(registry, organisation, terminal_id, GetStatus)
+}
+
+pub fn turns(registry, organisation, terminal_id, offset) {
+  call(registry, organisation, terminal_id, GetTurns(_, offset))
 }
 
 pub fn halt(registry, organisation, terminal_id) {
-  call(registry, organisation, terminal_id, terminal.Halt)
+  call(registry, organisation, terminal_id, Halt)
 }
 
 fn call(registry: Registry, organisation, terminal_id, message) {
@@ -120,7 +141,7 @@ fn call(registry: Registry, organisation, terminal_id, message) {
 
 pub type Worker {
   Worker(
-    self: process.Subject(terminal.Message),
+    self: process.Subject(Message),
     id: String,
     box_id: String,
     task: Option(#(terminal.Task, Segment)),
@@ -128,11 +149,13 @@ pub type Worker {
     hub: origin.Origin,
     scope: List(#(String, state.Value(source.Location))),
     history: List(Entry),
+    finished: Int,
   )
 }
 
 pub type Segment {
   Segment(
+    code: String,
     source: ir.Node(source.Location),
     cached: dict.Dict(List(unixfs.Segment), cache.Module(source.Location)),
     effects: List(history.EffectRecord(source.Location)),
@@ -141,6 +164,7 @@ pub type Segment {
 
 pub type Entry {
   Entry(
+    code: String,
     outcome: history.Outcome(source.Location),
     effects: List(history.EffectRecord(source.Location)),
     source: ir.Node(source.Location),
@@ -149,10 +173,10 @@ pub type Entry {
 
 // morph history should be reused
 
-pub fn handle(state: Worker, message: terminal.Message) {
+pub fn handle(state: Worker, message: Message) {
   case message {
     // Ignore cursor we just send in 0 and return error if busy
-    terminal.SubmitCode(reply:, cursor: _, code:) -> {
+    SubmitCode(reply:, cursor: _, code:) -> {
       let return = {
         use Nil <- result.try(case option.is_some(state.task) {
           False -> Ok(Nil)
@@ -171,7 +195,7 @@ pub fn handle(state: Worker, message: terminal.Message) {
           root,
           context,
         ))
-        let segment = Segment(source:, cached:, effects: [])
+        let segment = Segment(code:, source:, cached:, effects: [])
         let state = loop(block.execute(source, state.scope), state, segment)
         Ok(#(0, state))
       }
@@ -181,12 +205,27 @@ pub fn handle(state: Worker, message: terminal.Message) {
       process.send(reply, result)
       actor.continue(state)
     }
-    terminal.GetStatus(reply:) -> {
+    GetStatus(reply:) -> {
       let working = option.is_some(state.task)
       process.send(reply, terminal.Status(working:, head: 0))
       actor.continue(state)
     }
-    terminal.Completed(task:, receipt:) -> {
+    GetTurns(reply:, offset:) -> {
+      let pending = case state.task {
+        Some(#(_, segment)) if offset <= state.finished -> [
+          Turn(segment.code, None),
+        ]
+        _ -> []
+      }
+      // History is newest first; fold only the requested suffix back into order.
+      list.take(state.history, state.finished - offset)
+      |> list.fold(pending, fn(turns, entry) {
+        [Turn(entry.code, Some(describe(entry.outcome))), ..turns]
+      })
+      |> process.send(reply, _)
+      actor.continue(state)
+    }
+    Completed(task:, receipt:) -> {
       case state.task {
         Some(#(terminal.Task(pid:, env:, k:, cached: _), segment))
           if pid == task
@@ -201,12 +240,29 @@ pub fn handle(state: Worker, message: terminal.Message) {
         _ -> actor.continue(state)
       }
     }
-    terminal.Halt(reply:) -> {
-      let state = Worker(..state, task: None)
+    Halt(reply:) -> {
+      let state = case state.task {
+        Some(#(_, segment)) ->
+          finish(
+            history.Aborted("halted"),
+            Worker(..state, task: None),
+            segment,
+          )
+        None -> state
+      }
       // Zero as no particular traking in ephemeral
       process.send(reply, terminal.Status(working: False, head: 0))
       actor.continue(state)
     }
+  }
+}
+
+fn describe(outcome) {
+  case outcome {
+    history.Success(value) ->
+      Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
+    history.Exception(debug) -> Error(execute.describe_debug(debug))
+    history.Aborted(reason) -> Error(reason)
   }
 }
 
@@ -259,7 +315,7 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                 platform.Wait(action) -> {
                   let pid =
                     process.spawn(fn() {
-                      terminal.run_action(action, state.self)
+                      terminal.run_action(action, state.self, Completed)
                     })
                   let task =
                     terminal.Task(pid:, env:, k:, cached: segment.cached)
@@ -288,9 +344,9 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
 }
 
 fn finish(outcome, state: Worker, segment: Segment) {
-  let Segment(source:, cached: _, effects:) = segment
+  let Segment(code:, source:, cached: _, effects:) = segment
 
-  let entry = Entry(outcome:, effects:, source:)
+  let entry = Entry(code:, outcome:, effects:, source:)
   let history = [entry, ..state.history]
-  Worker(..state, history:)
+  Worker(..state, history:, finished: state.finished + 1)
 }

@@ -54,6 +54,10 @@ pub fn route(context) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.get(ctx.request, id, context)
   })
+  |> controller.get("/terminals/:id/turns", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.turns(ctx.request, id, context)
+  })
   |> controller.post("/terminals/:id/submissions", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.submit(ctx.request, id, context)

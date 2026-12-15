@@ -6,8 +6,10 @@ import cloud/compute/terminal
 import cloud/storage
 import eyg/analysis/type_/binding/debug
 import gleam/http/request
+import gleam/int
 import gleam/json
 import gleam/list
+import gleam/result
 import gleam/string
 
 /// Attach a terminal to the box, code is sent to it with a submission.
@@ -48,6 +50,33 @@ pub fn get(request: request.Request(_), id: String, context: context.Context) {
   schema.TerminalStatus(working: status.working, cursor: status.head)
   |> schema.terminal_status_to_json
   |> server.json(200)
+}
+
+pub fn turns(
+  request: request.Request(_),
+  id: String,
+  context: context.Context,
+) {
+  use organisation <- server.authorize(request, context)
+  let offset = {
+    use query <- result.try(request.get_query(request))
+    case list.key_find(query, "offset") {
+      Ok(value) -> int.parse(value)
+      Error(_) -> Ok(0)
+    }
+  }
+  case offset {
+    Ok(n) if n >= 0 -> {
+      use turns <- respond(ephemeral.turns(
+        context.terminals,
+        organisation,
+        id,
+        n,
+      ))
+      schema.turns_to_json(turns) |> server.json(200)
+    }
+    _ -> server.reason(400, "Expected a non-negative integer offset")
+  }
 }
 
 pub fn submit(

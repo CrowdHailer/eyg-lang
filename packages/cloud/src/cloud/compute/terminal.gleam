@@ -534,7 +534,7 @@ fn run_segment(step, state: Worker, head, cached) {
       let task = case result {
         Finished(_) -> None
         Waiting(action:, env:, k:) -> {
-          let pid = process.spawn(fn() { run_action(action, self) })
+          let pid = process.spawn(fn() { run_action(action, self, Completed) })
           Some(Task(pid, env, k, cached))
         }
       }
@@ -547,15 +547,19 @@ fn run_segment(step, state: Worker, head, cached) {
   }
 }
 
-pub fn run_action(action: terminals.Action, worker: process.Subject(Message)) {
+pub fn run_action(
+  action: terminals.Action,
+  worker: process.Subject(msg),
+  completed: fn(process.Pid, terminals.Receipt) -> msg,
+) {
   let pid = process.self()
   case action {
     terminals.Fetch(request) -> {
       let result = httpc.send_bits(request) |> result.map_error(string.inspect)
-      process.send(worker, Completed(pid, terminals.Fetched(result)))
+      process.send(worker, completed(pid, terminals.Fetched(result)))
     }
     terminals.Sleep(milliseconds) -> {
-      let message = Completed(pid, terminals.Slept)
+      let message = completed(pid, terminals.Slept)
       let _ = process.send_after(worker, milliseconds, message)
       Nil
     }

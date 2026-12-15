@@ -11,7 +11,7 @@ pub fn submissions_check_against_the_last_successful_scope_test() {
   let assert Ok(actor.Started(data: worker, ..)) =
     ephemeral.start("terminal", box.id, context, helpers.hub())
   let submit = fn(code) {
-    process.call(worker, 5000, terminal.SubmitCode(_, 0, code))
+    process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
   }
 
   let assert Ok(_) = submit("let n = 4\nlet add = (x) -> { !int_add(x, n) }")

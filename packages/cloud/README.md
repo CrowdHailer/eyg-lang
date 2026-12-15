@@ -33,6 +33,7 @@ API terminals live in memory until their worker or the service stops. Use the or
 | `POST /boxes/:id/terminals` | `201` with `{id, box, cursor}` |
 | `GET /boxes/:id/terminals` | `200` with `{ids}` for this organisation and box |
 | `GET /terminals/:id` | `200` with `{working, cursor}` |
+| `GET /terminals/:id/turns?offset=N` | `200` with `{turns: [...]}`, oldest first, skipping the first `N` turns (default `0`) |
 | `POST /terminals/:id/submissions` with `{cursor, code}` | `202` when accepted |
 | `POST /terminals/:id/halt` | `204` |
 
