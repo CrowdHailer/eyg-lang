@@ -7,7 +7,13 @@ import gleam/string
 import multiformats/cid/v1
 import ogre/origin
 import pog
+import simplifile
 import unixfs/mfs
+
+/// A box and its filesystem revision. Sequence 0 is the empty starting state.
+pub type Pointer {
+  Pointer(id: String, sequence: Option(Int))
+}
 
 pub type BoxError {
   Missing
@@ -71,6 +77,55 @@ pub fn at(context, id, sequence) {
     }
   }
 }
+
+pub fn edit_file_at(
+  context: storage.Context,
+  hub: origin.Origin,
+  ref: Pointer,
+  action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
+) -> Result(_, BoxError) {
+  use base <- result.try(at(context, ref.id, ref.sequence))
+  do_edit_file(context, hub, ref.id, base, action)
+}
+
+pub fn edit_file_latest(
+  context: storage.Context,
+  hub: origin.Origin,
+  box_id: String,
+  action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
+) -> Result(_, BoxError) {
+  use base <- result.try(head(context, box_id))
+  do_edit_file(context, hub, box_id, base, action)
+}
+
+fn do_edit_file(
+  context: storage.Context,
+  hub: origin.Origin,
+  box_id: String,
+  base: #(Option(Int), Option(v1.Cid), mfs.Entry),
+  action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
+) -> Result(_, BoxError) {
+  // box.at calls the Blob store
+
+  use prepared <- result.try(
+    storage.run(context, {
+      use updated <- mfs.then(action(base.2))
+      use updated <- mfs.try(updated)
+      use stored <- mfs.Put(updated)
+      mfs.Done(Ok(stored.cid))
+    })
+    |> result.map_error(Failed),
+  )
+  use ours <- result.try(
+    result.map_error(prepared, fn(error) {
+      Invalid([simplifile.describe_error(error)])
+    }),
+  )
+
+  publish_revision(context, hub, box_id, base.1, ours, publish_attempts)
+}
+
+const publish_attempts = 10
 
 /// Save a new revision to a boxs file system.
 /// The base is the Cid that was originally worked from.

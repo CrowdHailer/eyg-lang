@@ -1,4 +1,5 @@
 import cloud/compute
+import cloud/compute/box.{Pointer} as _
 import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
@@ -19,7 +20,7 @@ import unixfs/mfs
 pub fn can_use_effects_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -64,7 +65,7 @@ pub fn read_import_from_box_test() {
     })
 
   let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
-  let assert Ok(compute.Pointer(id: terminal_id, sequence: Some(sequence))) =
+  let assert Ok(Pointer(id: terminal_id, sequence: Some(sequence))) =
     compute.attach_terminal(context, box.entity_id)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -90,7 +91,7 @@ pub fn read_import_from_box_test() {
 pub fn write_files_and_directories_in_new_box_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -115,7 +116,7 @@ pub fn write_files_and_directories_in_new_box_test() {
 
 pub fn write_above_root_returns_an_effect_error_test() {
   let context = helpers.context()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(
@@ -144,7 +145,7 @@ pub fn write_above_root_returns_an_effect_error_test() {
 pub fn halt_sleep_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -176,7 +177,7 @@ pub fn halt_sleep_test() {
 pub fn sleep_records_completion_before_resuming_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -202,7 +203,7 @@ pub fn sleep_records_completion_before_resuming_test() {
 pub fn fetching_makes_terminal_busy_until_resumed_write_commits_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
@@ -290,7 +291,7 @@ fn await_idle(worker, attempts) {
 pub fn optimistic_concurrency_check_failed_for_submission_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let compute.Pointer(id: terminal_id, sequence: _) = attached_terminal(context)
+  let Pointer(id: terminal_id, sequence: _) = attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =
     terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
@@ -304,7 +305,7 @@ pub fn optimistic_concurrency_check_failed_for_submission_test() {
 pub fn parse_error_test() {
   let context = helpers.context()
   let hub = helpers.hub()
-  let assert compute.Pointer(id: terminal_id, sequence: Some(sequence)) =
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
     attached_terminal(context)
 
   let assert Ok(actor.Started(data: worker, ..)) =

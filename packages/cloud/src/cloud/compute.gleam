@@ -71,7 +71,7 @@ import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import gleam/bool
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import multiformats/cid/v1
 import ogre/origin
@@ -81,13 +81,6 @@ import simplifile
 import unixfs
 import unixfs/mfs
 import youid/uuid
-
-/// A box and its filesystem revision. Sequence 0 is the empty starting state.
-pub type Pointer {
-  Pointer(id: String, sequence: Option(Int))
-}
-
-const publish_attempts = 10
 
 pub fn list_boxes(context: storage.Context) {
   storage.list_boxes(context)
@@ -114,33 +107,6 @@ pub fn create_unnamed_box(
   use Nil <- result.try(box.check(context, hub, root))
   storage.update_filesystem(context, uuid.to_string(uuid.v4()), None, root)
   |> result.map_error(box.database_error)
-}
-
-/// Apply a file edit at the client's revision, then merge and check it before publishing.
-pub fn edit_file(
-  context: storage.Context,
-  hub: origin.Origin,
-  ref: Pointer,
-  action: fn(mfs.Entry) -> mfs.Effect(Result(mfs.Entry, simplifile.FileError)),
-) -> Result(_, box.BoxError) {
-  // box.at calls the Blob store
-  use base <- result.try(box.at(context, ref.id, ref.sequence))
-  use prepared <- result.try(
-    storage.run(context, {
-      use updated <- mfs.then(action(base.2))
-      use updated <- mfs.try(updated)
-      use stored <- mfs.Put(updated)
-      mfs.Done(Ok(stored.cid))
-    })
-    |> result.map_error(box.Failed),
-  )
-  use ours <- result.try(
-    result.map_error(prepared, fn(error) {
-      box.Invalid([simplifile.describe_error(error)])
-    }),
-  )
-
-  box.publish_revision(context, hub, ref.id, base.1, ours, publish_attempts)
 }
 
 pub fn write(
@@ -248,7 +214,7 @@ pub fn view_artifact(
 pub fn attach_terminal(
   context: storage.Context,
   box_id: String,
-) -> Result(Pointer, box.BoxError) {
+) -> Result(box.Pointer, box.BoxError) {
   use _revision <- result.try(box.latest(context, box_id))
   let terminal_id = uuid.to_string(uuid.v4())
   let event = terminals.Attached(box_id:)
@@ -261,7 +227,7 @@ pub fn attach_terminal(
       None,
     )
   {
-    Ok(row) -> Ok(Pointer(terminal_id, sequence: Some(row.seq)))
+    Ok(row) -> Ok(box.Pointer(terminal_id, sequence: Some(row.seq)))
     Error(reason) -> Error(box.database_error(reason))
   }
 }

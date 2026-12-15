@@ -50,9 +50,13 @@ pub const decode = cast.as_string
 
 pub fn encode(result: Output) {
   case result {
-    Ok(entries) -> v.ok(v.LinkedList(list.map(entries, entry_encode)))
+    Ok(entries) -> v.ok(encode_value(entries))
     Error(reason) -> v.error(v.String(reason))
   }
+}
+
+pub fn encode_value(entries) {
+  v.LinkedList(list.map(entries, entry_encode))
 }
 
 fn entry_encode(entry: #(String, Entry)) -> v.Value(a, b) {

@@ -16,6 +16,7 @@ import eyg/interpreter/block
 import eyg/interpreter/break
 import eyg/interpreter/expression
 import eyg/interpreter/state
+import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/bit_array
 import gleam/dict
@@ -30,7 +31,9 @@ import ogre/origin
 import overlay/agent
 import pog
 import reki
+import simplifile
 import touch_grass/fetch
+import touch_grass/file_system/append_file
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/sleep
@@ -220,16 +223,65 @@ fn run_loop(
           let effect = computer.cast(label, input)
           case effect {
             Ok(effect) -> {
-              case platform.perform(effect, origin, root, context) {
+              case platform.perform(effect, origin) {
                 platform.Resume(value:) ->
-                  run_loop(block.resume(value, env, k), root, context, cached)
-                platform.ResumeWithRoot(value:, root:) ->
                   run_loop(block.resume(value, env, k), root, context, cached)
                 platform.Unimplemented -> #(
                   Finished(Error(execute.describe_debug(debug))),
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
+                platform.Mutate(action) -> {
+                  case storage.run(context, action(root)) {
+                    Ok(Ok(root)) -> {
+                      let value = append_file.encode(Ok(Nil))
+                      run_loop(
+                        block.resume(value, env, k),
+                        root,
+                        context,
+                        cached,
+                      )
+                    }
+                    Ok(Error(reason)) -> {
+                      let value =
+                        append_file.encode(
+                          Error(simplifile.describe_error(reason)),
+                        )
+                      run_loop(
+                        block.resume(value, env, k),
+                        root,
+                        context,
+                        cached,
+                      )
+                    }
+                    Error(_) -> panic as "blob store failing"
+                  }
+                }
+                platform.FileSystem(query) -> {
+                  case storage.run(context, query(root)) {
+                    Ok(Ok(value)) -> {
+                      run_loop(
+                        block.resume(v.ok(value), env, k),
+                        root,
+                        context,
+                        cached,
+                      )
+                    }
+                    Ok(Error(reason)) -> {
+                      let value =
+                        append_file.encode(
+                          Error(simplifile.describe_error(reason)),
+                        )
+                      run_loop(
+                        block.resume(value, env, k),
+                        root,
+                        context,
+                        cached,
+                      )
+                    }
+                    Error(_) -> panic as "blob store failing"
+                  }
+                }
               }
             }
             Error(break) -> #(

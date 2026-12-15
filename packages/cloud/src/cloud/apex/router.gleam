@@ -3,7 +3,7 @@ import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/identity
 import cloud/apex/terminals
-import cloud/compute
+import cloud/compute/box
 import gleam/bool
 import gleam/int
 import gleam/option.{None, Some}
@@ -80,8 +80,8 @@ fn fs_params(ctx, then) {
   use path <- entry_path(ctx)
   use <- bool.guard(path == [], server.reason(400, "Expected a file path"))
   case int.parse(seq) {
-    Ok(0) -> then(compute.Pointer(box_id, None), path)
-    Ok(n) if n > 0 -> then(compute.Pointer(box_id, Some(n)), path)
+    Ok(0) -> then(box.Pointer(box_id, None), path)
+    Ok(n) if n > 0 -> then(box.Pointer(box_id, Some(n)), path)
     _ -> server.reason(400, "seq must be a number")
   }
 }

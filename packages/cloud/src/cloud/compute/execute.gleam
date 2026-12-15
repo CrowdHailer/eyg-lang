@@ -1,7 +1,6 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
-import cloud/compute/platform
 import cloud/storage/blobs
 import cloud/system
 import eyg/analysis/inference/levels_j/contextual as infer
@@ -295,7 +294,7 @@ fn perform_effect(effect, label, state: State, root, emit) {
     computer.Random(max) -> #(random(max), root)
     computer.ReadDirectory(path) ->
       at_path(path, mfs.read_directory(root, _))
-      |> read(state, root, platform.encode_directory)
+      |> read(state, root, fn(_) { panic as "replace with platform" })
     computer.ReadFile(read_file.Input(path:, offset:, limit:)) ->
       at_path(path, mfs.read_range(root, _, offset, limit))
       |> read(state, root, read_file.encode)

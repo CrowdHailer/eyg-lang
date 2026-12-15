@@ -10,6 +10,7 @@ import eyg/ir/dag_json
 import eyg/ir/tree as ir
 import gleam/bytes_tree
 import gleam/erlang/atom
+
 import gleam/erlang/process
 import gleam/http/response
 import gleam/int
@@ -91,7 +92,7 @@ pub fn rejects_an_invalid_initial_snapshot_test() {
 pub fn retry_merges_concurrent_valid_edits_test() {
   let context = helpers.context()
   let assert Ok(Box(id:, ..)) = compute.create_named_box(context, "home")
-  let base = compute.Pointer(id, None)
+  let base = box.Pointer(id, None)
   let assert Ok(merged) =
     write_while_head_moves(
       context,
@@ -121,8 +122,8 @@ pub fn retry_rechecks_the_new_merge_test() {
   let hub = origin.https("eyg.test")
   let assert Ok(Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(one) =
-    write(context, hub, compute.Pointer(id, None), "one.eyg", "1")
-  let base = compute.Pointer(id, Some(one.seq))
+    write(context, hub, box.Pointer(id, None), "one.eyg", "1")
+  let base = box.Pointer(id, Some(one.seq))
 
   // Both edits are valid at the same base, but main.eyg needs an integer.
   let assert Error(box.Invalid([error])) =
@@ -150,12 +151,7 @@ pub fn retry_rechecks_the_new_merge_test() {
 
 fn write(context, hub, ref, file, contents) {
   let assert Ok(path) = mfs.path(file)
-  compute.edit_file(
-    context,
-    hub,
-    ref,
-    compute.write(_, path, <<contents:utf8>>),
-  )
+  box.edit_file_at(context, hub, ref, compute.write(_, path, <<contents:utf8>>))
 }
 
 // The local hub lets another request publish while the first is checking its
@@ -200,7 +196,7 @@ pub fn start_a_terminal_with_pure_code_test() {
   let context = helpers.context()
   let hub = helpers.hub()
   let assert Ok(Box(id:, ..)) = compute.create_named_box(context, "home")
-  let assert Ok(compute.Pointer(id: terminal_id, sequence: Some(sequence))) =
+  let assert Ok(box.Pointer(id: terminal_id, sequence: Some(sequence))) =
     compute.attach_terminal(context, id)
 
   let registry = reki.new()

@@ -2,6 +2,7 @@ import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
+import cloud/compute/box
 import cloud/storage
 import cloud/storage/data
 import gleam/http/request
@@ -17,7 +18,7 @@ pub fn attach(
   use organisation <- server.authorize(request, context)
   let storage = storage.new(context.conn, organisation, context.bucket)
   case compute.attach_terminal(storage, box) {
-    Ok(compute.Pointer(id:, sequence:)) -> {
+    Ok(box.Pointer(id:, sequence:)) -> {
       let cursor = option.unwrap(sequence, 0)
       schema.Terminal(id:, box:, cursor:)
       |> schema.terminal_to_json

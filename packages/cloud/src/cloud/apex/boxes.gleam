@@ -2,6 +2,7 @@ import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
+import cloud/compute/box
 import cloud/storage
 import gleam/bytes_tree
 import gleam/http/request
@@ -111,14 +112,14 @@ pub fn write_file(request, ref, path, context: context.Context) {
   let store = storage.new(context.conn, organisation, context.bucket)
   use bytes <- server.read_body(request)
   box_response(
-    compute.edit_file(store, context.hub, ref, compute.write(_, path, bytes)),
+    box.edit_file_at(store, context.hub, ref, compute.write(_, path, bytes)),
   )
 }
 
 pub fn delete(request, ref, path, context: context.Context) {
   use organisation <- server.authorize(request, context)
   let store = storage.new(context.conn, organisation, context.bucket)
-  box_response(compute.edit_file(store, context.hub, ref, mfs.delete(_, path)))
+  box_response(box.edit_file_at(store, context.hub, ref, mfs.delete(_, path)))
 }
 
 fn box_response(result) {
