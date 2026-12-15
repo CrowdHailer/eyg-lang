@@ -62,6 +62,15 @@ pub fn route(context) {
     let assert Ok(id) = controller.param(ctx, "id")
     artifacts.unpublish(ctx.request, id, context)
   })
+  |> controller.get("/artifacts/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    artifacts.view(ctx.request, id, [], context)
+  })
+  |> controller.get("/artifacts/:id/*path", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    use path <- entry_path(ctx)
+    artifacts.view(ctx.request, id, path, context)
+  })
   |> controller.build
 }
 

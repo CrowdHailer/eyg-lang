@@ -61,6 +61,7 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/compute/artifact
 import cloud/compute/box
 import cloud/compute/terminal
 import cloud/storage
@@ -69,10 +70,12 @@ import cloud/storage/data/artifacts
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import gleam/bool
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import multiformats/cid/v1
 import ogre/origin
+import pog
 import reki
 import simplifile
 import unixfs
@@ -200,11 +203,44 @@ pub fn unpublish_artifact(
   |> result.replace(Nil)
 }
 
-pub fn published_artifact(conn, id) {
+pub fn published_artifact(
+  conn: pog.Connection,
+  id: String,
+) -> Result(artifacts.Artifact, box.BoxError) {
   use artifact <- result.try(
     data.published_artifact(conn, id) |> result.map_error(box.database_error),
   )
   option.to_result(artifact, box.Missing)
+}
+
+/// Resolve the publication on every read so revocation and box edits take effect.
+pub fn view_artifact(
+  conn,
+  bucket,
+  artifact_id: String,
+  path: List(mfs.Segment),
+) -> Result(artifact.File, box.BoxError) {
+  use publication <- result.try(published_artifact(conn, artifact_id))
+
+  let context = storage.new(conn, publication.organisation, bucket)
+  use #(_, _, root) <- result.try(box.head(context, publication.box_id))
+  let path = list.append(publication.path, path)
+  case
+    storage.run(context, {
+      use entry <- mfs.then(mfs.read_entry(root, path))
+      use entry <- mfs.try(entry)
+      case entry {
+        mfs.File(contents:) -> mfs.Done(Ok(artifact.file(path, contents)))
+        mfs.Directory(..) -> {
+          use contents <- mfs.then(mfs.read(entry, [unixfs.index_html]))
+          mfs.Done(result.map(contents, artifact.Page))
+        }
+      }
+    })
+  {
+    Ok(Ok(file)) -> Ok(file)
+    _ -> Error(box.Missing)
+  }
 }
 
 /// Create a new terminal attached to the given box.

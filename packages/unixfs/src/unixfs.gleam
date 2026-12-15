@@ -18,6 +18,8 @@ pub opaque type Segment {
   Segment(String)
 }
 
+pub const index_html = Segment("index.html")
+
 /// Reject empty names, navigation components, slashes and NUL bytes.
 pub fn segment(name: String) -> Result(Segment, Nil) {
   case name {
