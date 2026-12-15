@@ -1,4 +1,5 @@
 import cloud/apex/api/server
+import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/identity
 import cloud/apex/terminals
@@ -48,6 +49,18 @@ pub fn route(context) {
   |> controller.post("/terminals/:id/halt", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.halt(ctx.request, id, context)
+  })
+  |> controller.get("/boxes/:id/artifacts", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    artifacts.list(ctx.request, box, context)
+  })
+  |> controller.post("/boxes/:id/artifacts", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    artifacts.publish(ctx.request, box, context)
+  })
+  |> controller.delete("/artifacts/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    artifacts.unpublish(ctx.request, id, context)
   })
   |> controller.build
 }

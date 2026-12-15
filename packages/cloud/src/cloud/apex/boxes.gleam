@@ -2,7 +2,6 @@ import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute
-import cloud/compute/box
 import cloud/storage
 import gleam/bytes_tree
 import gleam/http/request
@@ -125,10 +124,6 @@ pub fn delete(request, ref, path, context: context.Context) {
 fn box_response(result) {
   case result {
     Ok(revision) -> server.json(schema.revision_to_json(revision), 201)
-    Error(box.Missing) -> server.reason(404, "Box or revision not found")
-    Error(box.Conflict) -> server.reason(409, "Filesystem changes conflict")
-    Error(box.Outdated) -> server.reason(409, "Box is busy; retry the edit")
-    Error(box.Invalid(errors)) -> server.reason(422, string.join(errors, "\n"))
-    Error(box.Failed(reason)) -> server.reason(500, reason)
+    Error(error) -> server.box_error(error, "Box or revision not found")
   }
 }

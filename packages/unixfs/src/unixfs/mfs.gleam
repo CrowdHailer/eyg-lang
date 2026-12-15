@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/dynamic/decode
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -77,6 +78,16 @@ pub fn path_to_string(path: List(Segment)) -> String {
 /// The containing directory, or the root itself for an empty path.
 pub fn parent(path: List(Segment)) -> List(Segment) {
   list.take(path, list.length(path) - 1)
+}
+
+pub fn unixfs_path_decoder() -> decode.Decoder(List(Segment)) {
+  {
+    use raw <- decode.then(decode.string)
+    case path(raw) {
+      Ok(segments) -> decode.success(segments)
+      Error(_) -> decode.failure([], "unixfs path")
+    }
+  }
 }
 
 pub type Entry {

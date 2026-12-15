@@ -1,11 +1,13 @@
 //// Laid out similar to how oas_generator would create it, but currently managed by hand
 
+import cloud/storage/data/artifacts
 import cloud/storage/data/box
 import eyg/hub/schema
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option}
 import multiformats/cid/v1
+import unixfs/mfs
 
 /// Credentials when creating a new user account
 pub type EmailAndPassword {
@@ -192,5 +194,55 @@ pub fn revision_to_json(revision: box.Revision) -> json.Json {
   json.object([
     #("seq", json.int(seq)),
     #("root", json.string(v1.to_string(root))),
+  ])
+}
+
+/// Publish the directory at the path of a box as an artifact.
+pub type PublishArtifact {
+  PublishArtifact(path: List(mfs.Segment))
+}
+
+pub fn publish_artifact_decoder() -> decode.Decoder(PublishArtifact) {
+  use path <- decode.field("path", mfs.unixfs_path_decoder())
+  decode.success(PublishArtifact(path:))
+}
+
+pub fn publish_artifact_to_json(publish: PublishArtifact) -> json.Json {
+  let path = mfs.path_to_string(publish.path)
+  json.object([#("path", json.string(path))])
+}
+
+pub fn artifact_decoder() -> decode.Decoder(artifacts.Artifact) {
+  use organisation <- decode.field("organisation", decode.string)
+  use id <- decode.field("id", decode.string)
+  use box_id <- decode.field("box_id", decode.string)
+  use path <- decode.field("path", mfs.unixfs_path_decoder())
+  use seq <- decode.field("seq", decode.int)
+  decode.success(artifacts.Artifact(organisation:, id:, box_id:, path:, seq:))
+}
+
+pub fn artifact_to_json(artifact: artifacts.Artifact) -> json.Json {
+  let artifacts.Artifact(organisation:, id:, box_id:, path:, seq:) = artifact
+  json.object([
+    #("organisation", json.string(organisation)),
+    #("id", json.string(id)),
+    #("box_id", json.string(box_id)),
+    #("path", json.string(mfs.path_to_string(path))),
+    #("seq", json.int(seq)),
+  ])
+}
+
+pub type Artifacts {
+  Artifacts(artifacts: List(artifacts.Artifact))
+}
+
+pub fn artifacts_decoder() -> decode.Decoder(Artifacts) {
+  use artifacts <- decode.field("artifacts", decode.list(artifact_decoder()))
+  decode.success(Artifacts(artifacts:))
+}
+
+pub fn artifacts_to_json(artifacts: Artifacts) -> json.Json {
+  json.object([
+    #("artifacts", json.array(artifacts.artifacts, artifact_to_json)),
   ])
 }

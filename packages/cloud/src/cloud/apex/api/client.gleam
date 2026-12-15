@@ -1,9 +1,11 @@
 import cloud/apex/api/schema
+import gleam/http
 import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option
+import gleam/result
 import gleam/string
 import gleam/uri
 import ogre/operation
@@ -130,6 +132,42 @@ fn file_operation_path(box_id, previous, action, path: List(mfs.Segment)) {
     })
   "/"
   <> string.join(["boxes", box_id, "revisions", previous, action, ..path], "/")
+}
+
+// artifacts
+
+/// Publish the directory at the path of the box.
+pub fn publish_artifact_operation(token, box, path) {
+  operation.post("/boxes/" <> box <> "/artifacts")
+  |> authenticate(token)
+  |> set_json(schema.publish_artifact_to_json(schema.PublishArtifact(path:)))
+}
+
+pub fn publish_artifact_response(response: response.Response(BitArray)) {
+  expect(response, 201, schema.artifact_decoder())
+}
+
+pub fn list_artifacts_operation(token, box) {
+  operation.get("/boxes/" <> box <> "/artifacts")
+  |> authenticate(token)
+}
+
+pub fn list_artifacts_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.artifacts_decoder())
+}
+
+pub fn unpublish_artifact_operation(token, id) {
+  operation.Operation(..operation.get("/artifacts/" <> id), method: http.Delete)
+  |> authenticate(token)
+}
+
+fn expect(response: response.Response(BitArray), status, decoder) {
+  case response.status == status {
+    True ->
+      json.parse_bits(response.body, decoder)
+      |> result.replace_error("failed to decode")
+    False -> Error("unexpected status: " <> int.to_string(response.status))
+  }
 }
 
 fn authenticate(operation, token) {

@@ -65,6 +65,7 @@ import cloud/compute/box
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data
+import cloud/storage/data/artifacts
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import gleam/bool
@@ -147,6 +148,63 @@ pub fn write(
   use root <- mfs.then(mfs.make_directory_all(root, mfs.parent(path)))
   use root <- mfs.try(root)
   mfs.write(root, path, bytes)
+}
+
+/// Publish a directory of the box as an artifact, returns the artifact's id and the directory's path.
+/// 
+/// Any valid path can be publish it might only become a live artifact later.
+pub fn publish_artifact(
+  context: storage.Context,
+  box_id: String,
+  path: List(mfs.Segment),
+) -> Result(artifacts.Artifact, box.BoxError) {
+  use _revision <- result.try(box.latest(context, box_id))
+  let artifact_id = uuid.to_string(uuid.v4())
+  data.append_artifact_event(
+    context.conn,
+    context.organisation,
+    artifacts.Published(box_id:, path:),
+    artifact_id,
+    None,
+  )
+  |> result.map_error(box.database_error)
+  |> result.map(fn(row) {
+    artifacts.Artifact(
+      organisation: context.organisation,
+      id: artifact_id,
+      box_id:,
+      path:,
+      seq: row.seq,
+    )
+  })
+}
+
+/// Stop serving the artifact.
+pub fn unpublish_artifact(
+  context: storage.Context,
+  artifact_id: String,
+) -> Result(Nil, box.BoxError) {
+  use artifact <- result.try(published_artifact(context.conn, artifact_id))
+  use <- bool.guard(
+    artifact.organisation != context.organisation,
+    Error(box.Missing),
+  )
+  data.append_artifact_event(
+    context.conn,
+    context.organisation,
+    artifacts.Unpublished,
+    artifact_id,
+    Some(artifact.seq),
+  )
+  |> result.map_error(box.database_error)
+  |> result.replace(Nil)
+}
+
+pub fn published_artifact(conn, id) {
+  use artifact <- result.try(
+    data.published_artifact(conn, id) |> result.map_error(box.database_error),
+  )
+  option.to_result(artifact, box.Missing)
 }
 
 /// Create a new terminal attached to the given box.

@@ -1,3 +1,4 @@
+import cloud/storage/data/artifacts
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/box
 import cloud/storage/data/members
@@ -199,4 +200,28 @@ pub fn update_filesystem(conn, organisation, box_id, previous, new) {
   box.FilesystemUpdated(root: new)
   |> box_event(box_id)
   |> append_event(conn, organisation, _, previous)
+}
+
+pub fn append_artifact_event(conn, organisation, event, artifact_id, previous) {
+  organisations.EntityEvent(
+    entity_type: "artifact",
+    entity_id: artifact_id,
+    kind: artifacts.event_kind(event),
+    payload: artifacts.event_to_json(event),
+  )
+  |> append_event(conn, organisation, _, previous)
+}
+
+/// The published artifact with the id, in any organisation.
+pub fn published_artifact(conn, artifact_id) {
+  artifacts.published(artifact_id)
+  |> pog.execute(conn)
+  |> result.try(single)
+}
+
+/// The artifacts published from the box, with their paths.
+pub fn box_artifacts(conn, organisation, box_id) {
+  artifacts.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
 }

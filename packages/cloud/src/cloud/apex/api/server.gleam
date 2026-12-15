@@ -1,5 +1,6 @@
 import cloud/access
 import cloud/apex/context
+import cloud/compute/box
 import cloud/identity
 import gleam/http/request
 import gleam/http/response
@@ -29,6 +30,16 @@ pub fn reason(
   reason: String,
 ) -> response.Response(content.Content) {
   json(json.object([#("reason", json.string(reason))]), status)
+}
+
+pub fn box_error(error, missing) {
+  case error {
+    box.Missing -> reason(404, missing)
+    box.Conflict -> reason(409, "Filesystem changes conflict")
+    box.Outdated -> reason(409, "Box is busy; retry the edit")
+    box.Invalid(errors) -> reason(422, string.join(errors, "\n"))
+    box.Failed(message) -> reason(500, message)
+  }
 }
 
 pub fn unauthorized() {
