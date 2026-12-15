@@ -52,6 +52,7 @@ pub type Error {
   Busy
   DatabaseError(pog.QueryError)
   WorkerNotStarted(actor.StartError)
+  WorkerMissing
 }
 
 /// Code that is checked, ready to run.
@@ -66,12 +67,19 @@ fn check(
   root: mfs.Entry,
   context: storage.Context,
 ) -> Result(_, Error) {
-  use source <- result.try(
-    source.parse(code, source.Inline) |> result.map_error(SyntaxError),
-  )
+  use source <- result.try(parse_source(code))
+  use cached <- result.try(check_source(source, root, context))
+  Ok(#(source, cached))
+}
+
+pub fn parse_source(code) {
+  source.parse(code, source.Inline) |> result.map_error(SyntaxError)
+}
+
+pub fn check_source(source, root, context) {
   let #(analysis, cached) = type_check(source, root, context)
   case infer.all_errors(analysis) {
-    [] -> Ok(#(source, cached))
+    [] -> Ok(cached)
     errors -> Error(TypeErrors(errors))
   }
 }
@@ -193,7 +201,7 @@ fn do_cycle_check(visited, path, acc) {
   }
 }
 
-type RunSegmentResult {
+pub type RunSegmentResult {
   Finished(outcome: Result(String, String))
   Waiting(
     action: terminals.Action,
@@ -495,10 +503,7 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
 
           let event = terminals.Completed(base:, receipt:)
           let assert Ok(state) = record(state, event)
-          let value = case receipt {
-            terminals.Fetched(result) -> fetch.encode(result)
-            terminals.Slept -> sleep.encode(Nil)
-          }
+          let value = receipt_to_value(receipt)
           block.resume(value, env, k)
           |> run_segment(state, head, cached)
           |> actor.continue
@@ -512,6 +517,13 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
       process.send(reply, Status(working: False, head: state.previous))
       actor.continue(state)
     }
+  }
+}
+
+pub fn receipt_to_value(receipt: terminals.Receipt) -> v.Value(a, b) {
+  case receipt {
+    terminals.Fetched(result) -> fetch.encode(result)
+    terminals.Slept -> sleep.encode(Nil)
   }
 }
 
@@ -552,7 +564,7 @@ fn run_segment(step, state: Worker, head, cached) {
   }
 }
 
-fn run_action(action: terminals.Action, worker: process.Subject(Message)) {
+pub fn run_action(action: terminals.Action, worker: process.Subject(Message)) {
   let pid = process.self()
   case action {
     terminals.Fetch(request) -> {
