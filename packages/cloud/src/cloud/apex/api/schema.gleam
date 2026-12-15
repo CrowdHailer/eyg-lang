@@ -167,6 +167,40 @@ pub fn terminals_to_json(terminals: Terminals) -> json.Json {
   json.object([#("ids", json.array(ids, json.string))])
 }
 
+pub type TerminalStatus {
+  TerminalStatus(working: Bool, cursor: Int)
+}
+
+pub fn terminal_status_decoder() -> decode.Decoder(TerminalStatus) {
+  use working <- decode.field("working", decode.bool)
+  use cursor <- decode.field("cursor", decode.int)
+  decode.success(TerminalStatus(working:, cursor:))
+}
+
+pub fn terminal_status_to_json(status: TerminalStatus) -> json.Json {
+  json.object([
+    #("working", json.bool(status.working)),
+    #("cursor", json.int(status.cursor)),
+  ])
+}
+
+pub type Submission {
+  Submission(cursor: Int, code: String)
+}
+
+pub fn submission_decoder() -> decode.Decoder(Submission) {
+  use cursor <- decode.field("cursor", decode.int)
+  use code <- decode.field("code", decode.string)
+  decode.success(Submission(cursor:, code:))
+}
+
+pub fn submission_to_json(submission: Submission) -> json.Json {
+  json.object([
+    #("cursor", json.int(submission.cursor)),
+    #("code", json.string(submission.code)),
+  ])
+}
+
 pub type Revisions {
   Revisions(revisions: List(box.Revision))
 }

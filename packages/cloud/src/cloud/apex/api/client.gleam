@@ -1,4 +1,5 @@
 import cloud/apex/api/schema
+import gleam/dynamic/decode
 import gleam/http
 import gleam/http/response
 import gleam/int
@@ -161,13 +162,66 @@ pub fn unpublish_artifact_operation(token, id) {
   |> authenticate(token)
 }
 
-fn expect(response: response.Response(BitArray), status, decoder) {
+// terminals
+
+pub fn attach_terminal_operation(token, box) {
+  operation.post("/boxes/" <> box <> "/terminals") |> authenticate(token)
+}
+
+pub fn attach_terminal_response(response) {
+  expect(response, 201, schema.terminal_decoder())
+}
+
+pub fn list_terminals_operation(token, box) {
+  operation.get("/boxes/" <> box <> "/terminals") |> authenticate(token)
+}
+
+pub fn list_terminals_response(response) {
+  expect(response, 200, schema.terminals_decoder())
+}
+
+pub fn get_terminal_operation(token, id) {
+  operation.get("/terminals/" <> id) |> authenticate(token)
+}
+
+pub fn get_terminal_response(response) {
+  expect(response, 200, schema.terminal_status_decoder())
+}
+
+pub fn submit_operation(token, id, cursor, code) {
+  operation.post("/terminals/" <> id <> "/submissions")
+  |> authenticate(token)
+  |> set_json(schema.submission_to_json(schema.Submission(cursor:, code:)))
+}
+
+pub fn submit_response(response) {
+  expect_status(response, 202)
+}
+
+pub fn halt_terminal_operation(token, id) {
+  operation.post("/terminals/" <> id <> "/halt") |> authenticate(token)
+}
+
+pub fn halt_terminal_response(response) {
+  expect_status(response, 204)
+}
+
+fn expect_status(response: response.Response(BitArray), status) {
   case response.status == status {
-    True ->
-      json.parse_bits(response.body, decoder)
-      |> result.replace_error("failed to decode")
-    False -> Error("unexpected status: " <> int.to_string(response.status))
+    True -> Ok(Nil)
+    False -> {
+      let reason =
+        json.parse_bits(response.body, decode.at(["reason"], decode.string))
+        |> result.unwrap("unexpected status")
+      Error(int.to_string(response.status) <> ": " <> reason)
+    }
   }
+}
+
+fn expect(response: response.Response(BitArray), status, decoder) {
+  use Nil <- result.try(expect_status(response, status))
+  json.parse_bits(response.body, decoder)
+  |> result.replace_error("failed to decode")
 }
 
 fn authenticate(operation, token) {

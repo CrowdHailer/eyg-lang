@@ -46,6 +46,18 @@ pub fn route(context) {
     let assert Ok(box) = controller.param(ctx, "id")
     terminals.list(ctx.request, box, context)
   })
+  |> controller.post("/boxes/:id/terminals", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    terminals.attach(ctx.request, box, context)
+  })
+  |> controller.get("/terminals/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.get(ctx.request, id, context)
+  })
+  |> controller.post("/terminals/:id/submissions", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    terminals.submit(ctx.request, id, context)
+  })
   |> controller.post("/terminals/:id/halt", fn(ctx) {
     let assert Ok(id) = controller.param(ctx, "id")
     terminals.halt(ctx.request, id, context)

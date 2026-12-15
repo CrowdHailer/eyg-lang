@@ -24,6 +24,20 @@ Direct code, agent tools, and triggers use this policy.
 
 Secrets are per whole workspace.
 
+## Terminals
+
+API terminals live in memory until their worker or the service stops. Use the organisation's bearer token for each operation.
+
+| Request | Response |
+| --- | --- |
+| `POST /boxes/:id/terminals` | `201` with `{id, box, cursor}` |
+| `GET /boxes/:id/terminals` | `200` with `{ids}` for this organisation and box |
+| `GET /terminals/:id` | `200` with `{working, cursor}` |
+| `POST /terminals/:id/submissions` with `{cursor, code}` | `202` when accepted |
+| `POST /terminals/:id/halt` | `204` |
+
+Pass the returned cursor when submitting code. Ephemeral workers currently report `0` and reject new work while busy (`409`). Invalid code returns `422`. A terminal belonging to another organisation is treated as missing (`404`).
+
 ## Connections
 
 Data sources that are cached/pulled

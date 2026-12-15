@@ -1,4 +1,4 @@
-import cloud/compute/terminal
+import cloud/compute/ephemeral
 import cloud/config
 import ogre/origin
 import pog
@@ -9,7 +9,7 @@ pub type Context {
     conn: pog.Connection,
     bucket: config.S3Bucket,
     hub: origin.Origin,
-    terminals: terminal.Registry,
+    terminals: ephemeral.Registry,
   )
 }
 

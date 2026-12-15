@@ -1,12 +1,13 @@
 import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
-import cloud/compute
-import cloud/compute/box
+import cloud/compute/ephemeral
+import cloud/compute/terminal
 import cloud/storage
-import cloud/storage/data
+import eyg/analysis/type_/binding/debug
 import gleam/http/request
-import gleam/option
+import gleam/json
+import gleam/list
 import gleam/string
 
 /// Attach a terminal to the box, code is sent to it with a submission.
@@ -17,15 +18,15 @@ pub fn attach(
 ) {
   use organisation <- server.authorize(request, context)
   let storage = storage.new(context.conn, organisation, context.bucket)
-  case compute.attach_terminal(storage, box) {
-    Ok(box.Pointer(id:, sequence:)) -> {
-      let cursor = option.unwrap(sequence, 0)
-      schema.Terminal(id:, box:, cursor:)
-      |> schema.terminal_to_json
-      |> server.json(201)
-    }
-    Error(r) -> server.reason(400, string.inspect(r))
-  }
+  use id <- respond(ephemeral.attach(
+    context.terminals,
+    box,
+    storage,
+    context.hub,
+  ))
+  schema.Terminal(id:, box:, cursor: 0)
+  |> schema.terminal_to_json
+  |> server.json(201)
 }
 
 pub fn list(
@@ -35,18 +36,65 @@ pub fn list(
 ) {
   use organisation <- server.authorize(request, context)
 
-  case data.box_terminals(context.conn, organisation, box) {
-    Ok(ids) ->
-      server.json(schema.terminals_to_json(schema.Terminals(ids:)), 200)
-    Error(r) -> server.reason(400, string.inspect(r))
+  ephemeral.list(context.terminals, organisation, box)
+  |> schema.Terminals
+  |> schema.terminals_to_json
+  |> server.json(200)
+}
+
+pub fn get(request: request.Request(_), id: String, context: context.Context) {
+  use organisation <- server.authorize(request, context)
+  use status <- respond(ephemeral.status(context.terminals, organisation, id))
+  schema.TerminalStatus(working: status.working, cursor: status.head)
+  |> schema.terminal_status_to_json
+  |> server.json(200)
+}
+
+pub fn submit(
+  request: request.Request(_),
+  id: String,
+  context: context.Context,
+) {
+  use organisation <- server.authorize(request, context)
+  use body <- server.read_body(request)
+  case json.parse_bits(body, schema.submission_decoder()) {
+    Ok(schema.Submission(cursor:, code:)) -> {
+      use _ <- respond(ephemeral.submit_code(
+        context.terminals,
+        organisation,
+        id,
+        cursor,
+        code,
+      ))
+      server.status(202)
+    }
+    Error(_) -> server.reason(400, "Expected an integer cursor and string code")
   }
 }
 
 pub fn halt(request: request.Request(_), id: String, context: context.Context) {
   use organisation <- server.authorize(request, context)
-  let storage = storage.new(context.conn, organisation, context.bucket)
-  case compute.halt_terminal(context.terminals, storage, context.hub, id) {
-    Ok(_) -> server.status(204)
-    Error(_) -> server.status(500)
+  use _ <- respond(ephemeral.halt(context.terminals, organisation, id))
+  server.status(204)
+}
+
+fn respond(result, next) {
+  case result {
+    Ok(value) -> next(value)
+    Error(terminal.WorkerMissing) -> server.reason(404, "Terminal not found")
+    Error(terminal.BoxError(reason)) ->
+      server.box_error(reason, "Box not found")
+    Error(terminal.SyntaxError(reason)) -> server.reason(422, reason)
+    Error(terminal.TypeErrors(errors)) ->
+      list.map(errors, fn(error) { debug.render_reason(error.1) })
+      |> string.join("\n")
+      |> server.reason(422, _)
+    Error(terminal.Busy) -> server.reason(409, "Terminal is busy")
+    Error(terminal.WorkerTimeout) ->
+      server.reason(504, "Terminal did not respond")
+    Error(terminal.ConcurrencyCheckFailed(..)) ->
+      server.reason(409, "Cursor is out of date")
+    Error(terminal.DatabaseError(_)) | Error(terminal.WorkerNotStarted(_)) ->
+      server.reason(500, "Terminal unavailable")
   }
 }

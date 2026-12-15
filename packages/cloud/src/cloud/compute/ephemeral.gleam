@@ -16,6 +16,7 @@ import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/dict
 import gleam/erlang/process
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/pair
@@ -30,16 +31,27 @@ import touch_grass/source
 import unixfs
 import youid/uuid
 
-/// This is the attach operation
-/// Returns a pid
+/// Workers are registered under the organisation and box they can access.
+pub type Registry =
+  reki.Registry(#(String, String, String), terminal.Message)
+
 pub fn attach(
-  registry: reki.Registry(String, terminal.Message),
+  registry: Registry,
   box_id: String,
   context: storage.Context,
   hub: origin.Origin,
-) -> Result(process.Subject(terminal.Message), actor.StartError) {
+) -> Result(String, terminal.Error) {
+  use _ <- result.try(
+    box.latest(context, box_id) |> result.map_error(terminal.BoxError),
+  )
   let terminal_id = uuid.v4_string()
-  reki.lookup_or_start(registry, terminal_id, start(_, box_id, context, hub))
+  reki.lookup_or_start(
+    registry,
+    #(context.organisation, box_id, terminal_id),
+    fn(_) { start(terminal_id, box_id, context, hub) },
+  )
+  |> result.map_error(terminal.WorkerNotStarted)
+  |> result.replace(terminal_id)
 }
 
 pub fn start(id, box_id, context, hub) {
@@ -61,14 +73,49 @@ pub fn start(id, box_id, context, hub) {
   |> actor.start()
 }
 
-pub fn submit_code(registry, terminal_id, cursor, code) {
-  use worker <- result.try(get_worker(registry, terminal_id))
-  process.call(worker, 5000, terminal.SubmitCode(_, cursor, code))
+pub fn list(registry: Registry, organisation, box_id) {
+  list.filter_map(reki.to_list(registry), fn(entry) {
+    let #(#(org, box, id), _) = entry
+    case org == organisation && box == box_id {
+      True -> Ok(id)
+      False -> Error(Nil)
+    }
+  })
 }
 
-fn get_worker(registry, terminal_id) {
-  reki.lookup(registry, terminal_id)
-  |> option.to_result(terminal.WorkerMissing)
+pub fn submit_code(registry, organisation, terminal_id, cursor, code) {
+  use result <- result.try(
+    call(registry, organisation, terminal_id, terminal.SubmitCode(
+      _,
+      cursor,
+      code,
+    )),
+  )
+  result
+}
+
+pub fn status(registry, organisation, terminal_id) {
+  call(registry, organisation, terminal_id, terminal.GetStatus)
+}
+
+pub fn halt(registry, organisation, terminal_id) {
+  call(registry, organisation, terminal_id, terminal.Halt)
+}
+
+fn call(registry: Registry, organisation, terminal_id, message) {
+  use worker <- result.try(
+    list.find_map(reki.to_list(registry), fn(entry) {
+      let #(#(org, _, id), worker) = entry
+      case org == organisation && id == terminal_id {
+        True -> Ok(worker)
+        False -> Error(Nil)
+      }
+    })
+    |> result.replace_error(terminal.WorkerMissing),
+  )
+  let reply = process.new_subject()
+  process.send(worker, message(reply))
+  process.receive(reply, 5000) |> result.replace_error(terminal.WorkerTimeout)
 }
 
 pub type Worker {

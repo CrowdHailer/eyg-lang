@@ -53,6 +53,7 @@ pub type Error {
   DatabaseError(pog.QueryError)
   WorkerNotStarted(actor.StartError)
   WorkerMissing
+  WorkerTimeout
 }
 
 /// Code that is checked, ready to run.
