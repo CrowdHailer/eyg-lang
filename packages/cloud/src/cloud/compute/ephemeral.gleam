@@ -11,6 +11,7 @@ import cloud/storage
 import eyg/hub/cache
 import eyg/interpreter/block
 import eyg/interpreter/break
+import eyg/interpreter/state
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/dict
@@ -55,6 +56,7 @@ pub fn start(id, box_id, context, hub) {
       )
     Ok(actor.initialised(state) |> actor.returning(self))
   })
+  |> actor.on_message(handle)
   |> actor.start()
 }
 
@@ -76,7 +78,7 @@ pub type Worker {
     task: Option(#(terminal.Task, Segment)),
     context: storage.Context,
     hub: origin.Origin,
-    scope: List(Int),
+    scope: List(#(String, state.Value(source.Location))),
     history: List(Entry),
   )
 }
@@ -116,7 +118,7 @@ pub fn handle(state: Worker, message: terminal.Message) {
         )
         use cached <- result.try(terminal.check_source(source, root, context))
         let segment = Segment(source:, cached:, effects: [])
-        loop(block.execute(source, []), state, segment)
+        let state = loop(block.execute(source, state.scope), state, segment)
         Ok(#(0, state))
       }
       let result = result.map(return, pair.first)
@@ -156,7 +158,8 @@ pub fn handle(state: Worker, message: terminal.Message) {
 
 fn loop(return, state: Worker, segment: Segment) -> Worker {
   case return {
-    Ok(#(value, _scope)) -> {
+    Ok(#(value, scope)) -> {
+      let state = Worker(..state, scope:)
       history.Success(value)
       |> finish(state, segment)
     }
@@ -214,6 +217,13 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
               |> finish(state, segment)
           }
         }
+        break.UndefinedReference(ir.Relative(location:)) ->
+          case terminal.relative_value(origin, location, segment.cached) {
+            Ok(value) ->
+              block.resume(value, env, k)
+              |> loop(state, segment)
+            Error(Nil) -> history.Exception(debug) |> finish(state, segment)
+          }
         _ -> history.Exception(debug) |> finish(state, segment)
       }
     }

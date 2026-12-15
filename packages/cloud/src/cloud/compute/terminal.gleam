@@ -180,7 +180,7 @@ fn pure_loop(return, cached) {
   }
 }
 
-fn relative_value(origin, location, cached) {
+pub fn relative_value(origin, location, cached) {
   use path <- result.try(
     platform.resolve_from(origin, location) |> result.replace_error(Nil),
   )
