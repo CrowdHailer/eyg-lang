@@ -179,22 +179,25 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                   let Worker(context:, hub:, box_id:, ..) = state
                   case box.edit_file_latest(context, hub, box_id, action) {
                     Ok(_revision) -> v.ok(v.unit())
-                    Error(_) ->
-                      v.error(v.String("failed to access file system"))
+                    Error(reason) -> v.error(v.String(box.describe(reason)))
                   }
                   |> block.resume(env, k)
                   |> loop(state, segment)
                 }
                 platform.FileSystem(query) -> {
                   let Worker(context:, box_id:, ..) = state
-                  let assert Ok(#(_, _, root)) = box.head(context, box_id)
-                  case storage.run(context, query(root)) {
-                    Ok(Ok(value)) -> v.ok(value)
-                    Ok(Error(reason)) ->
-                      v.error(v.String(simplifile.describe_error(reason)))
 
-                    Error(_) ->
-                      v.error(v.String("failed to access file system"))
+                  case box.head(context, box_id) {
+                    Ok(#(_, _, root)) -> {
+                      case storage.run(context, query(root)) {
+                        Ok(Ok(value)) -> v.ok(value)
+                        Ok(Error(reason)) ->
+                          v.error(v.String(simplifile.describe_error(reason)))
+                        Error(_) ->
+                          v.error(v.String("failed to access file system"))
+                      }
+                    }
+                    Error(reason) -> v.error(v.String(box.describe(reason)))
                   }
                   |> block.resume(env, k)
                   |> loop(state, segment)

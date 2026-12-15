@@ -199,3 +199,13 @@ fn merge(context, base, ours, current) {
 pub fn database_error(error: pog.QueryError) -> BoxError {
   Failed(string.inspect(error))
 }
+
+pub fn describe(error) {
+  case error {
+    Invalid(errors) -> string.join(errors, "\n")
+    Missing -> "Box not found"
+    Conflict -> "Conflicting filesystem changes"
+    Outdated -> "Box changed during publication"
+    Failed(_) -> "Could not confirm filesystem operation"
+  }
+}

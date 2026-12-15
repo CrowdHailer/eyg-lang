@@ -240,55 +240,39 @@ fn run_loop(
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
                 platform.Mutate(action) -> {
-                  case storage.run(context, action(root)) {
-                    Ok(Ok(root)) -> {
-                      let value = append_file.encode(Ok(Nil))
-                      run_loop(
-                        block.resume(value, env, k),
-                        root,
-                        context,
-                        cached,
-                      )
-                    }
+                  let #(value, root) = case storage.run(context, action(root)) {
+                    Ok(Ok(root)) -> #(append_file.encode(Ok(Nil)), root)
+
                     Ok(Error(reason)) -> {
                       let value =
                         append_file.encode(
                           Error(simplifile.describe_error(reason)),
                         )
-                      run_loop(
-                        block.resume(value, env, k),
-                        root,
-                        context,
-                        cached,
-                      )
+                      #(value, root)
                     }
-                    Error(_) -> panic as "blob store failing"
+                    Error(_) -> {
+                      let message = simplifile.describe_error(simplifile.Eagain)
+                      #(v.error(v.String(message)), root)
+                    }
                   }
+                  block.resume(value, env, k)
+                  |> run_loop(root, context, cached)
                 }
                 platform.FileSystem(query) -> {
                   case storage.run(context, query(root)) {
-                    Ok(Ok(value)) -> {
-                      run_loop(
-                        block.resume(v.ok(value), env, k),
-                        root,
-                        context,
-                        cached,
+                    Ok(Ok(value)) -> v.ok(value)
+                    Ok(Error(reason)) ->
+                      append_file.encode(
+                        Error(simplifile.describe_error(reason)),
                       )
+
+                    Error(_) -> {
+                      let message = simplifile.describe_error(simplifile.Eagain)
+                      v.error(v.String(message))
                     }
-                    Ok(Error(reason)) -> {
-                      let value =
-                        append_file.encode(
-                          Error(simplifile.describe_error(reason)),
-                        )
-                      run_loop(
-                        block.resume(value, env, k),
-                        root,
-                        context,
-                        cached,
-                      )
-                    }
-                    Error(_) -> panic as "blob store failing"
                   }
+                  |> block.resume(env, k)
+                  |> run_loop(root, context, cached)
                 }
               }
             }
