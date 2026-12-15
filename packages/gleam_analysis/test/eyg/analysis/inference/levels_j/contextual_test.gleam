@@ -97,6 +97,25 @@ pub fn expectation_constrains_the_result_test() {
     ]
 }
 
+pub fn block_drops_only_the_last_todo_error_test() {
+  let source = #(
+    ir.Let("x", #(ir.Vacant, "value"), #(ir.Vacant, "tail")),
+    "block",
+  )
+  let assert j.Done(block) = j.check_block(j.pure(), source)
+  assert j.all_errors(block) == [#("value", error.Todo)]
+}
+
+pub fn block_keeps_all_errors_when_the_last_is_not_todo_test() {
+  let source = #(
+    ir.Let("x", #(ir.Vacant, "value"), #(ir.Variable("missing"), "tail")),
+    "block",
+  )
+  let assert j.Done(block) = j.check_block(j.pure(), source)
+  assert j.all_errors(block)
+    == [#("value", error.Todo), #("tail", error.MissingVariable("missing"))]
+}
+
 pub fn info_at_resolves_type_and_effect_test() {
   let effect = t.EffectExtend("Log", #(t.String, t.Integer), t.Empty)
   let context = j.pure() |> j.with_effect("Log", t.String, t.Integer)

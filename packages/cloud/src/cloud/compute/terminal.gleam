@@ -82,7 +82,7 @@ pub fn check_source(source, inference, root, context) {
     inference
     // TODO move interface.types to a general policy approach
     |> infer.with_effects(interface.types(computer.effects()))
-    |> infer.check(source)
+    |> infer.check_block(source)
     |> check_loop([], [], dict.new(), root, context)
   case infer.all_errors(analysis) {
     [] -> Ok(cached)

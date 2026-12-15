@@ -85,6 +85,33 @@ pub fn check(context: Context, source: ir.Node(a)) -> Step(Analysis(_)) {
   })
 }
 
+/// Allow a vacant result after one or more assignments.
+pub fn check_block(context: Context, source: ir.Node(a)) -> Step(Analysis(_)) {
+  use analysis <- bind(check(context, source))
+  let tree = case analysis.tree {
+    #(ir.Let(label, value, rest), info) -> {
+      let rest = allow_vacant_tail(rest)
+      #(ir.Let(label, value, rest), info)
+    }
+    _ -> analysis.tree
+  }
+  Done(Analysis(..analysis, tree:))
+}
+
+fn allow_vacant_tail(node) {
+  case node {
+    #(ir.Vacant, #(Error(error.Todo), type_, eff, scope)) -> #(
+      ir.Vacant,
+      #(Ok(Nil), type_, eff, scope),
+    )
+    #(ir.Let(label, value, rest), info) -> {
+      let rest = allow_vacant_tail(rest)
+      #(ir.Let(label, value, rest), info)
+    }
+    node -> node
+  }
+}
+
 fn check_expected_type(analysis, expected, level) {
   let Analysis(bindings:, tree:, ..) = analysis
   let #(expression, #(result, type_, eff, env)) = tree
