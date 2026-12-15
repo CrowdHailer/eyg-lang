@@ -2,6 +2,7 @@ import cloud/storage/data/terminals
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import gleam/crypto
+import gleam/int
 import gleam/list
 import gleam/option.{None}
 import gleam/result
@@ -61,7 +62,8 @@ pub fn perform(effect: computer.Effect, from) {
     computer.ReadDirectory(path:) -> read_directory(path, from)
     computer.ReadFile(input) -> read_file(input, from)
     computer.Sign(_) -> Resume(sign.encode(Error("sign is unavaliable")))
-    computer.Sleep(milliseconds) -> Wait(terminals.Sleep(milliseconds))
+    computer.Sleep(milliseconds) ->
+      Wait(terminals.Sleep(int.max(0, milliseconds)))
     // Note the standard error and out are ignored
     // A separate log effect might be added or they might be made available in the UI in the future.
     computer.StandardError(_) -> Resume(standard_error.encode(Nil))
