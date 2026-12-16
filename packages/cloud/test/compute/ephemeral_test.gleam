@@ -5,7 +5,7 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/vault
 import gleam/erlang/process
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/otp/actor
 
 pub fn submissions_check_against_the_last_successful_scope_test() {
@@ -43,4 +43,27 @@ pub fn read_secrets_in_a_terminal_test() {
   // A secret sealed with another key stops the code.
   let other = storage.Context(..context, vault: vault.key("another key"))
   assert Ok("None({})") == run(other, "perform Env(\"TOKEN\")")
+}
+
+pub fn wait_reports_the_completed_turn_test() {
+  let context = helpers.context()
+  let assert Ok(box) = compute.create_named_box(context, "home")
+  let assert Ok(actor.Started(data: worker, ..)) =
+    ephemeral.start("terminal", box.id, context, helpers.hub())
+  assert None == process.call(worker, 1000, ephemeral.Wait)
+  let code = "let _ = perform Sleep(50)\n4"
+  let assert Ok(_) =
+    process.call(worker, 1000, ephemeral.SubmitCode(_, 0, code))
+  let completed = Some(ephemeral.Turn(code, Some(Ok("4"))))
+  assert completed == process.call(worker, 1000, ephemeral.Wait)
+  assert completed == process.call(worker, 1000, ephemeral.Wait)
+
+  let code = "perform Sleep(5000)"
+  let assert Ok(_) =
+    process.call(worker, 1000, ephemeral.SubmitCode(_, 0, code))
+  let waiting = process.new_subject()
+  process.send(worker, ephemeral.Wait(waiting))
+  let _ = process.call(worker, 1000, ephemeral.Halt)
+  assert Ok(Some(ephemeral.Turn(code, Some(Error("halted")))))
+    == process.receive(waiting, 1000)
 }

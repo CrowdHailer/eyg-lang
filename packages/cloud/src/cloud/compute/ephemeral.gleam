@@ -53,6 +53,9 @@ pub type Message {
   GetTurns(reply: process.Subject(List(Turn)), offset: Int)
   Completed(task: process.Pid, receipt: terminals.Receipt)
   Halt(reply: process.Subject(terminal.Status))
+  /// Wait for the current turn, or get the last finished turn if idle.
+  /// Returns None if no submission has been accepted.
+  Wait(reply: process.Subject(Option(Turn)))
 }
 
 pub fn attach(
@@ -87,6 +90,7 @@ pub fn start(id, box_id, context, hub) {
         scope: [],
         history: [],
         finished: 0,
+        waiting: [],
       )
     Ok(actor.initialised(state) |> actor.returning(self))
   })
@@ -150,6 +154,7 @@ pub type Worker {
     scope: List(#(String, state.Value(source.Location))),
     history: List(Entry),
     finished: Int,
+    waiting: List(process.Subject(Option(Turn))),
   )
 }
 
@@ -219,9 +224,7 @@ pub fn handle(state: Worker, message: Message) {
       }
       // History is newest first; fold only the requested suffix back into order.
       list.take(state.history, state.finished - offset)
-      |> list.fold(pending, fn(turns, entry) {
-        [Turn(entry.code, Some(describe(entry.outcome))), ..turns]
-      })
+      |> list.fold(pending, fn(turns, entry) { [turn(entry), ..turns] })
       |> process.send(reply, _)
       actor.continue(state)
     }
@@ -254,7 +257,24 @@ pub fn handle(state: Worker, message: Message) {
       process.send(reply, terminal.Status(working: False, head: 0))
       actor.continue(state)
     }
+    Wait(reply) ->
+      case state.task, state.history {
+        Some(_), _ ->
+          actor.continue(Worker(..state, waiting: [reply, ..state.waiting]))
+        None, [] -> {
+          process.send(reply, None)
+          actor.continue(state)
+        }
+        None, [entry, ..] -> {
+          process.send(reply, Some(turn(entry)))
+          actor.continue(state)
+        }
+      }
   }
+}
+
+fn turn(entry: Entry) {
+  Turn(entry.code, Some(describe(entry.outcome)))
 }
 
 fn describe(outcome) {
@@ -354,5 +374,7 @@ fn finish(outcome, state: Worker, segment: Segment) {
 
   let entry = Entry(code:, outcome:, effects:, source:)
   let history = [entry, ..state.history]
-  Worker(..state, history:, finished: state.finished + 1)
+  // TODO probably should add monitors but not a problem untill many waiters of very long running processes.
+  list.each(state.waiting, process.send(_, Some(turn(entry))))
+  Worker(..state, history:, finished: state.finished + 1, waiting: [])
 }
