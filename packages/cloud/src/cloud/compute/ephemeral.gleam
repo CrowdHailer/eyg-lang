@@ -56,6 +56,7 @@ pub type Message {
   /// Wait for the current turn, or get the last finished turn if idle.
   /// Returns None if no submission has been accepted.
   Wait(reply: process.Subject(Option(Turn)))
+  Stop
 }
 
 pub fn attach(
@@ -270,6 +271,7 @@ pub fn handle(state: Worker, message: Message) {
           actor.continue(state)
         }
       }
+    Stop -> actor.stop()
   }
 }
 
