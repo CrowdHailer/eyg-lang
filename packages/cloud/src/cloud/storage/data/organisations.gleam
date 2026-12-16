@@ -108,6 +108,9 @@ pub type Event {
   MemberRoleSet(user_id: String, role: members.Role)
   MemberRemoved(user_id: String)
   BoxRenamed(box_id: String, name: String)
+  /// The ID of the sealed value in the secrets table.
+  SecretSet(name: String, id: String)
+  SecretDeleted(name: String, id: String)
 }
 
 pub fn event_kind(event: Event) {
@@ -115,6 +118,8 @@ pub fn event_kind(event: Event) {
     MemberRoleSet(..) -> "member_role_set"
     MemberRemoved(..) -> "member_removed"
     BoxRenamed(..) -> "box_renamed"
+    SecretSet(..) -> "secret_set"
+    SecretDeleted(..) -> "secret_deleted"
   }
 }
 
@@ -123,6 +128,11 @@ pub fn event_to_json(event: Event) {
     MemberRoleSet(user_id:, role:) -> member_role_set_to_json(user_id, role)
     MemberRemoved(user_id:) -> member_removed_to_json(user_id)
     BoxRenamed(box_id:, name:) -> box_renamed_to_json(box_id, name)
+    SecretSet(name:, id:) | SecretDeleted(name:, id:) ->
+      json.object([
+        #("name", json.string(name)),
+        #("id", json.string(id)),
+      ])
   }
 }
 

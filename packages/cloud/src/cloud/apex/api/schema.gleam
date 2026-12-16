@@ -317,3 +317,18 @@ pub fn artifacts_to_json(artifacts: Artifacts) -> json.Json {
     #("artifacts", json.array(artifacts.artifacts, artifact_to_json)),
   ])
 }
+
+/// The names of an organisation's secrets.
+pub type Secrets {
+  Secrets(names: List(String))
+}
+
+pub fn secrets_decoder() -> decode.Decoder(Secrets) {
+  use names <- decode.field("names", decode.list(decode.string))
+  decode.success(Secrets(names:))
+}
+
+pub fn secrets_to_json(secrets: Secrets) -> json.Json {
+  let Secrets(names:) = secrets
+  json.object([#("names", json.array(names, json.string))])
+}

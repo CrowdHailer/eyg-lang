@@ -162,6 +162,29 @@ pub fn unpublish_artifact_operation(token, id) {
   |> authenticate(token)
 }
 
+// secrets
+
+pub fn list_secrets_operation(token) {
+  operation.get("/secrets")
+  |> authenticate(token)
+}
+
+pub fn list_secrets_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.secrets_decoder())
+}
+
+/// A name is upper case letters, digits and underscores.
+pub fn set_secret_operation(token, name, value) {
+  operation.Operation(..operation.get("/secrets/" <> name), method: http.Put)
+  |> operation.set_body(<<value:utf8>>)
+  |> authenticate(token)
+}
+
+pub fn delete_secret_operation(token, name) {
+  operation.Operation(..operation.get("/secrets/" <> name), method: http.Delete)
+  |> authenticate(token)
+}
+
 // terminals
 
 pub fn attach_terminal_operation(token, box) {

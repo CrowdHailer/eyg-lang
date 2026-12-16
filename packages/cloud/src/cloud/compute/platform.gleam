@@ -1,10 +1,11 @@
+import cloud/storage
 import cloud/storage/data/terminals
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import gleam/crypto
 import gleam/int
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import simplifile
@@ -37,6 +38,8 @@ pub type Effect {
       mfs.Effect(Result(state.Value(source.Location), simplifile.FileError)),
   )
   Wait(terminals.Action)
+  // Read the organisation's secret, see `secret`.
+  Secret(name: String)
   Unimplemented
 }
 
@@ -49,7 +52,7 @@ pub fn perform(effect: computer.Effect, from) {
     computer.Cwd -> cwd()
     computer.DecodeJson(bytes) -> decode_json(bytes)
     computer.DeleteFile(path:) -> delete_file(path, from)
-    computer.Env(name: _) -> Resume(env.encode(None))
+    computer.Env(name:) -> Secret(name)
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source:) -> eyg_parse(source)
@@ -93,6 +96,26 @@ fn flip() {
 fn hash(input) {
   let hash.Input(algorithm: hash.Sha256, bytes:) = input
   Resume(hash.encode(crypto.hash(crypto.Sha256, bytes)))
+}
+
+/// The value of the organisation's secret for the Env effect.
+/// 
+/// A secret that cannot be opened is an error.
+/// The Env effect returns none, a new Secret effect might have better diagnostics
+pub fn secret(
+  name: String,
+  context: storage.Context,
+) -> Result(state.Value(source.Location), String) {
+  case storage.secrets(context) {
+    Ok(secrets) ->
+      case list.key_find(secrets, name) {
+        Ok(Ok(value)) -> Ok(env.encode(Some(value)))
+        Ok(Error(Nil)) ->
+          Error("the secret " <> name <> " cannot be opened, set it again")
+        Error(Nil) -> Ok(env.encode(None))
+      }
+    Error(reason) -> Error(string.inspect(reason))
+  }
 }
 
 fn now() {

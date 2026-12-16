@@ -3,6 +3,7 @@ import cloud/storage/data/auth_sessions
 import cloud/storage/data/box
 import cloud/storage/data/members
 import cloud/storage/data/organisations
+import cloud/storage/data/secrets
 import cloud/storage/data/terminals
 import cloud/storage/data/users
 import gleam/json
@@ -222,6 +223,55 @@ pub fn published_artifact(conn, artifact_id) {
 /// The artifacts published from the box, with their paths.
 pub fn box_artifacts(conn, organisation, box_id) {
   artifacts.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// Add a secret to the organisation, or replace the secret with the same name.
+pub fn set_secret(conn, organisation, name, sealed, previous) {
+  use conn <- secret_transaction(conn)
+  use id <- result.try(
+    secrets.insert(organisation, sealed)
+    |> pog.execute(conn)
+    |> result.try(expected),
+  )
+  use _ <- result.try(pog.execute(secrets.clear(organisation, name), conn))
+  organisations.SecretSet(name:, id:)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
+}
+
+pub fn delete_secret(conn, organisation, name, previous) {
+  use conn <- secret_transaction(conn)
+  use cleared <- result.try(
+    secrets.clear(organisation, name)
+    |> pog.execute(conn)
+    |> result.try(single),
+  )
+  case cleared {
+    None -> Ok(Nil)
+    Some(id) ->
+      organisations.SecretDeleted(name:, id:)
+      |> organisation_event()
+      |> append_event(conn, organisation, _, previous)
+      |> result.replace(Nil)
+  }
+}
+
+// If the organisation stream has advanced, also roll back the ciphertext changes.
+fn secret_transaction(conn, run) {
+  pog.transaction(conn, run)
+  |> result.map_error(fn(error) {
+    case error {
+      pog.TransactionQueryError(reason) | pog.TransactionRolledBack(reason) ->
+        reason
+    }
+  })
+}
+
+/// Every secret of the organisation with its sealed value, in order of name.
+pub fn secrets(conn, organisation) {
+  secrets.list(organisation)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
 }

@@ -325,6 +325,28 @@ pub fn submit_to_a_terminal_that_does_not_exist_test() {
     terminal.submit_code(registry, context, helpers.hub(), "missing", 0, "3")
 }
 
+pub fn read_secrets_in_a_terminal_test() {
+  let context = helpers.context()
+  let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "s3cr3t")
+  let assert Pointer(id: terminal_id, sequence: Some(sequence)) =
+    attached_terminal(context)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(
+      terminal.InitArgs(terminal_id:),
+      context,
+      helpers.hub(),
+    )
+  let code = "perform Env(\"TOKEN\")"
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  // GetStatus forces current processing to finish.
+  let _ = process.call(worker, 5000, terminal.GetStatus)
+  // Reading a secret is not recorded.
+  let assert Ok([_, _, #(_, terminals.CheckpointCommitted(next:, ..))]) =
+    storage.terminal_history(context, terminal_id)
+  assert terminals.Concluded(Ok("Some(\"s3cr3t\")")) == next
+}
+
 fn attached_terminal(context) {
   let assert Ok(box.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, id)

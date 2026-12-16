@@ -1,9 +1,11 @@
+import cloud/access
 import cloud/apex/context
 import cloud/apex/router
 import cloud/config
 import cloud/identity
 import cloud/storage
 import cloud/storage/db/pool
+import cloud/storage/vault
 import gleam/crypto
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Name}
@@ -38,6 +40,11 @@ pub fn start_db() {
   Nil
 }
 
+/// The key the tests seal secrets with.
+pub fn vault() -> vault.Key {
+  vault.key("cloud-tests")
+}
+
 fn conn() {
   pog.named_connection(test_pool_name())
 }
@@ -46,7 +53,7 @@ pub fn context() {
   let assert Ok(bucket) = config.bucket()
   let assert True = is_local(bucket.credentials.host)
     as "Cloud tests require the local S3 service (.env.local)"
-  storage.new(conn(), organisation("org"), bucket)
+  storage.new(conn(), organisation("org"), bucket, vault())
 }
 
 pub fn apex_context() {
@@ -87,6 +94,14 @@ pub fn dispatch(
 
 pub fn organisation(prefix) {
   prefix <> "-" <> int.to_string(int.random(1_000_000_000))
+}
+
+/// A user who owns a new organisation, the token of their session and the organisation.
+pub fn member(conn: pog.Connection) -> #(String, String) {
+  let identity.Session(owner, token) = user(conn)
+  let org = organisation("org")
+  let assert Ok(Nil) = access.create_organisation(conn, org, owner)
+  #(token, org)
 }
 
 pub fn user(conn: pog.Connection) {

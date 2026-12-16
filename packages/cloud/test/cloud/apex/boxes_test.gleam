@@ -53,7 +53,8 @@ pub fn create_box_list_revisions_test() {
   assert [written] == revisions.revisions
 
   let root = written.root
-  let box_context = storage.new(context.conn, org, context.bucket)
+  let box_context = context.storage(context, org)
+
   assert Ok(Ok(bytes))
     == storage.run(box_context, {
       use dir <- mfs.then(mfs.get(root))

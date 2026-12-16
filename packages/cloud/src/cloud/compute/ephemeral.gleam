@@ -321,6 +321,12 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                     terminal.Task(pid:, env:, k:, cached: segment.cached)
                   Worker(..state, task: Some(#(task, segment)))
                 }
+                platform.Secret(name) -> {
+                  platform.secret(name, state.context)
+                  |> result.unwrap(v.none())
+                  |> block.resume(env, k)
+                  |> loop(state, segment)
+                }
                 platform.Unimplemented ->
                   history.Exception(debug) |> finish(state, segment)
               }

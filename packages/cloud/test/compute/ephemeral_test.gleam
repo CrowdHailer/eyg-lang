@@ -2,7 +2,10 @@ import cloud/compute
 import cloud/compute/ephemeral
 import cloud/compute/terminal
 import cloud/helpers
+import cloud/storage
+import cloud/storage/vault
 import gleam/erlang/process
+import gleam/option.{Some}
 import gleam/otp/actor
 
 pub fn submissions_check_against_the_last_successful_scope_test() {
@@ -18,4 +21,26 @@ pub fn submissions_check_against_the_last_successful_scope_test() {
   let assert Ok(_) = submit("let total = add(1)")
   let assert Error(terminal.TypeErrors(_)) = submit("!string_to_binary(total)")
   let assert Ok(_) = submit("!int_add(total, 2)")
+}
+
+pub fn read_secrets_in_a_terminal_test() {
+  let context = helpers.context()
+  let assert Ok(box) = compute.create_named_box(context, "home")
+  let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "s3cr3t")
+  let run = fn(context, code) {
+    let assert Ok(actor.Started(data: worker, ..)) =
+      ephemeral.start("terminal", box.id, context, helpers.hub())
+
+    let assert Ok(_) =
+      process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
+    let assert [ephemeral.Turn(outcome: Some(outcome), ..)] =
+      process.call(worker, 5000, ephemeral.GetTurns(_, 0))
+    outcome
+  }
+  assert Ok("Some(\"s3cr3t\")") == run(context, "perform Env(\"TOKEN\")")
+  assert Ok("None({})") == run(context, "perform Env(\"OTHER\")")
+
+  // A secret sealed with another key stops the code.
+  let other = storage.Context(..context, vault: vault.key("another key"))
+  assert Ok("None({})") == run(other, "perform Env(\"TOKEN\")")
 }

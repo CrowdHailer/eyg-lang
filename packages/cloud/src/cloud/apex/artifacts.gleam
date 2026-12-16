@@ -3,7 +3,6 @@ import cloud/apex/api/server
 import cloud/apex/artifact_view
 import cloud/apex/context
 import cloud/compute
-import cloud/storage
 import cloud/storage/data
 import gleam/http/request
 import gleam/string
@@ -16,7 +15,7 @@ pub fn publish(
   context: context.Context,
 ) {
   use organisation <- server.authorize(request, context)
-  let storage = storage.new(context.conn, organisation, context.bucket)
+  let storage = context.storage(context, organisation)
   use schema.PublishArtifact(path:) <- server.read_json(
     request,
     schema.publish_artifact_decoder(),
@@ -49,7 +48,7 @@ pub fn unpublish(
   context: context.Context,
 ) {
   use organisation <- server.authorize(request, context)
-  let storage = storage.new(context.conn, organisation, context.bucket)
+  let storage = context.storage(context, organisation)
   case compute.unpublish_artifact(storage, id) {
     Ok(Nil) -> server.status(204)
     Error(error) -> server.box_error(error, "Artifact not found")
@@ -63,7 +62,7 @@ pub fn view(
   path: List(mfs.Segment),
   context: context.Context,
 ) {
-  case compute.view_artifact(context.conn, context.bucket, id, path) {
+  case compute.view_artifact(context.conn, context, id, path) {
     Ok(file) -> artifact_view.render(request, file)
     Error(_) -> server.status(404)
   }

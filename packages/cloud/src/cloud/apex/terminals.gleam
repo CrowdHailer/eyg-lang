@@ -3,7 +3,6 @@ import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute/ephemeral
 import cloud/compute/terminal
-import cloud/storage
 import eyg/analysis/type_/binding/debug
 import gleam/http/request
 import gleam/int
@@ -19,7 +18,7 @@ pub fn attach(
   context: context.Context,
 ) {
   use organisation <- server.authorize(request, context)
-  let storage = storage.new(context.conn, organisation, context.bucket)
+  let storage = context.storage(context, organisation)
   use id <- respond(ephemeral.attach(
     context.terminals,
     box,

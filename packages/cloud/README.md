@@ -22,7 +22,10 @@ Direct code, agent tools, and triggers use this policy.
 
 ## Secrets
 
-Secrets are per whole workspace.
+Secrets are per organisation, code in any of its boxes reads them with the `Env` effect.
+Values are sealed with a key derived from `SECRET_KEY_BASE` before they are stored, changing it means setting the secrets again.
+`PUT /secrets/:name` stores the sealed value in the `secrets` table and records its name and ID in the organisation event log.
+Replacing a secret or calling `DELETE /secrets/:name` clears the previous sealed value from that table.
 
 ## Terminals
 

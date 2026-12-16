@@ -61,6 +61,7 @@
 //// 
 //// Secrets are stored per organisation.
 
+import cloud/apex/context
 import cloud/compute/artifact
 import cloud/compute/box
 import cloud/compute/terminal
@@ -70,9 +71,11 @@ import cloud/storage/data/artifacts
 import cloud/storage/data/organisations
 import cloud/storage/data/terminals
 import gleam/bool
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import multiformats/cid/v1
 import ogre/origin
 import pog
@@ -169,6 +172,66 @@ pub fn unpublish_artifact(
   |> result.replace(Nil)
 }
 
+/// Every secret of the organisation with its value.
+pub fn secrets(
+  context: storage.Context,
+) -> Result(Dict(String, String), box.BoxError) {
+  use secrets <- result.try(
+    storage.secrets(context) |> result.map_error(box.database_error),
+  )
+  list.try_map(secrets, fn(secret) {
+    case secret {
+      #(name, Ok(value)) -> Ok(#(name, value))
+      #(name, Error(Nil)) ->
+        Error(box.Failed(
+          "the secret " <> name <> " cannot be opened, set it again",
+        ))
+    }
+  })
+  |> result.map(dict.from_list)
+}
+
+/// The names of the organisation's secrets, their values are never returned.
+pub fn secret_names(
+  context: storage.Context,
+) -> Result(List(String), box.BoxError) {
+  secrets(context)
+  |> result.map(fn(secrets) { dict.keys(secrets) |> list.sort(string.compare) })
+}
+
+/// Add a secret to an organisation, or replace the one with the same name.
+/// A name is uppercase letters, digits and underscores, as for environment variables.
+pub fn set_secret(
+  context: storage.Context,
+  name: String,
+  value: String,
+) -> Result(Nil, box.BoxError) {
+  let allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+  case
+    name != ""
+    && list.all(string.to_graphemes(name), string.contains(allowed, _))
+  {
+    False ->
+      Error(
+        box.Invalid([
+          "A secret name is uppercase letters, digits and underscores",
+        ]),
+      )
+    True ->
+      storage.set_secret(context, name, value)
+      |> result.map_error(box.database_error)
+      |> result.replace(Nil)
+  }
+}
+
+pub fn delete_secret(
+  context: storage.Context,
+  name: String,
+) -> Result(Nil, box.BoxError) {
+  storage.delete_secret(context, name)
+  |> result.map_error(box.database_error)
+}
+
 pub fn published_artifact(
   conn: pog.Connection,
   id: String,
@@ -180,15 +243,16 @@ pub fn published_artifact(
 }
 
 /// Resolve the publication on every read so revocation and box edits take effect.
+/// `in` is the storage of an organisation.
 pub fn view_artifact(
   conn,
-  bucket,
+  context,
   artifact_id: String,
   path: List(mfs.Segment),
 ) -> Result(artifact.File, box.BoxError) {
   use publication <- result.try(published_artifact(conn, artifact_id))
+  let context = context.storage(context, publication.organisation)
 
-  let context = storage.new(conn, publication.organisation, bucket)
   use #(_, _, root) <- result.try(box.head(context, publication.box_id))
   let path = list.append(publication.path, path)
   case

@@ -238,6 +238,12 @@ fn run_loop(
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
+                platform.Secret(name) ->
+                  platform.secret(name, context)
+                  |> result.unwrap(v.none())
+                  |> block.resume(env, k)
+                  |> run_loop(root, context, cached)
+
                 platform.Mutate(action) -> {
                   let #(value, root) = case storage.run(context, action(root)) {
                     Ok(Ok(root)) -> #(append_file.encode(Ok(Nil)), root)
