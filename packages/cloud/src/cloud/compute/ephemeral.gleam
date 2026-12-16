@@ -139,7 +139,22 @@ pub fn halt(registry, organisation, terminal_id) {
   call(registry, organisation, terminal_id, Halt)
 }
 
-fn call(registry: Registry, organisation, terminal_id, message) {
+/// The last turn once it has finished, waiting up to `timeout` milliseconds.
+pub fn wait(registry, organisation, terminal_id, timeout) {
+  call_within(registry, organisation, terminal_id, Wait, timeout)
+}
+
+fn call(registry, organisation, terminal_id, message) {
+  call_within(registry, organisation, terminal_id, message, 5000)
+}
+
+fn call_within(
+  registry: Registry,
+  organisation: String,
+  terminal_id: String,
+  message: fn(process.Subject(a)) -> Message,
+  timeout: Int,
+) -> Result(a, terminal.Error) {
   use worker <- result.try(
     list.find_map(reki.to_list(registry), fn(entry) {
       let #(#(org, _, id), worker) = entry
@@ -152,7 +167,8 @@ fn call(registry: Registry, organisation, terminal_id, message) {
   )
   let reply = process.new_subject()
   process.send(worker, message(reply))
-  process.receive(reply, 5000) |> result.replace_error(terminal.WorkerTimeout)
+  process.receive(reply, timeout)
+  |> result.replace_error(terminal.WorkerTimeout)
 }
 
 pub type Worker {
