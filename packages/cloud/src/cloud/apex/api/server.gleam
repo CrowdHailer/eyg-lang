@@ -46,10 +46,15 @@ pub fn unauthorized() {
   reason(401, "The email, password or token is not valid")
 }
 
-pub fn authenticate(request, context: context.Context, then) {
+pub fn authenticate(request, context, then) {
+  use user_id <- authenticate_user(request, context)
+  then(access.User(user_id))
+}
+
+pub fn authenticate_user(request, context: context.Context, then) {
   use token <- bearer(request)
   case identity.authenticate(context.conn, token) {
-    Ok(Some(session)) -> then(session)
+    Ok(Some(user_id)) -> then(user_id)
     Ok(None) -> unauthorized()
     Error(r) -> reason(500, string.inspect(r))
   }
@@ -66,13 +71,21 @@ pub fn bearer(request, then) {
 /// At this point we assume that a user is part of at most one organisation.
 /// Therefor looking up their only organisation from a sessions user id is fine.
 pub fn authorize(request, context, then) {
-  use user_id <- authenticate(request, context)
-  case access.roles(context.conn, user_id) {
-    Ok([#(organisation_id, _)]) -> {
-      then(organisation_id)
+  use client <- authenticate(request, context)
+  case access.roles(context.conn, client) {
+    Ok([permission]) -> {
+      then(permission)
     }
     Ok(_) -> reason(500, string.inspect("must have only one organisation"))
     Error(r) -> reason(500, string.inspect(r))
+  }
+}
+
+pub fn authorize_user(request, context, then) {
+  use permission <- authorize(request, context)
+  case permission {
+    access.Root(organisation:, ..) -> then(organisation)
+    access.WithPolicy(..) -> reason(500, "Not a user")
   }
 }
 

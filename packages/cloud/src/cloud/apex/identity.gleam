@@ -58,8 +58,8 @@ pub fn sign_up(request, context: context.Context) {
 }
 
 pub fn me(request, context) {
-  use user_id <- server.authenticate(request, context)
-  case access.roles(context.conn, user_id) {
+  use user_id <- server.authenticate_user(request, context)
+  case access.user_roles(context.conn, user_id) {
     Ok(roles) ->
       server.json(
         schema.account_to_json(schema.Account(

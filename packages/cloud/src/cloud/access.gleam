@@ -13,9 +13,19 @@
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/members
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import pog
+
+pub type Client {
+  User(user_id: String)
+}
+
+pub type Permission {
+  Root(organisation: String, role: members.Role)
+  WithPolicy(organisation: String, box_id: String, policy: String)
+}
 
 /// Start the organisation with its owner, it fails if the organisation has members.
 pub fn create_organisation(
@@ -57,8 +67,21 @@ pub fn remove_member(context: storage.Context, user_id) {
 /// Users are outside organisations so this query spans all organisations.
 pub fn roles(
   conn: pog.Connection,
-  user_id: String,
-) -> Result(List(#(String, members.Role)), pog.QueryError) {
+  client: Client,
+) -> Result(List(Permission), pog.QueryError) {
+  case client {
+    User(user_id:) -> {
+      use memberships <- result.map(user_roles(conn, user_id))
+      list.map(memberships, fn(membership) {
+        let #(org, role) = membership
+        Root(org, role)
+      })
+    }
+    //
+  }
+}
+
+pub fn user_roles(conn, user_id) {
   data.member_roles(conn, user_id)
 }
 

@@ -10,7 +10,7 @@ import gleam/http/response
 
 /// The names of the organisation's secrets, their values are never returned.
 pub fn list(request: request.Request(_), context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use names <- respond(compute.secret_names(storage))
   server.json(schema.secrets_to_json(schema.Secrets(names:)), 200)
@@ -22,7 +22,7 @@ pub fn set(
   name: String,
   context: context.Context,
 ) -> response.Response(_) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use bytes <- server.read_body(request)
   case bit_array.to_string(bytes) {
@@ -39,7 +39,7 @@ pub fn delete(
   name: String,
   context: context.Context,
 ) -> response.Response(_) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use Nil <- respond(compute.delete_secret(storage, name))
   server.status(204)

@@ -9,7 +9,7 @@ import gleam/http/request
 import gleam/http/response
 
 pub fn list(request: request.Request(_), context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use providers <- respond(assistance.providers(storage))
   server.json(schema.providers_to_json(schema.Providers(providers:)), 200)
@@ -20,7 +20,7 @@ pub fn set(
   name: String,
   context: context.Context,
 ) -> response.Response(_) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use provider <- server.read_json(request, providers.decoder())
   use Nil <- respond(assistance.set_provider(
@@ -35,7 +35,7 @@ pub fn delete(
   name: String,
   context: context.Context,
 ) -> response.Response(_) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use Nil <- respond(assistance.delete_provider(storage, name))
   server.status(204)

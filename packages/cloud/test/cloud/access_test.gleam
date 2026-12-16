@@ -30,9 +30,9 @@ pub fn user_has_no_role_when_removed_test() {
   assert Ok(Nil) == access.add_member(context, member)
   assert Ok(True) == access.is_member(context, member)
   assert Ok([#(context.organisation, members.Member)])
-    == access.roles(context.conn, member)
+    == access.user_roles(context.conn, member)
 
   assert Ok(Nil) == access.remove_member(context, member)
   assert Ok(False) == access.is_member(context, member)
-  assert Ok([]) == access.roles(context.conn, member)
+  assert Ok([]) == access.user_roles(context.conn, member)
 }

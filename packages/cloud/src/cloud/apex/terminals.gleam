@@ -1,6 +1,9 @@
+import cloud/access
+import cloud/access/policy
 import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
+import cloud/compute/box
 import cloud/compute/ephemeral
 import cloud/compute/terminal
 import eyg/analysis/type_/binding/debug
@@ -11,7 +14,6 @@ import gleam/list
 import gleam/result
 import gleam/string
 import touch_grass/harness/computer
-import touch_grass/policy
 
 /// Attach a terminal to the box, code is sent to it with a submission.
 pub fn attach(
@@ -19,14 +21,21 @@ pub fn attach(
   box: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   let storage = context.storage(context, organisation)
+  use policy <- respond(case permission {
+    access.Root(..) -> Ok(policy.unrestricted(computer.effects()))
+    access.WithPolicy(policy: name, box_id: b, ..) if b == box ->
+      Ok(policy.load_policy(storage, box, name))
+    access.WithPolicy(..) -> Error(terminal.BoxError(box.Missing))
+  })
   use id <- respond(ephemeral.attach(
     context.terminals,
     box,
     storage,
     context.hub,
-    policy.unrestricted(computer.effects()),
+    policy,
   ))
   schema.Terminal(id:, box:, cursor: 0)
   |> schema.terminal_to_json
@@ -38,8 +47,8 @@ pub fn list(
   box: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
-
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   ephemeral.list(context.terminals, organisation, box)
   |> schema.Terminals
   |> schema.terminals_to_json
@@ -47,7 +56,8 @@ pub fn list(
 }
 
 pub fn get(request: request.Request(_), id: String, context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   use status <- respond(ephemeral.status(context.terminals, organisation, id))
   schema.TerminalStatus(working: status.working, cursor: status.head)
   |> schema.terminal_status_to_json
@@ -59,7 +69,8 @@ pub fn turns(
   id: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   let offset = {
     use query <- result.try(request.get_query(request))
     case list.key_find(query, "offset") {
@@ -86,7 +97,8 @@ pub fn submit(
   id: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   use body <- server.read_body(request)
   case json.parse_bits(body, schema.submission_decoder()) {
     Ok(schema.Submission(cursor:, code:)) -> {
@@ -104,7 +116,8 @@ pub fn submit(
 }
 
 pub fn halt(request: request.Request(_), id: String, context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use permission <- server.authorize(request, context)
+  let organisation = permission.organisation
   use _ <- respond(ephemeral.halt(context.terminals, organisation, id))
   server.status(204)
 }

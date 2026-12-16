@@ -14,7 +14,7 @@ pub fn publish(
   box: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   use schema.PublishArtifact(path:) <- server.read_json(
     request,
@@ -32,7 +32,7 @@ pub fn list(
   box: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   case data.box_artifacts(context.conn, organisation, box) {
     Ok(items) -> {
       server.json(schema.artifacts_to_json(schema.Artifacts(items)), 200)
@@ -47,7 +47,7 @@ pub fn unpublish(
   id: String,
   context: context.Context,
 ) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let storage = context.storage(context, organisation)
   case compute.unpublish_artifact(storage, id) {
     Ok(Nil) -> server.status(204)

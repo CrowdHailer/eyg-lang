@@ -327,6 +327,8 @@ fn describe(outcome) {
   }
 }
 
+/// Public for creating policies
+/// Should be extracted to a version of evaluate on the box
 fn loop(return, state: Worker, segment: Segment) -> Worker {
   case return {
     Ok(#(value, scope)) -> {

@@ -17,7 +17,7 @@ import unixfs/mfs
 
 pub fn list(request, context: context.Context) {
   // authorization picks active organisation
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let context = context.storage(context, organisation)
   case compute.list_boxes(context) {
     Ok(boxes) ->
@@ -45,7 +45,7 @@ pub fn list(request, context: context.Context) {
 }
 
 pub fn create(request, context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let context = context.storage(context, organisation)
   use payload <- server.read_json(request, schema.create_box_decoder())
   case compute.create_named_box(context, payload.name) {
@@ -68,7 +68,7 @@ pub fn revisions(
   box_id: String,
   context: context.Context,
 ) -> response.Response(_) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let context = context.storage(context, organisation)
   case storage.get_box_revisions(context, box_id) {
     Ok(revisions) ->
@@ -79,7 +79,7 @@ pub fn revisions(
 
 /// Return a file's bytes or a directory's UnixFS block from a snapshot.
 pub fn get_entry(request, cid, path, context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let context = context.storage(context, organisation)
   case v1.from_string(cid) {
     Ok(#(root, <<>>)) if root.content_type == unixfs.dag_pb_code ->
@@ -108,7 +108,7 @@ pub fn get_entry(request, cid, path, context) {
 }
 
 pub fn write_file(request, ref, path, context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let store = context.storage(context, organisation)
   use bytes <- server.read_body(request)
   box_response(
@@ -117,7 +117,7 @@ pub fn write_file(request, ref, path, context: context.Context) {
 }
 
 pub fn delete(request, ref, path, context: context.Context) {
-  use organisation <- server.authorize(request, context)
+  use organisation <- server.authorize_user(request, context)
   let store = context.storage(context, organisation)
   box_response(box.edit_file_at(store, context.hub, ref, mfs.delete(_, path)))
 }
