@@ -56,6 +56,7 @@ pub type Message {
   /// Wait for the current turn, or get the last finished turn if idle.
   /// Returns None if no submission has been accepted.
   Wait(reply: process.Subject(Option(Turn)))
+  IdleTimeout(finished: Int)
   Stop
 }
 
@@ -92,6 +93,7 @@ pub fn start(id, box_id, context, hub) {
         history: [],
         finished: 0,
         waiting: [],
+        idle_timer: schedule_idle_timeout(self, 0),
       )
     Ok(actor.initialised(state) |> actor.returning(self))
   })
@@ -156,6 +158,7 @@ pub type Worker {
     history: List(Entry),
     finished: Int,
     waiting: List(process.Subject(Option(Turn))),
+    idle_timer: process.Timer,
   )
 }
 
@@ -271,6 +274,12 @@ pub fn handle(state: Worker, message: Message) {
           actor.continue(state)
         }
       }
+    IdleTimeout(finished) ->
+      case state.task {
+        // Cancellation can race with delivery of an earlier timeout.
+        None if finished == state.finished -> actor.stop()
+        _ -> actor.continue(state)
+      }
     Stop -> actor.stop()
   }
 }
@@ -378,5 +387,12 @@ fn finish(outcome, state: Worker, segment: Segment) {
   let history = [entry, ..state.history]
   // TODO probably should add monitors but not a problem untill many waiters of very long running processes.
   list.each(state.waiting, process.send(_, Some(turn(entry))))
-  Worker(..state, history:, finished: state.finished + 1, waiting: [])
+  let _ = process.cancel_timer(state.idle_timer)
+  let finished = state.finished + 1
+  let idle_timer = schedule_idle_timeout(state.self, finished)
+  Worker(..state, history:, finished:, waiting: [], idle_timer:)
+}
+
+fn schedule_idle_timeout(worker, finished) {
+  process.send_after(worker, 30 * 60_000, IdleTimeout(finished))
 }

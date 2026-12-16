@@ -67,3 +67,30 @@ pub fn wait_reports_the_completed_turn_test() {
   assert Ok(Some(ephemeral.Turn(code, Some(Error("halted")))))
     == process.receive(waiting, 1000)
 }
+
+pub fn only_the_current_idle_timeout_stops_the_terminal_test() {
+  let context = helpers.context()
+  let assert Ok(box) = compute.create_named_box(context, "home")
+  let assert Ok(actor.Started(pid:, data: worker)) =
+    ephemeral.start("terminal", box.id, context, helpers.hub())
+  let assert Ok(_) =
+    process.call(worker, 1000, ephemeral.SubmitCode(
+      _,
+      0,
+      "perform Sleep(60000)",
+    ))
+  process.send(worker, ephemeral.IdleTimeout(0))
+  assert process.call(worker, 1000, ephemeral.GetStatus).working
+
+  let _ = process.call(worker, 1000, ephemeral.Halt)
+  process.send(worker, ephemeral.IdleTimeout(0))
+  assert !process.call(worker, 1000, ephemeral.GetStatus).working
+
+  let monitor = process.monitor(pid)
+  let selector =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+  process.send(worker, ephemeral.IdleTimeout(1))
+  assert process.selector_receive(selector, 1000)
+    == Ok(process.ProcessDown(monitor, pid, process.Normal))
+}

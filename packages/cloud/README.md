@@ -29,7 +29,9 @@ Replacing a secret or calling `DELETE /secrets/:name` clears the previous sealed
 
 ## Terminals
 
-API terminals live in memory until their worker or the service stops. Use the organisation's bearer token for each operation.
+API terminals live in memory and close after 30 minutes idle. The idle period
+starts when a terminal opens or a code run ends. Status and history polling do
+not reset it.
 
 | Request | Response |
 | --- | --- |
