@@ -1,5 +1,4 @@
 //// Copy check from terminal
-//// Copy policy from execute
 //// Rename terminal to durable, mark it as a work in progress
 ////
 //// What do we do to show the break 
@@ -10,6 +9,7 @@ import cloud/compute/platform
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data/terminals
+import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/hub/cache
 import eyg/interpreter/block
 import eyg/interpreter/break
@@ -29,7 +29,8 @@ import ogre/origin
 import overlay/agent
 import reki
 import simplifile
-import touch_grass/harness/computer
+import touch_grass/interface
+import touch_grass/policy
 import touch_grass/source
 import unixfs
 import youid/uuid
@@ -65,6 +66,7 @@ pub fn attach(
   box_id: String,
   context: storage.Context,
   hub: origin.Origin,
+  policy: execute.Policy,
 ) -> Result(String, terminal.Error) {
   use _ <- result.try(
     box.latest(context, box_id) |> result.map_error(terminal.BoxError),
@@ -73,13 +75,19 @@ pub fn attach(
   reki.lookup_or_start(
     registry,
     #(context.organisation, box_id, terminal_id),
-    fn(_) { start(terminal_id, box_id, context, hub) },
+    fn(_) { start(terminal_id, box_id, context, hub, policy) },
   )
   |> result.map_error(terminal.WorkerNotStarted)
   |> result.replace(terminal_id)
 }
 
-pub fn start(id, box_id, context, hub) {
+pub fn start(
+  id: String,
+  box_id: String,
+  context: storage.Context,
+  hub: origin.Origin,
+  policy: execute.Policy,
+) -> Result(actor.Started(process.Subject(Message)), actor.StartError) {
   actor.new_with_initialiser(2000, fn(self) {
     let state =
       Worker(
@@ -89,6 +97,7 @@ pub fn start(id, box_id, context, hub) {
         task: None,
         context:,
         hub:,
+        policy:,
         scope: [],
         history: [],
         finished: 0,
@@ -154,6 +163,7 @@ pub type Worker {
     task: Option(#(terminal.Task, Segment)),
     context: storage.Context,
     hub: origin.Origin,
+    policy: execute.Policy,
     scope: List(#(String, state.Value(source.Location))),
     history: List(Entry),
     finished: Int,
@@ -197,8 +207,12 @@ pub fn handle(state: Worker, message: Message) {
           box.head(context, state.box_id)
           |> result.map_error(terminal.BoxError),
         )
-        let inference = analysis.repl_context(state.scope, source.1)
-        use cached <- result.try(terminal.check_source(
+        let inference =
+          analysis.repl_context(state.scope, source.1)
+          |> infer.with_effects(
+            interface.types(policy.interfaces(state.policy)),
+          )
+        use cached <- result.try(terminal.check_block(
           source,
           inference,
           root,
@@ -308,10 +322,10 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
       let source.Location(origin, _) = meta
       case reason {
         break.UnhandledEffect(label, input) -> {
-          let effect = computer.cast(label, input)
+          let effect = platform.prepare_effect(state.policy, label, input, meta)
           case effect {
             Ok(effect) -> {
-              case platform.perform(effect, origin) {
+              case effect {
                 platform.Resume(value:) ->
                   value
                   |> block.resume(env, k)

@@ -10,6 +10,8 @@ import gleam/json
 import gleam/list
 import gleam/result
 import gleam/string
+import touch_grass/harness/computer
+import touch_grass/policy
 
 /// Attach a terminal to the box, code is sent to it with a submission.
 pub fn attach(
@@ -24,6 +26,7 @@ pub fn attach(
     box,
     storage,
     context.hub,
+    policy.unrestricted(computer.effects()),
   ))
   schema.Terminal(id:, box:, cursor: 0)
   |> schema.terminal_to_json

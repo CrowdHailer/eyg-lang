@@ -79,10 +79,15 @@ pub fn parse_source(code) {
 
 /// This takes in an inferences which in the REPL is already setup with scope variables.
 pub fn check_source(source, inference, root, context) {
+  let inference =
+    infer.with_effects(inference, interface.types(computer.effects()))
+  check_block(source, inference, root, context)
+}
+
+/// Check a block against the effects already in its inference context.
+pub fn check_block(source, inference, root, context) {
   let #(analysis, cached) =
     inference
-    // TODO move interface.types to a general policy approach
-    |> infer.with_effects(interface.types(computer.effects()))
     |> infer.check_block(source)
     |> check_loop([], [], dict.new(), root, context)
   case infer.all_errors(analysis) {

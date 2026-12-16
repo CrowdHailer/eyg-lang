@@ -38,6 +38,18 @@ pub type Interface(a, meta) {
 pub type Policy(a, meta) =
   Dict(String, Interface(a, meta))
 
+/// Expose the effects in a harness without user-supplied gates.
+pub fn unrestricted(harness: interface.Harness(a, meta)) -> Policy(a, meta) {
+  harness
+  |> list.map(fn(effect) { #(effect.name, Interface(effect, Unrestricted)) })
+  |> dict.from_list
+}
+
+/// The effect interfaces exposed by a policy.
+pub fn interfaces(policy: Policy(a, meta)) -> interface.Harness(a, meta) {
+  dict.values(policy) |> list.map(fn(gate) { gate.interface })
+}
+
 /// Filter a harness, the full set of interfaces on a platform, down to the supported set and the associated rule.
 /// The rule links an interface to a field on a provided policy object.
 /// Any interface in the harness not mentioned by a rule is filtered out and will not appear in type inference it can never be called.

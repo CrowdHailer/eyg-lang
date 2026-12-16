@@ -1,5 +1,7 @@
 import cloud/storage
 import cloud/storage/data/terminals
+import eyg/interpreter/break
+import eyg/interpreter/evaluation
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import gleam/crypto
@@ -22,6 +24,7 @@ import touch_grass/file_system/write_file
 import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/now
+import touch_grass/policy
 import touch_grass/random
 import touch_grass/source
 import touch_grass/standard_error
@@ -41,6 +44,28 @@ pub type Effect {
   // Read the organisation's secret, see `secret`.
   Secret(name: String)
   Unimplemented
+}
+
+/// Apply a policy before preparing a terminal effect. Read-only roots name
+/// entries at the top of the box filesystem.
+pub fn prepare_effect(
+  policy: policy.Policy(computer.Effect, source.Location),
+  label: String,
+  input: state.Value(source.Location),
+  location: source.Location,
+) -> Result(Effect, state.Reason(source.Location)) {
+  let source.Location(origin, _) = location
+  case policy.decide_host(policy, label, input, location, "/") {
+    evaluation.Done(policy.Perform(interface, input)) -> {
+      use effect <- result.map(interface.decode(input))
+      perform(effect, origin)
+    }
+    evaluation.Done(policy.Resume(value)) -> Ok(Resume(value))
+    evaluation.Done(policy.Unavailable) ->
+      Error(break.UnhandledEffect(label, input))
+    evaluation.Done(policy.Failed(#(reason, _, _, _)))
+    | evaluation.Conclude(#(reason, _, _, _), _) -> Error(reason)
+  }
 }
 
 // TODO add in history inline effects

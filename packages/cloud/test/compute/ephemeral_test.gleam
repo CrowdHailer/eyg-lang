@@ -7,12 +7,24 @@ import cloud/storage/vault
 import gleam/erlang/process
 import gleam/option.{None, Some}
 import gleam/otp/actor
+import touch_grass/harness/computer
+import touch_grass/policy
+
+fn start_terminal(box_id, context) {
+  ephemeral.start(
+    "terminal",
+    box_id,
+    context,
+    helpers.hub(),
+    policy.unrestricted(computer.effects()),
+  )
+}
 
 pub fn submissions_check_against_the_last_successful_scope_test() {
   let context = helpers.context()
   let assert Ok(box) = compute.create_named_box(context, "home")
   let assert Ok(actor.Started(data: worker, ..)) =
-    ephemeral.start("terminal", box.id, context, helpers.hub())
+    start_terminal(box.id, context)
   let submit = fn(code) {
     process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
   }
@@ -29,7 +41,7 @@ pub fn read_secrets_in_a_terminal_test() {
   let assert Ok(Nil) = compute.set_secret(context, "TOKEN", "s3cr3t")
   let run = fn(context, code) {
     let assert Ok(actor.Started(data: worker, ..)) =
-      ephemeral.start("terminal", box.id, context, helpers.hub())
+      start_terminal(box.id, context)
 
     let assert Ok(_) =
       process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
@@ -49,7 +61,7 @@ pub fn wait_reports_the_completed_turn_test() {
   let context = helpers.context()
   let assert Ok(box) = compute.create_named_box(context, "home")
   let assert Ok(actor.Started(data: worker, ..)) =
-    ephemeral.start("terminal", box.id, context, helpers.hub())
+    start_terminal(box.id, context)
   assert None == process.call(worker, 1000, ephemeral.Wait)
   let code = "let _ = perform Sleep(50)\n4"
   let assert Ok(_) =
@@ -72,7 +84,7 @@ pub fn only_the_current_idle_timeout_stops_the_terminal_test() {
   let context = helpers.context()
   let assert Ok(box) = compute.create_named_box(context, "home")
   let assert Ok(actor.Started(pid:, data: worker)) =
-    ephemeral.start("terminal", box.id, context, helpers.hub())
+    start_terminal(box.id, context)
   let assert Ok(_) =
     process.call(worker, 1000, ephemeral.SubmitCode(
       _,
