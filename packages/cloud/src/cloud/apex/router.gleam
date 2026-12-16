@@ -2,6 +2,7 @@ import cloud/apex/api/server
 import cloud/apex/artifacts
 import cloud/apex/boxes
 import cloud/apex/identity
+import cloud/apex/providers
 import cloud/apex/secrets
 import cloud/apex/terminals
 import cloud/compute/box
@@ -44,6 +45,7 @@ pub fn route(context) {
     boxes.get_entry(ctx.request, cid, path, context)
   })
   |> controller.get("/secrets", fn(ctx) { secrets.list(ctx.request, context) })
+  // TODO review use of put/post origin needs put helper
   |> controller.put("/secrets/:name", fn(ctx) {
     let assert Ok(name) = controller.param(ctx, "name")
     secrets.set(ctx.request, name, context)
@@ -96,6 +98,17 @@ pub fn route(context) {
     let assert Ok(id) = controller.param(ctx, "id")
     use path <- entry_path(ctx)
     artifacts.view(ctx.request, id, path, context)
+  })
+  |> controller.get("/providers", fn(ctx) {
+    providers.list(ctx.request, context)
+  })
+  |> controller.post("/providers/:name", fn(ctx) {
+    let assert Ok(name) = controller.param(ctx, "name")
+    providers.set(ctx.request, name, context)
+  })
+  |> controller.delete("/providers/:name", fn(ctx) {
+    let assert Ok(name) = controller.param(ctx, "name")
+    providers.delete(ctx.request, name, context)
   })
   |> controller.build
 }

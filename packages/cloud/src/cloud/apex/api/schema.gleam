@@ -3,6 +3,7 @@
 import cloud/compute/ephemeral.{type Turn, Turn}
 import cloud/storage/data/artifacts
 import cloud/storage/data/box
+import cloud/storage/data/providers
 import eyg/hub/schema
 import gleam/dynamic/decode
 import gleam/json
@@ -331,4 +332,25 @@ pub fn secrets_decoder() -> decode.Decoder(Secrets) {
 pub fn secrets_to_json(secrets: Secrets) -> json.Json {
   let Secrets(names:) = secrets
   json.object([#("names", json.array(names, json.string))])
+}
+
+/// The llm providers of the organisation, in order of name.
+/// Each is `{"name": ..., "provider": ...}`, a provider is `{"api": "ollama", "origin": ..., "model": ..., "secret": ...}` or `{"api": "mistral", "model": ..., "secret": ...}`,
+/// its secret is the name of the organisation's secret that is the key for its api.
+pub type Providers {
+  Providers(providers: List(providers.Provider))
+}
+
+pub fn providers_decoder() -> decode.Decoder(Providers) {
+  use providers <- decode.field(
+    "providers",
+    decode.list(providers.provider_decoder()),
+  )
+  decode.success(Providers(providers:))
+}
+
+pub fn providers_to_json(providers: Providers) -> json.Json {
+  json.object([
+    #("providers", json.array(providers.providers, providers.provider_to_json)),
+  ])
 }

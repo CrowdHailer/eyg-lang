@@ -3,6 +3,7 @@ import cloud/storage/data/auth_sessions
 import cloud/storage/data/box
 import cloud/storage/data/members
 import cloud/storage/data/organisations
+import cloud/storage/data/providers
 import cloud/storage/data/secrets
 import cloud/storage/data/terminals
 import cloud/storage/data/users
@@ -272,6 +273,26 @@ fn secret_transaction(conn, run) {
 /// Every secret of the organisation with its sealed value, in order of name.
 pub fn secrets(conn, organisation) {
   secrets.list(organisation)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// Add an llm provider to the organisation, or replace the provider with the same name.
+pub fn set_provider(conn, organisation, provider, previous) {
+  organisations.ProviderSet(provider)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
+}
+
+pub fn delete_provider(conn, organisation, name, previous) {
+  organisations.ProviderDeleted(name:)
+  |> organisation_event()
+  |> append_event(conn, organisation, _, previous)
+}
+
+/// Every llm provider of the organisation, in order of name.
+pub fn providers(conn, organisation) {
+  providers.latest(organisation)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
 }

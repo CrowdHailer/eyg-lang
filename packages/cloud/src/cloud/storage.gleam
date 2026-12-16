@@ -63,6 +63,20 @@ pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
 }
 
+pub fn set_provider(context: Context, provider) {
+  use previous <- result.try(organisation_sequence(context))
+  data.set_provider(context.conn, context.organisation, provider, previous)
+}
+
+pub fn delete_provider(context: Context, name) {
+  use previous <- result.try(organisation_sequence(context))
+  data.delete_provider(context.conn, context.organisation, name, previous)
+}
+
+pub fn providers(context: Context) {
+  data.providers(context.conn, context.organisation)
+}
+
 pub fn set_secret(context: Context, name, value) {
   let sealed = vault.seal(context.vault, value, for: secret(context, name))
   use previous <- result.try(organisation_sequence(context))

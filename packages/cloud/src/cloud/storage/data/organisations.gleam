@@ -18,6 +18,7 @@
 //// For that reason the data layer knows the details of the entities stored in it.
 
 import cloud/storage/data/members
+import cloud/storage/data/providers
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
@@ -111,6 +112,9 @@ pub type Event {
   /// The ID of the sealed value in the secrets table.
   SecretSet(name: String, id: String)
   SecretDeleted(name: String, id: String)
+  /// An llm provider of the organisation, chats name the provider they use.
+  ProviderSet(providers.Provider)
+  ProviderDeleted(name: String)
 }
 
 pub fn event_kind(event: Event) {
@@ -120,6 +124,8 @@ pub fn event_kind(event: Event) {
     BoxRenamed(..) -> "box_renamed"
     SecretSet(..) -> "secret_set"
     SecretDeleted(..) -> "secret_deleted"
+    ProviderSet(..) -> "provider_set"
+    ProviderDeleted(..) -> "provider_deleted"
   }
 }
 
@@ -133,6 +139,8 @@ pub fn event_to_json(event: Event) {
         #("name", json.string(name)),
         #("id", json.string(id)),
       ])
+    ProviderDeleted(name:) -> json.object([#("name", json.string(name))])
+    ProviderSet(provider) -> providers.provider_to_json(provider)
   }
 }
 

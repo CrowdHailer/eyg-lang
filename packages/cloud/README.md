@@ -27,6 +27,11 @@ Values are sealed with a key derived from `SECRET_KEY_BASE` before they are stor
 `PUT /secrets/:name` stores the sealed value in the `secrets` table and records its name and ID in the organisation event log.
 Replacing a secret or calling `DELETE /secrets/:name` clears the previous sealed value from that table.
 
+## Providers
+
+An organisation's llm providers are set with `PUT /providers/:name`, listed with `GET /providers` and removed with `DELETE /providers/:name`.
+A provider is an Ollama server or Mistral, with a model, its key is the organisation's secret that it names.
+
 ## Terminals
 
 API terminals live in memory and close after 30 minutes idle. The idle period

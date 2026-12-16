@@ -1,4 +1,5 @@
 import cloud/apex/api/schema
+import cloud/storage/data/providers
 import gleam/dynamic/decode
 import gleam/http
 import gleam/http/response
@@ -182,6 +183,35 @@ pub fn set_secret_operation(token, name, value) {
 
 pub fn delete_secret_operation(token, name) {
   operation.Operation(..operation.get("/secrets/" <> name), method: http.Delete)
+  |> authenticate(token)
+}
+
+// providers
+
+pub fn list_providers_operation(token) {
+  operation.get("/providers")
+  |> authenticate(token)
+}
+
+pub fn list_providers_response(response: response.Response(BitArray)) {
+  expect(response, 200, schema.providers_decoder())
+}
+
+/// Add an llm provider to the organisation, or replace the provider with the name.
+pub fn set_provider_operation(token, provider: providers.Provider) {
+  operation.Operation(
+    ..operation.get("/providers/" <> provider.name),
+    method: http.Put,
+  )
+  |> authenticate(token)
+  |> set_json(providers.to_json(provider.provider))
+}
+
+pub fn delete_provider_operation(token, name) {
+  operation.Operation(
+    ..operation.get("/providers/" <> name),
+    method: http.Delete,
+  )
   |> authenticate(token)
 }
 
