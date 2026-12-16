@@ -1,4 +1,4 @@
-import cloud/config
+import cloud/app/config
 import gleam/option.{Some}
 import pog
 

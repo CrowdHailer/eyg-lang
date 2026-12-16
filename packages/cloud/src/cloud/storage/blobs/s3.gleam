@@ -2,7 +2,7 @@ import bucket
 import bucket/get_object
 import bucket/list_objects
 import bucket/put_object
-import cloud/config
+import cloud/app/config
 import gleam/httpc
 
 pub type Error {

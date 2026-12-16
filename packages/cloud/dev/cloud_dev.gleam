@@ -2,12 +2,8 @@ import argv
 import bucket/get_object
 import bucket/list_objects
 import cigogne
-import cloud/config
+import cloud/app/config
 import cloud/discord/api/client as discord
-import cloud/old
-import cloud/schedule
-import cloud/schedules
-import cloud/session
 import cloud/slack/api/client
 import cloud/slack/api/schema
 import cloud/storage/blobs/s3
@@ -87,34 +83,7 @@ fn do_main(args) {
         _ -> io.println("unknown bucket action")
       }
     }
-    ["cron", name] -> {
-      let assert Ok(config) = config.bucket()
-      let #(state, llm) = old.setup(config)
-      let assert Ok(#(schedules, state)) = schedules.load(state)
-      let assert Ok(runtime) = schedule.runtime(state)
-      let assert Ok(sessions) =
-        session.start(state.origin, llm, state.secrets, state.blobs)
-      let #(outcome, _) =
-        schedule.trigger_named(schedules, name, sessions.data, runtime)
-      case outcome {
-        Error(reason) -> io.println_error(reason)
-        Ok(Nil) -> {
-          let reply = process.new_subject()
-          // An ordinary code message acts as a barrier after the agent turn.
-          process.send(
-            sessions.data,
-            session.Message("Dev:cron", session.Code("{}"), fn(_) {
-              process.send(reply, Nil)
-            }),
-          )
-          case process.receive(reply, 300_000) {
-            Ok(Nil) -> io.println("Finished cron action: " <> name)
-            Error(_) ->
-              panic as { "Timed out waiting for cron action: " <> name }
-          }
-        }
-      }
-    }
+
     ["discord", "messages", channel] -> {
       let assert Ok(token) = envoy.get("DISCORD_BOT_TOKEN")
       let context = discord.Context(token, system.fetch)

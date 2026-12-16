@@ -1,4 +1,4 @@
-import cloud/config
+import cloud/app/config
 import cloud/storage/blobs
 import cloud/storage/data
 import cloud/storage/vault

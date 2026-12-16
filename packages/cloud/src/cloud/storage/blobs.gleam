@@ -1,5 +1,5 @@
 import bucket/get_object
-import cloud/config
+import cloud/app/config
 import cloud/storage/blobs/s3
 import gleam/result
 import gleam/string

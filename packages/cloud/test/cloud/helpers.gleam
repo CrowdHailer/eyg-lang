@@ -1,7 +1,7 @@
 import cloud/access
 import cloud/apex/context
 import cloud/apex/router
-import cloud/config
+import cloud/app/config
 import cloud/identity
 import cloud/storage
 import cloud/storage/db/pool

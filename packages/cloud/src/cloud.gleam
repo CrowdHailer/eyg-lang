@@ -1,5 +1,5 @@
 import cloud/app
-import cloud/config
+import cloud/app/config
 import gleam/erlang/process
 import gleam/io
 

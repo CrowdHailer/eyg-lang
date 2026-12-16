@@ -1,5 +1,5 @@
+import cloud/app/config
 import cloud/compute/ephemeral
-import cloud/config
 import cloud/storage
 import cloud/storage/vault
 import ogre/origin
