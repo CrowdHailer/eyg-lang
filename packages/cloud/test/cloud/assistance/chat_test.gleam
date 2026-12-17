@@ -227,3 +227,70 @@ pub fn chats_are_with_a_provider_in_a_box_test() {
   let assert Ok(chat) = start("test")
   assert Error(terminal.WorkerMissing) == assistant.status(chats, "other", chat)
 }
+
+pub fn cancel_a_chat_waiting_for_a_tool_call_test() {
+  let #(chats, terminals, context, _box, start) = setup()
+  let organisation = context.organisation
+  let assert Ok(chat) = start("test")
+  let assert Ok(Nil) =
+    assistant.send(chats, organisation, chat, "run:perform Sleep(5000)")
+  let waiting = process.new_subject()
+  process.spawn(fn() {
+    process.send(waiting, assistant.wait(chats, organisation, chat, 5000))
+  })
+  let terminal = wait_until_running(terminals, organisation, chat, chats, 100)
+  let assert Ok(assistant.Status(
+    replying: False,
+    failure: Some("cancelled"),
+    ..,
+  )) = assistant.cancel(chats, organisation, chat)
+  assert Ok(Ok(Error("cancelled"))) == process.receive(waiting, 1000)
+  // The code was halted.
+  assert Ok(Some(ephemeral.Turn("perform Sleep(5000)", Some(Error("halted")))))
+    == ephemeral.wait(terminals, organisation, terminal, 1000)
+  // The llm is told the call was cancelled, and the chat replies to the next message.
+  let assert Ok([_, _, chat.ToolResultMessage(text: "cancelled", ..)]) =
+    assistant.messages(chats, organisation, chat, 0)
+  assert Ok("again #2") == reply(chats, context, chat, "again")
+}
+
+pub fn cancel_a_chat_streaming_a_reply_test() {
+  let #(chats, _terminals, context, _box, start) = setup()
+  let organisation = context.organisation
+  let assert Ok(chat) = start("test")
+  let assert Ok(Nil) = assistant.send(chats, organisation, chat, "hold:so far")
+  streamed(chats, organisation, chat, "so far", 100)
+  assert Ok(assistant.Status(
+      replying: False,
+      streaming: None,
+      terminal: None,
+      failure: Some("cancelled"),
+    ))
+    == assistant.cancel(chats, organisation, chat)
+  // What was streamed is not added.
+  let assert Ok([chat.UserMessage(..)]) =
+    assistant.messages(chats, organisation, chat, 0)
+  assert Ok("again #2") == reply(chats, context, chat, "again")
+}
+
+// The terminal running the chat's tool call.
+fn wait_until_running(terminals, organisation, chat, chats, attempts) {
+  let assert Ok(assistant.Status(terminal:, ..)) =
+    assistant.status(chats, organisation, chat)
+  let running = case terminal {
+    Some(terminal) ->
+      case ephemeral.status(terminals, organisation, terminal) {
+        Ok(terminal.Status(working: True, ..)) -> Ok(terminal)
+        _ -> Error(Nil)
+      }
+    None -> Error(Nil)
+  }
+  case running {
+    Ok(terminal) -> terminal
+    Error(Nil) if attempts > 0 -> {
+      process.sleep(20)
+      wait_until_running(terminals, organisation, chat, chats, attempts - 1)
+    }
+    Error(Nil) -> panic as "the tool call did not run"
+  }
+}

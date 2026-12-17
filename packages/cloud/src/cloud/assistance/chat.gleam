@@ -49,6 +49,7 @@ pub type Message {
   GetMessages(reply: Subject(List(chat.Message(tool.Call))), offset: Int)
   /// Reply with the text of the llm's last reply once the chat has replied, or why it failed.
   Wait(reply: Subject(Result(String, String)))
+  Cancel(reply: Subject(Status))
   Updated(task: Pid, event: agent.Event)
   /// A tool call runs in the terminal.
   Attached(task: Pid, terminal: String)
@@ -144,6 +145,11 @@ pub fn wait(registry, organisation, chat_id, timeout) {
   call(registry, organisation, chat_id, Wait, timeout)
 }
 
+/// Stop the chat replying, the code running in its terminal is halted.
+pub fn cancel(registry, organisation, chat_id) {
+  call(registry, organisation, chat_id, Cancel, 5000)
+}
+
 fn call(registry: Registry, organisation, chat_id, message, timeout) {
   use worker <- result.try(
     list.find_map(reki.to_list(registry), fn(entry) {
@@ -219,6 +225,33 @@ pub fn handle(state: Worker, message: Message) {
           actor.continue(state)
         }
       }
+    Cancel(reply:) -> {
+      let state = case state.task {
+        Some(pid) -> {
+          process.unlink(pid)
+          process.kill(pid)
+          let Worker(terminals:, context:, terminal:, ..) = state
+          case terminal {
+            Some(terminal) -> {
+              let _ = ephemeral.halt(terminals, context.organisation, terminal)
+              Nil
+            }
+            None -> Nil
+          }
+          // The llm is told the calls that did not return were cancelled.
+          let returned =
+            list.map(pending(state.history), fn(call: tool.Call) {
+              chat.ToolResultMessage(call.id, "cancelled", [])
+            })
+          let history = list.append(state.history, returned)
+          finish(Worker(..state, history:), Error("cancelled"))
+        }
+        None -> state
+      }
+      process.send(reply, status_of(state))
+      actor.continue(state)
+    }
+    // Events from a reply that was cancelled are ignored.
     Updated(task:, event:) ->
       case state.task == Some(task) {
         True -> actor.continue(update(state, event))
@@ -327,5 +360,22 @@ fn outcome(state: Worker) {
     Some(reason), _ -> Error(reason)
     None, Ok(chat.AssistantMessage(text:, ..)) -> Ok(text)
     None, _ -> Error("nothing was sent")
+  }
+}
+
+// The tool calls of the llm's last completion that have not returned, they return in order.
+fn pending(history) {
+  let #(returned, rest) =
+    list.reverse(history)
+    |> list.split_while(fn(message) {
+      case message {
+        chat.ToolResultMessage(..) -> True
+        _ -> False
+      }
+    })
+  case rest {
+    [chat.AssistantMessage(tool_calls:, ..), ..] ->
+      list.drop(tool_calls, list.length(returned))
+    _ -> []
   }
 }
