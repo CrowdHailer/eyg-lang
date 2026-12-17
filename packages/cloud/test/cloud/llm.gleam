@@ -1,5 +1,9 @@
 //// A local Ollama for tests, it streams an answer to what the last message from the user says.
 //// A message `hold:` followed by text streams the text and then never finishes.
+//// A message `run:` followed by code blocks separated by `---` is a tool call for each block, one at a time.
+//// After the last call it answers with the result of that call.
+//// A message `all:` followed by code blocks makes every call in one completion,
+//// then answers with the results of the calls, one per line.
 //// Any other message is answered with itself and the number of messages from the user in the chat.
 
 import gleam/dynamic/decode
@@ -44,10 +48,34 @@ fn chat(body) {
   }
   let assert Ok(messages) =
     json.parse_bits(body, decode.at(["messages"], decode.list(message)))
-  let assert Ok(#(_, last)) =
-    list.reverse(messages) |> list.find(fn(m) { m.0 == "user" })
+  let #(results, earlier) =
+    list.reverse(messages) |> list.split_while(fn(m) { m.0 != "user" })
+  let assert [#(_, last), ..] = earlier
+  let results = list.filter(results, fn(m) { m.0 == "tool" })
   case last {
     "hold:" <> text -> #(words(text), False)
+    "run:" <> blocks ->
+      case list.drop(string.split(blocks, "\n---\n"), list.length(results)) {
+        [code, ..] -> #([line("", [call(code)])], True)
+        [] -> {
+          let assert [#(_, result), ..] = results
+          #(words(result), True)
+        }
+      }
+    "all:" <> blocks ->
+      case results {
+        [] -> #(
+          [line("", list.map(string.split(blocks, "\n---\n"), call))],
+          True,
+        )
+        _ -> {
+          let text =
+            list.reverse(results)
+            |> list.map(fn(result) { result.1 })
+            |> string.join("\n")
+          #(words(text), True)
+        }
+      }
     message -> {
       let count = list.count(messages, fn(m) { m.0 == "user" })
       #(words(message <> " #" <> int.to_string(count)), True)
@@ -60,6 +88,13 @@ fn words(text) {
   string.split(text, " ")
   |> list.intersperse(" ")
   |> list.map(fn(content) { line(content, []) })
+}
+
+fn call(code) {
+  let arguments = json.object([#("code", json.string(code))])
+  let function =
+    json.object([#("name", json.string("run")), #("arguments", arguments)])
+  json.object([#("function", function)])
 }
 
 fn line(content, calls) {

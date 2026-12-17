@@ -1,4 +1,6 @@
 //// The cloud adapter for Overlay's sequential completion/tool loop.
+////
+//// `box_context` is what a chat's llm is told about the box, a chat runs its own loop, see `cloud/assistance/agent`.
 
 import cloud/compute/execute
 import cloud/system
@@ -45,6 +47,23 @@ pub fn setup(hub: origin.Origin, llm: provider.Llm) -> Session {
   Session(llm:, provider_context:, fetch: fn(request) {
     system.fetch(request)(fn(x) { x })
   })
+}
+
+/// The context of a chat in a box, its tool calls run in a terminal of the box.
+pub fn box_context(hub: origin.Origin) -> provider.Context {
+  let effects =
+    computer.effects()
+    |> list.filter(fn(effect) {
+      list.contains(["Env", "Fetch", "ReadFile", "WriteFile"], effect.name)
+    })
+  provider.Context(
+    system_prompt: agent.system_prompt(
+      hub,
+      effects,
+      "context is an empty record. The working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files. Packages published to the hub are imported by name, such as @name. Env reads the organisation's secrets and returns Some(value) or None({}) when missing. Each tool call runs in a new terminal, with the access the box's policy for the chat gives at the time.",
+    ),
+    tools: agent.tools(),
+  )
 }
 
 /// History is newest-first, matching the CLI loop. Keep completed tool results

@@ -4,19 +4,26 @@
 //// a message sent while the chat is replying is rejected.
 //// The reply is made from a process of the worker, see `cloud/assistance/agent`,
 //// the completion is streamed and what has arrived of it is in the chat's status.
+////
+//// A chat is started with the name of one of the box's policies.
+//// Each tool call runs in a new ephemeral terminal of the box with that policy as it is when the call is made,
+//// so a change to the policy applies to the next call.
 
+import cloud/access/policy
 import cloud/assistance
 import cloud/assistance/agent
 import cloud/compute/box
+import cloud/compute/ephemeral
 import cloud/compute/terminal
+import cloud/overlay
 import cloud/storage
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
+import ogre/origin
 import overlay/llm/chat
-import overlay/llm/provider
 import overlay/llm/tool
 import reki
 import youid/uuid
@@ -26,9 +33,14 @@ pub type Registry =
   reki.Registry(#(String, String, String), Message)
 
 /// Whether the chat is replying, the text of the completion streamed so far,
-/// and why the last reply failed, if it did.
+/// the terminal of the latest tool call, and why the last reply failed, if it did.
 pub type Status {
-  Status(replying: Bool, streaming: Option(String), failure: Option(String))
+  Status(
+    replying: Bool,
+    streaming: Option(String),
+    terminal: Option(String),
+    failure: Option(String),
+  )
 }
 
 pub type Message {
@@ -38,19 +50,26 @@ pub type Message {
   /// Reply with the text of the llm's last reply once the chat has replied, or why it failed.
   Wait(reply: Subject(Result(String, String)))
   Updated(task: Pid, event: agent.Event)
+  /// A tool call runs in the terminal.
+  Attached(task: Pid, terminal: String)
   Finished(task: Pid, result: Result(Nil, String))
 }
 
 /// Start a chat about the box with the model of the organisation's llm provider named `provider`.
+/// The code of the llm's tool calls runs with the box's policy named `policy`.
 pub fn start(
   registry: Registry,
+  terminals: ephemeral.Registry,
   box_id: String,
   provider: String,
   model: String,
+  policy: String,
   context: storage.Context,
+  hub: origin.Origin,
 ) -> Result(String, terminal.Error) {
   use _ <- result.try(
-    box.latest(context, box_id) |> result.map_error(terminal.BoxError),
+    policy.load_policy(context, box_id, policy)
+    |> result.map_error(terminal.BoxError),
   )
   use _ <- result.try(
     assistance.llm(context, provider, model)
@@ -67,10 +86,15 @@ pub fn start(
             self:,
             provider:,
             model:,
+            policy:,
             context:,
+            hub:,
+            box_id:,
+            terminals:,
             history: [],
             task: None,
             streaming: None,
+            terminal: None,
             failure: None,
             waiting: [],
           )
@@ -143,13 +167,20 @@ pub type Worker {
     // The name of the organisation's provider, its key is read for each reply.
     provider: String,
     model: String,
+    // The name of the box policy the code of tool calls runs with.
+    policy: String,
     context: storage.Context,
+    hub: origin.Origin,
+    box_id: String,
+    terminals: ephemeral.Registry,
     // The messages of the chat, oldest first.
     history: chat.History,
     // The process replying.
     task: Option(Pid),
     // The text of the completion streamed so far.
     streaming: Option(String),
+    // The terminal of the latest tool call.
+    terminal: Option(String),
     failure: Option(String),
     // Callers waiting for the chat to reply.
     waiting: List(Subject(Result(String, String))),
@@ -193,6 +224,11 @@ pub fn handle(state: Worker, message: Message) {
         True -> actor.continue(update(state, event))
         False -> actor.continue(state)
       }
+    Attached(task:, terminal:) ->
+      case state.task == Some(task) {
+        True -> actor.continue(Worker(..state, terminal: Some(terminal)))
+        False -> actor.continue(state)
+      }
     Finished(task:, result:) ->
       case state.task == Some(task) {
         True -> actor.continue(finish(state, result))
@@ -215,31 +251,63 @@ fn update(state: Worker, event) {
 }
 
 fn status_of(state: Worker) {
-  Status(option.is_some(state.task), state.streaming, state.failure)
+  let Worker(task:, streaming:, terminal:, failure:, ..) = state
+  Status(replying: option.is_some(task), streaming:, terminal:, failure:)
 }
 
-// What the llm is told about the chat.
-fn llm_context() {
-  provider.Context(
-    system_prompt: "You are chatting with a member of an organisation about one of its boxes of EYG code.",
-    tools: [],
-  )
-}
-
-// Reply from a process of the worker.
+// Reply from a process of the worker, the code of each tool call runs in a new terminal.
 fn reply_to(state: Worker) {
-  let Worker(self:, provider:, model:, context:, history:, ..) = state
+  let Worker(self:, provider:, model:, context:, hub:, history:, ..) = state
   let pid =
     process.spawn(fn() {
       let task = process.self()
       let update = fn(event) { process.send(self, Updated(task, event)) }
+      let run = fn(code) {
+        use terminal <- result.try(attach(state))
+        process.send(self, Attached(task, terminal))
+        run(state, terminal, code)
+      }
       let result = {
         use llm <- result.try(assistance.llm(context, provider, model))
-        agent.reply(llm, llm_context(), history, update)
+        agent.reply(llm, overlay.box_context(hub), history, run, update)
       }
       process.send(self, Finished(task, result))
     })
   Worker(..state, task: Some(pid))
+}
+
+// A terminal with the policy as it is now.
+fn attach(state: Worker) {
+  let Worker(terminals:, box_id:, policy:, context:, hub:, ..) = state
+  {
+    use policy <- result.try(
+      policy.load_policy(context, box_id, policy)
+      |> result.map_error(terminal.BoxError),
+    )
+    ephemeral.attach(terminals, box_id, context, hub, policy)
+  }
+  |> result.map_error(agent.describe)
+}
+
+// Code can make slow requests.
+fn run(state: Worker, terminal, code) {
+  let Worker(terminals:, context:, ..) = state
+  let organisation = context.organisation
+  let finished = {
+    use _ <- result.try(ephemeral.submit_code(
+      terminals,
+      organisation,
+      terminal,
+      0,
+      code,
+    ))
+    ephemeral.wait(terminals, organisation, terminal, 3_600_000)
+  }
+  case finished {
+    Ok(Some(ephemeral.Turn(outcome: Some(outcome), ..))) -> outcome
+    Ok(_) -> Error("the code did not run")
+    Error(reason) -> Error(agent.describe(reason))
+  }
 }
 
 fn finish(state: Worker, result) {
