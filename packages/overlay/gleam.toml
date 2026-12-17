@@ -26,4 +26,5 @@ overlay_llm = { path = "../overlay_llm" }
 touch_grass = { path = "../touch_grass" }
 
 [dev_dependencies]
+argv = ">= 1.1.0 and < 2.0.0"
 gleeunit = ">= 1.0.0 and < 2.0.0"

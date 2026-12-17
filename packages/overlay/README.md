@@ -1,5 +1,7 @@
 # Overlay
 
+See [Sessions and agent hosts](sessions.md) for the agent loop, a runnable CLI tutorial, and the cloud, web and AG-UI adapters.
+
 This is the core package for building the overlay agents.
 It is runtime and platform agnostic and is so far used in the `overlay_web` and `gleam_cli` packages.
 
