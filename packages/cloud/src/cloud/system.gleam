@@ -18,6 +18,8 @@ pub fn fetch(
       continuation.fail(effect.NetworkError("Failed to connect"))
     Error(httpc.ResponseTimeout) ->
       continuation.fail(effect.NetworkError("response timeout"))
+    Error(httpc.SocketClosedRemotely) ->
+      continuation.fail(effect.NetworkError("socket closed remotely"))
   }
 }
 

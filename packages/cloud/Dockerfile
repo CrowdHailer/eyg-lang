@@ -2,7 +2,8 @@
 #   docker build -f packages/cloud/Dockerfile .
 FROM ghcr.io/gleam-lang/gleam:v1.19.2-erlang-alpine AS build
 # jargon, the Argon2 password hashing under argus, compiles C.
-RUN apk add --no-cache build-base
+# git fetches gleam_httpc, see notes/streaming-with-httpc.md.
+RUN apk add --no-cache build-base git
 COPY packages /app/packages
 WORKDIR /app/packages/cloud
 # Hex limits requests from shared build machines, so downloading dependencies is tried again after a minute.
