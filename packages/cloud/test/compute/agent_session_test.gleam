@@ -3,12 +3,18 @@ import cloud/compute/agent_session as owner
 import cloud/compute/ephemeral
 import cloud/helpers
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/erlang/process
+import gleam/json
 import gleam/list
+import gleam/option.{Some}
+import gleam/result
 import oas/generator/utils
+import overlay/langfuse
 import overlay/llm/chat
 import overlay/llm/tool
 import overlay/session as s
+import pog
 import reki
 import touch_grass/harness/computer
 import touch_grass/policy
@@ -89,4 +95,63 @@ fn wait(handle, cursor, n) {
     }
     _ -> page
   }
+}
+
+pub fn restart_from_postgres_test() {
+  let context = helpers.context()
+  let assert Ok(box) = compute.create_named_box(context, "restart")
+  let config =
+    ephemeral.Config(
+      context,
+      helpers.hub(),
+      box.id,
+      policy.unrestricted(computer.effects()),
+    )
+  let assert Ok(registry) = reki.start(reki.new())
+  let assert #(a, Some(s.Fetch(id))) = s.update(s.new(), s.Prompt("first"), 1)
+  let #(a, _) =
+    s.update(a, s.Chunk(id, chat.Completion("", "uncommitted", [])), 2)
+  let #(tail, _) = s.poll(a, s.beginning, True)
+  let payloads =
+    s.entries(a, 0) |> json.array(langfuse.event("trace", _)) |> json.to_string
+  let assert Ok(rows) =
+    pog.transaction(context.conn, fn(conn) {
+      use _ <- result.try(
+        pog.query(
+          "CREATE TEMP TABLE agent_events (seq bigint PRIMARY KEY, body jsonb NOT NULL) ON COMMIT DROP",
+        )
+        |> pog.execute(conn),
+      )
+      use _ <- result.try(
+        pog.query(
+          "INSERT INTO agent_events SELECT (e->'metadata'->>'sequence')::bigint, e FROM jsonb_array_elements($1::text::jsonb) AS e",
+        )
+        |> pog.parameter(pog.text(payloads))
+        |> pog.execute(conn),
+      )
+      use returned <- result.map(
+        pog.query("SELECT body::text FROM agent_events ORDER BY seq")
+        |> pog.returning(decode.field(0, decode.string, decode.success))
+        |> pog.execute(conn),
+      )
+      returned.rows
+    })
+  let seen = process.new_subject()
+  let model = fn(history, _) {
+    process.send(seen, history)
+    Ok(chat.Completion("", "recovered", []))
+  }
+  let assert Ok(handle) =
+    owner.open(registry.data, "restart", config, model, fn() {
+      langfuse.restore(rows, 3) |> result.replace_error("bad journal")
+    })
+  let page = owner.poll(handle, tail, True)
+  assert page.state == s.Idle
+  let assert [_, _, s.Persistent(s.Entry(_, _, s.RunEnded(s.Interrupted)))] =
+    page.items
+  assert owner.prompt(handle, "next")
+  let assert Ok([chat.UserMessage("first", []), chat.UserMessage("next", [])]) =
+    process.receive(seen, 1000)
+  assert wait(handle, page.cursor, 100).state == s.Idle
+  owner.close(handle)
 }
