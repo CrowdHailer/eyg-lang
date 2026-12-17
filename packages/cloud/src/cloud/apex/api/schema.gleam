@@ -5,10 +5,12 @@ import cloud/storage/data/artifacts
 import cloud/storage/data/box
 import cloud/storage/data/providers
 import eyg/hub/schema
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
 import multiformats/cid/v1
+import oas/generator/utils
 import unixfs/mfs
 
 /// Credentials when creating a new user account
@@ -353,4 +355,185 @@ pub fn providers_to_json(providers: Providers) -> json.Json {
   json.object([
     #("providers", json.array(providers.providers, providers.provider_to_json)),
   ])
+}
+
+/// Start a chat with a model of one of the organisation's llm providers, the provider by its name.
+/// The code of the llm's tool calls runs with the box's policy that has the name `policy`.
+pub type StartChat {
+  StartChat(provider: String, model: String, policy: String)
+}
+
+pub fn start_chat_decoder() -> decode.Decoder(StartChat) {
+  use provider <- decode.field("provider", decode.string)
+  use model <- decode.field("model", decode.string)
+  use policy <- decode.field("policy", decode.string)
+  decode.success(StartChat(provider:, model:, policy:))
+}
+
+pub fn start_chat_to_json(start: StartChat) -> json.Json {
+  json.object([
+    #("provider", json.string(start.provider)),
+    #("model", json.string(start.model)),
+    #("policy", json.string(start.policy)),
+  ])
+}
+
+pub type Chat {
+  Chat(id: String, box: String)
+}
+
+pub fn chat_decoder() -> decode.Decoder(Chat) {
+  use id <- decode.field("id", decode.string)
+  use box <- decode.field("box", decode.string)
+  decode.success(Chat(id:, box:))
+}
+
+pub fn chat_to_json(chat: Chat) -> json.Json {
+  json.object([#("id", json.string(chat.id)), #("box", json.string(chat.box))])
+}
+
+pub type Chats {
+  Chats(ids: List(String))
+}
+
+pub fn chats_decoder() -> decode.Decoder(Chats) {
+  use ids <- decode.field("ids", decode.list(decode.string))
+  decode.success(Chats(ids:))
+}
+
+pub fn chats_to_json(chats: Chats) -> json.Json {
+  json.object([#("ids", json.array(chats.ids, json.string))])
+}
+
+/// Whether a chat is replying, the text of the reply streamed so far,
+/// the terminal of its latest tool call and why its last reply failed.
+pub type ChatStatus {
+  ChatStatus(
+    replying: Bool,
+    streaming: Option(String),
+    terminal: Option(String),
+    failure: Option(String),
+  )
+}
+
+pub fn chat_status_decoder() -> decode.Decoder(ChatStatus) {
+  use replying <- decode.field("replying", decode.bool)
+  use streaming <- decode.field("streaming", decode.optional(decode.string))
+  use terminal <- decode.field("terminal", decode.optional(decode.string))
+  use failure <- decode.field("failure", decode.optional(decode.string))
+  decode.success(ChatStatus(replying:, streaming:, terminal:, failure:))
+}
+
+pub fn chat_status_to_json(status: ChatStatus) -> json.Json {
+  let ChatStatus(replying:, streaming:, terminal:, failure:) = status
+  json.object([
+    #("replying", json.bool(replying)),
+    #("streaming", json.nullable(streaming, json.string)),
+    #("terminal", json.nullable(terminal, json.string)),
+    #("failure", json.nullable(failure, json.string)),
+  ])
+}
+
+/// A message of a conversation, in the shape OpenAI uses.
+pub type Message {
+  UserMessage(content: String)
+  AssistantMessage(content: String, tool_calls: List(ToolCall))
+  ToolMessage(tool_call_id: String, content: String)
+}
+
+pub fn messages_decoder() -> decode.Decoder(List(Message)) {
+  decode.at(["messages"], decode.list(message_decoder()))
+}
+
+pub fn messages_to_json(messages: List(Message)) -> json.Json {
+  json.object([#("messages", json.array(messages, message_to_json))])
+}
+
+pub fn message_decoder() -> decode.Decoder(Message) {
+  use role <- decode.field("role", decode.string)
+  use content <- decode.field("content", decode.string)
+  case role {
+    "assistant" -> {
+      use tool_calls <- decode.field(
+        "tool_calls",
+        decode.list(tool_call_decoder()),
+      )
+      decode.success(AssistantMessage(content:, tool_calls:))
+    }
+    "tool" -> {
+      use tool_call_id <- decode.field("tool_call_id", decode.string)
+      decode.success(ToolMessage(tool_call_id:, content:))
+    }
+    _ -> decode.success(UserMessage(content:))
+  }
+}
+
+pub fn message_to_json(message: Message) -> json.Json {
+  case message {
+    UserMessage(content:) ->
+      json.object([
+        #("role", json.string("user")),
+        #("content", json.string(content)),
+      ])
+    AssistantMessage(content:, tool_calls:) ->
+      json.object([
+        #("role", json.string("assistant")),
+        #("content", json.string(content)),
+        #("tool_calls", json.array(tool_calls, tool_call_to_json)),
+      ])
+    ToolMessage(tool_call_id:, content:) ->
+      json.object([
+        #("role", json.string("tool")),
+        #("tool_call_id", json.string(tool_call_id)),
+        #("content", json.string(content)),
+      ])
+  }
+}
+
+/// A call of a function, in the shape OpenAI uses, its arguments are a string of JSON.
+pub type ToolCall {
+  ToolCall(id: String, name: String, arguments: utils.Fields)
+}
+
+pub fn tool_call_decoder() -> decode.Decoder(ToolCall) {
+  use id <- decode.field("id", decode.string)
+  use name <- decode.subfield(["function", "name"], decode.string)
+  use arguments <- decode.subfield(["function", "arguments"], decode.string)
+  case json.parse(arguments, utils.fields_decoder()) {
+    Ok(arguments) -> decode.success(ToolCall(id:, name:, arguments:))
+    Error(_) ->
+      decode.failure(ToolCall(id:, name:, arguments: dict.new()), "Arguments")
+  }
+}
+
+pub fn tool_call_to_json(tool_call: ToolCall) -> json.Json {
+  let ToolCall(id:, name:, arguments:) = tool_call
+  json.object([
+    #("id", json.string(id)),
+    #("type", json.string("function")),
+    #(
+      "function",
+      json.object([
+        #("name", json.string(name)),
+        #(
+          "arguments",
+          json.string(json.to_string(utils.fields_to_json(arguments))),
+        ),
+      ]),
+    ),
+  ])
+}
+
+/// A message for a chat.
+pub type SendMessage {
+  SendMessage(message: String)
+}
+
+pub fn send_message_decoder() -> decode.Decoder(SendMessage) {
+  use message <- decode.field("message", decode.string)
+  decode.success(SendMessage(message:))
+}
+
+pub fn send_message_to_json(send: SendMessage) -> json.Json {
+  json.object([#("message", json.string(send.message))])
 }

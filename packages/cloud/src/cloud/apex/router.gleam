@@ -1,6 +1,7 @@
 import cloud/apex/api/server
 import cloud/apex/artifacts
 import cloud/apex/boxes
+import cloud/apex/chats
 import cloud/apex/identity
 import cloud/apex/providers
 import cloud/apex/secrets
@@ -109,6 +110,30 @@ pub fn route(context) {
   |> controller.delete("/providers/:name", fn(ctx) {
     let assert Ok(name) = controller.param(ctx, "name")
     providers.delete(ctx.request, name, context)
+  })
+  |> controller.get("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.list(ctx.request, box, context)
+  })
+  |> controller.post("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.start(ctx.request, box, context)
+  })
+  |> controller.get("/chats/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.get(ctx.request, id, context)
+  })
+  |> controller.get("/chats/:id/messages", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.messages(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/messages", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.send(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/cancel", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.cancel(ctx.request, id, context)
   })
   |> controller.build
 }

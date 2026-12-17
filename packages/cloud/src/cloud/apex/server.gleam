@@ -4,18 +4,18 @@ import howdy
 import howdy/health
 import howdy/logger
 
-pub fn start(config, conn, terminals) {
-  build(config, conn, terminals)
+pub fn start(config, conn, terminals, chats) {
+  build(config, conn, terminals, chats)
   |> howdy.start
 }
 
-pub fn supervised(config, conn, terminals) {
-  build(config, conn, terminals)
+pub fn supervised(config, conn, terminals, chats) {
+  build(config, conn, terminals, chats)
   |> howdy.supervised
 }
 
-fn build(config, conn, terminals) {
-  let context = context.from_config(config, conn, terminals)
+fn build(config, conn, terminals, chats) {
+  let context = context.from_config(config, conn, terminals, chats)
 
   howdy.new()
   |> howdy.bind(to: "0.0.0.0")
