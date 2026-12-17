@@ -4,10 +4,16 @@ import eyg/cli/check
 import eyg/cli/helpers
 import eyg/cli/overlay
 import eyg/interpreter/value
+import gleam/bit_array
+import gleam/http/response
 import gleam/list
 import gleam/option.{Some}
 import loam/sandbox
 import loam/system
+import overlay/llm/chat
+import overlay/llm/provider
+import overlay/llm/provider/ollama
+import overlay/session as loop
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
@@ -200,4 +206,47 @@ pub fn invalid_filesystem_paths_return_an_effect_error_test() {
     )
     |> sandbox.run(sandbox)
   assert reason == "invalid path"
+}
+
+pub fn cli_session_test() {
+  let input =
+    source.Code(
+      "{llm: {provider: Mistral({api_key: \"test\"}), model: \"test\"}, policy: {}, context: {}}",
+    )
+  let assert #(sandbox.Returned(#(Ok(config), state)), _) =
+    overlay.setup(input, helpers.config, [], [], helpers.state())
+    |> sandbox.run(sandbox.sandbox())
+  let llm = provider.Llm(provider.Ollama(ollama.local()), "fixture")
+  list.each([True, False], fn(styled) {
+    let config = overlay.Session(..config, llm:, styled:)
+    let sandbox =
+      sandbox.with_network(
+        sandbox.sandbox(),
+        fn(_request, n) {
+          let body = case n {
+            0 ->
+              "{\"message\":{\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run\",\"arguments\":{\"code\":\"!int_add(19, 23)\"}}}]}}"
+            _ -> "{\"message\":{\"content\":\"42\"}}"
+          }
+          #(
+            Ok(
+              response.new(200)
+              |> response.set_body(bit_array.from_string(body)),
+            ),
+            n + 1,
+          )
+        },
+        0,
+      )
+    let assert #(sandbox.Returned(#(agent, _)), _) =
+      overlay.inner_loop(config, state, loop.new(), loop.Prompt("sum"))
+      |> sandbox.run(sandbox)
+    assert loop.state(agent) == loop.Idle
+    let assert [
+      chat.UserMessage("sum", _),
+      _,
+      chat.ToolResultMessage(_, "42", _),
+      chat.AssistantMessage("", "42", []),
+    ] = loop.history(agent)
+  })
 }

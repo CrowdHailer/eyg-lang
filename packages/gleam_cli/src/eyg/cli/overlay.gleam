@@ -226,7 +226,7 @@ fn input(
   }
 }
 
-fn inner_loop(
+pub fn inner_loop(
   session: Session(harness_computer.Effect),
   eyg_state: execute.State,
   agent: loop.Session,
