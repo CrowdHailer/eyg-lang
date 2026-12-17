@@ -102,7 +102,7 @@ pub fn route(context) {
   |> controller.get("/providers", fn(ctx) {
     providers.list(ctx.request, context)
   })
-  |> controller.post("/providers/:name", fn(ctx) {
+  |> controller.put("/providers/:name", fn(ctx) {
     let assert Ok(name) = controller.param(ctx, "name")
     providers.set(ctx.request, name, context)
   })

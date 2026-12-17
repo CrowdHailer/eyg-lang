@@ -176,7 +176,7 @@ pub fn list_secrets_response(response: response.Response(BitArray)) {
 
 /// A name is upper case letters, digits and underscores.
 pub fn set_secret_operation(token, name, value) {
-  operation.Operation(..operation.get("/secrets/" <> name), method: http.Put)
+  operation.put("/secrets/" <> name)
   |> operation.set_body(<<value:utf8>>)
   |> authenticate(token)
 }
@@ -199,10 +199,7 @@ pub fn list_providers_response(response: response.Response(BitArray)) {
 
 /// Add an llm provider to the organisation, or replace the provider with the name.
 pub fn set_provider_operation(token, provider: providers.Provider) {
-  operation.Operation(
-    ..operation.get("/providers/" <> provider.name),
-    method: http.Put,
-  )
+  operation.put("/providers/" <> provider.name)
   |> authenticate(token)
   |> set_json(providers.to_json(provider.provider))
 }

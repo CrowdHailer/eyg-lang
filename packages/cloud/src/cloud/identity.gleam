@@ -76,7 +76,7 @@ pub fn sign_in(
   password: String,
 ) -> Result(Session, SignInError) {
   let email = normalize_email(email)
-  case valid_email(email) && string.byte_size(password) <= max_password_bytes {
+  case valid_email(email) && byte_size(password) <= max_password_bytes {
     False -> Error(InvalidCredentials)
     True -> {
       use credential <- result.try(
@@ -146,7 +146,7 @@ fn valid_email(email: String) -> Bool {
     [local, domain] -> {
       local != ""
       && domain != ""
-      && string.byte_size(email) <= 254
+      && byte_size(email) <= 254
       && list.all(string.to_utf_codepoints(email), fn(point) {
         let code = string.utf_codepoint_to_int(point)
         code > 32 && code != 127
@@ -157,8 +157,7 @@ fn valid_email(email: String) -> Bool {
 }
 
 fn valid_password_length(password: String) -> Bool {
-  string.byte_size(password) <= max_password_bytes
-  && string.length(password) >= 15
+  byte_size(password) <= max_password_bytes && string.length(password) >= 15
 }
 
 pub fn authenticate(
@@ -166,4 +165,10 @@ pub fn authenticate(
   session_token: String,
 ) -> Result(Option(String), pog.QueryError) {
   data.auth_session_user(conn, token_hash(session_token))
+}
+
+fn byte_size(string) {
+  string
+  |> bit_array.from_string()
+  |> bit_array.byte_size()
 }
