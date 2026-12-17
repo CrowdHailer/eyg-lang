@@ -14,7 +14,7 @@ packages = [
   { name = "backoff", version = "1.1.6", build_tools = ["rebar3"], requirements = [], otp_app = "backoff", source = "hex", outer_checksum = "CF0CFFF8995FB20562F822E5CC47D8CCF664C5ECDC26A684CBE85C225F9D7C39" },
   { name = "base32", version = "1.0.1", build_tools = ["rebar3"], requirements = [], otp_app = "base32", source = "hex", outer_checksum = "2C6D7F501B4C480FCD55D76E116D37EB8F3E3392563B60892B0310C894047D3F" },
   { name = "bigi", version = "4.1.1", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "bigi", source = "hex", outer_checksum = "44FEDF1DF5C1F426A80B67C32B976D0828D66524E11BDC2DD22B78D37C883BA7" },
-  { name = "bucket", version = "1.5.0", build_tools = ["gleam"], requirements = ["aws4_request", "gleam_crypto", "gleam_http", "gleam_stdlib", "xmb", "xmlm"], otp_app = "bucket", source = "hex", outer_checksum = "71FCB2160B33DE86CDC0CE75C3D50CDD9FCE10BB6574D1B0C5C40F595B6CD710" },
+  { name = "bucket", version = "2.0.0", build_tools = ["gleam"], requirements = ["aws4_request", "gleam_crypto", "gleam_http", "gleam_stdlib", "xmb", "xmlm"], otp_app = "bucket", source = "hex", outer_checksum = "2269DF72D640675595A1590D185D3D97D989C5320B0D36EF7453F3321C497DED" },
   { name = "castor", version = "2.1.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "non_empty_list", "oas_generator_utils"], otp_app = "castor", source = "hex", outer_checksum = "D3659680ABFE81634E27479479431ED66FC43F2547FDB41F0E9ACDE798CD4B13" },
   { name = "cigogne", version = "5.0.6", build_tools = ["gleam"], requirements = ["argv", "envoy", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pog", "simplifile", "splitter", "tom"], otp_app = "cigogne", source = "hex", outer_checksum = "10F52CBDB395F102719662651FA2676AD588F11920D8915AA7350655CEAFE795" },
   { name = "clockwork", version = "4.0.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time"], otp_app = "clockwork", source = "hex", outer_checksum = "A84AC8734E350EFCCF1336C73F33C7FB2BF6761065D714778905ACF384B0CCB9" },
@@ -89,7 +89,7 @@ packages = [
 [requirements]
 argus = { version = ">= 2.0.0 and < 3.0.0" }
 argv = { version = ">= 1.1.0 and < 2.0.0" }
-bucket = { version = ">= 1.5.0 and < 2.0.0" }
+bucket = { version = ">= 2.0.0 and < 3.0.0" }
 cigogne = { version = ">= 5.0.6 and < 6.0.0" }
 clockwork = { version = ">= 4.0.0 and < 5.0.0" }
 envoy = { version = ">= 1.2.0 and < 2.0.0" }

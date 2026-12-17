@@ -41,6 +41,7 @@ pub fn bucket() -> Result(S3Bucket, Nil) {
       access_key_id:,
       secret_access_key:,
       session_token: None,
+      addressing_style: bucket.PathStyle,
     )
   S3Bucket(credentials:, bucket:)
   |> Ok
