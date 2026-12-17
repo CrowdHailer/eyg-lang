@@ -1,12 +1,4 @@
-//// This module is the effectful implementation of the tool calls available to overlay.
-//// The state passed to each tool call is a cache of state that is reusable between tool calls.
-//// Currently this state is only used for keeping access tokens for authenticated calls to API's
-//// The state is currently a bun specific implementation however as it is scoped to tool calls it could be moved to overlay
-//// Moving the full application state to overlay core is a bad idea, because we want to track different state when streaming
-//// vs using The Elm Architecture in a Lustre web app.
-//// 
-//// The code execution tool is defined sans io using an effect type defined in this project.
-//// The other tools could use the same effect logic, this is probably a good idea once we start applying policies for which files can be read.
+//// The CLI owns styling, prompts and EYG execution. Overlay owns the session.
 
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding
@@ -33,9 +25,10 @@ import loam/system
 import midas/continuation.{type Continuation as K}
 import overlay/agent
 import overlay/config as overlay_config
-import overlay/llm/chat
+import overlay/langfuse
 import overlay/llm/provider
 import overlay/llm/tool
+import overlay/session as loop
 import overlay/tools/run
 import touch_grass/harness/computer as harness_computer
 import touch_grass/interface
@@ -81,7 +74,7 @@ pub fn execute(
     state,
   ))
   use session <- system.try(result)
-  use Nil <- system.then(outer_loop(session, state, []))
+  use Nil <- system.then(outer_loop(session, state, loop.new()))
   Ok(0) |> system.Done
 }
 
@@ -196,30 +189,20 @@ pub fn setup(
 fn outer_loop(
   session: Session(harness_computer.Effect),
   eyg_state: execute.State,
-  history: List(chat.Message(tool.Call)),
+  agent: loop.Session,
 ) -> system.Effect(Nil) {
   use read <- system.then(input(session.styled, ">>>", "send a message"))
   case read {
-    Ok("") -> system.Done(Nil)
+    Error(Nil) | Ok("") -> system.Done(Nil)
     Ok(text) -> {
-      use #(result, eyg_state) <- system.then(
-        inner_loop(session, eyg_state, [chat.UserMessage(text, []), ..history]),
-      )
-      // A failed completion is reported and the session continues from the
-      // history before the failed message, so the user can try again.
-      use history <- system.then(case result {
-        Ok(history) -> system.Done(history)
-        Error(reason) -> {
-          // This output should be error and potentially show to the agent.
-          use Nil <- system.then(system.stdout(
-            terminal.style(session.styled, ansi.red, reason) <> "\n",
-          ))
-          system.Done(history)
-        }
-      })
-      outer_loop(session, eyg_state, history)
+      use #(agent, eyg_state) <- system.then(inner_loop(
+        session,
+        eyg_state,
+        agent,
+        loop.Prompt(text),
+      ))
+      outer_loop(session, eyg_state, agent)
     }
-    Error(Nil) -> system.Done(Nil)
   }
 }
 
@@ -243,68 +226,43 @@ fn input(
   }
 }
 
-/// Complete and run tool calls until the agent replies without calling a tool.
-/// This is a sequential inner loop
-pub fn inner_loop(
+fn inner_loop(
   session: Session(harness_computer.Effect),
   eyg_state: execute.State,
-  history: List(chat.Message(tool.Call)),
-) -> system.Effect(
-  #(Result(List(chat.Message(tool.Call)), String), execute.State),
-) {
-  use completion <- system.then(provider.completion(
-    session.llm,
-    session.provider_context,
-    list.reverse(history),
-    fetch,
-  )(system.Done))
-  case completion {
-    Ok(completion) -> {
-      use Nil <- system.then(system.stdout(completion.content))
-      let history = [chat.from_completion(completion), ..history]
-      case completion.tool_calls {
-        [] -> system.Done(#(Ok(history), eyg_state))
-        calls -> {
-          use #(history, eyg_state) <- system.then(
-            system.fold(calls, #(history, eyg_state), fn(acc, call) {
-              let #(history, eyg_state) = acc
-              let tool.Call(id:, function:) = call
-              use #(result, eyg_state) <- system.then(execute_call(
-                session,
-                function,
-                eyg_state,
-              ))
-
-              let history = [result_to_message(id, result), ..history]
-              system.Done(#(history, eyg_state))
-            }),
-          )
-          inner_loop(session, eyg_state, history)
-        }
+  agent: loop.Session,
+  message: loop.Message,
+) -> system.Effect(#(loop.Session, execute.State)) {
+  let #(agent, action) = loop.update(agent, message, langfuse.now())
+  case action {
+    None -> system.Done(#(agent, eyg_state))
+    Some(loop.Fetch(id)) -> {
+      use result <- system.then(provider.completion(
+        session.llm,
+        session.provider_context,
+        loop.history(agent),
+        fetch,
+      )(system.Done))
+      let text = case result {
+        Ok(completion) -> completion.content
+        Error(reason) ->
+          terminal.style(session.styled, ansi.red, reason) <> "\n"
       }
+      use Nil <- system.then(system.stdout(text))
+      inner_loop(session, eyg_state, agent, loop.Completed(id, result))
     }
-    Error(reason) -> system.Done(#(Error(reason), eyg_state))
-  }
-}
-
-fn result_to_message(
-  call_id: String,
-  result: Result(tool.Return, String),
-) -> chat.Message(a) {
-  case result {
-    Ok(tool.Return(text, images)) -> {
-      chat.ToolResultMessage(
-        tool_call_id: call_id,
-        text: agent.tool_result_text(text),
-        images:,
-      )
+    Some(loop.Execute(id, call)) -> {
+      use #(result, eyg_state) <- system.then(execute_call(
+        session,
+        call.function,
+        eyg_state,
+      ))
+      let value = case result {
+        Ok(tool.Return(text, images)) ->
+          tool.Return(agent.tool_result_text(text), images)
+        Error(reason) -> tool.Return(agent.tool_result_text(reason), [])
+      }
+      inner_loop(session, eyg_state, agent, loop.Returned(id, value))
     }
-    Error(reason) ->
-      chat.ToolResultMessage(
-        tool_call_id: call_id,
-        text: agent.tool_result_text(reason),
-        images: [],
-      )
   }
 }
 
