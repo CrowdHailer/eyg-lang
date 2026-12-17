@@ -145,6 +145,11 @@ pub fn write_file(context, box_id, file, contents) {
 }
 
 pub fn terminals() {
+  registry()
+}
+
+/// A registry of workers, such as terminals or chats.
+pub fn registry() {
   let registry = reki.new()
   let assert Ok(_) = reki.start(registry)
   registry

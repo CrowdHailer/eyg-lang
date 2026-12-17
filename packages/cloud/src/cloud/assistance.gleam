@@ -22,7 +22,12 @@ import cloud/compute/box
 import cloud/storage
 import cloud/storage/data/providers
 import gleam/bool
+import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
+import overlay/llm/provider
+import overlay/llm/provider/mistral
+import overlay/llm/provider/ollama
 
 /// The organisation's llm providers by name, in order of name.
 pub fn providers(
@@ -56,4 +61,46 @@ pub fn delete_provider(
   storage.delete_provider(context, name)
   |> result.map_error(box.database_error)
   |> result.replace(Nil)
+}
+
+/// The llm with the model, from the organisation's provider with the name.
+/// The provider's key is the value of the organisation's secret that it names.
+pub fn llm(
+  context: storage.Context,
+  name: String,
+  model: String,
+) -> Result(provider.Llm, String) {
+  use providers <- result.try(
+    storage.providers(context)
+    |> result.replace_error("the providers could not be read"),
+  )
+  use providers.Provider(provider:, ..) <- result.try(
+    list.find(providers, fn(provider) { provider.name == name })
+    |> result.replace_error("there is no provider " <> name),
+  )
+  use provider <- result.map(case provider {
+    provider.Ollama(ollama.Config(api_key: None, ..)) -> Ok(provider)
+    provider.Ollama(ollama.Config(origin:, api_key: Some(secret))) -> {
+      use key <- result.map(secret_value(context, secret))
+      provider.Ollama(ollama.Config(origin:, api_key: Some(key)))
+    }
+    provider.Mistral(mistral.Config(api_key: secret)) -> {
+      use key <- result.map(secret_value(context, secret))
+      provider.Mistral(mistral.Config(api_key: key))
+    }
+  })
+  provider.Llm(provider:, model:)
+}
+
+fn secret_value(context, name) {
+  use secrets <- result.try(
+    storage.secrets(context)
+    |> result.replace_error("the secrets could not be read"),
+  )
+  case list.key_find(secrets, name) {
+    Ok(Ok(value)) -> Ok(value)
+    Ok(Error(Nil)) ->
+      Error("the secret " <> name <> " cannot be opened, set it again")
+    Error(Nil) -> Error("there is no secret " <> name)
+  }
 }
