@@ -2,6 +2,8 @@ import cloud/access
 import cloud/apex/context
 import cloud/apex/router
 import cloud/app/config
+import cloud/compute
+import cloud/compute/box
 import cloud/identity
 import cloud/storage
 import cloud/storage/db/pool
@@ -21,6 +23,7 @@ import ogre/operation
 import ogre/origin
 import pog
 import reki
+import unixfs/mfs
 
 @external(erlang, "cloud_ffi", "identity")
 fn unsafe_global_name(atom: Atom) -> Name(a)
@@ -121,6 +124,24 @@ pub fn email() {
 
 pub fn password() {
   base32.encode(crypto.strong_random_bytes(15))
+}
+
+/// A box policy where every effect passes.
+pub const open_policy =
+  "let pass = (lift) -> { Pass(lift) }
+{append_file: pass, cwd: pass, delete_file: pass, env: pass, fetch: pass, flip: pass, make_directory: pass, now: pass, random: pass, read_directory: pass, read_file: pass, sleep: pass, standard_error: pass, standard_out: pass, write_file: pass}"
+
+/// Write the file to the latest revision of the box.
+pub fn write_file(context, box_id, file, contents) {
+  let assert Ok(path) = mfs.path(file)
+  let assert Ok(_) =
+    box.edit_file_latest(
+      context,
+      hub(),
+      box_id,
+      compute.write(_, path, <<contents:utf8>>),
+    )
+  Nil
 }
 
 pub fn terminals() {

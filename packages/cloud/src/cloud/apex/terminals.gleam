@@ -27,7 +27,8 @@ pub fn attach(
   use policy <- respond(case permission {
     access.Root(..) -> Ok(policy.unrestricted(computer.effects()))
     access.WithPolicy(policy: name, box_id: b, ..) if b == box ->
-      Ok(policy.load_policy(storage, box, name))
+      policy.load_policy(storage, box, name)
+      |> result.map_error(terminal.BoxError)
     access.WithPolicy(..) -> Error(terminal.BoxError(box.Missing))
   })
   use id <- respond(ephemeral.attach(
