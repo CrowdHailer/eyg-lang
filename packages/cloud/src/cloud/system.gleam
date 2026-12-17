@@ -12,12 +12,16 @@ pub fn fetch(
 ) -> K(t, Result(response.Response(BitArray), effect.FetchError)) {
   case httpc.send_bits(request) {
     Ok(response) -> continuation.done(response)
-    Error(httpc.InvalidUtf8Response) ->
-      continuation.fail(effect.UnableToReadBody)
-    Error(httpc.FailedToConnect(..)) ->
-      continuation.fail(effect.NetworkError("Failed to connect"))
-    Error(httpc.ResponseTimeout) ->
-      continuation.fail(effect.NetworkError("response timeout"))
+    Error(reason) -> continuation.fail(fetch_error(reason))
+  }
+}
+
+pub fn fetch_error(reason: httpc.HttpError) -> effect.FetchError {
+  case reason {
+    httpc.InvalidUtf8Response -> effect.UnableToReadBody
+    httpc.FailedToConnect(..) -> effect.NetworkError("Failed to connect")
+    httpc.ResponseTimeout -> effect.NetworkError("response timeout")
+    httpc.SocketClosedRemotely -> effect.NetworkError("socket closed remotely")
   }
 }
 
