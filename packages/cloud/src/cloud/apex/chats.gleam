@@ -55,8 +55,9 @@ pub fn list(
 ) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  chat.list(context.chats, organisation, box)
-  |> schema.Chats
+  let storage = context.storage(context, organisation)
+  use ids <- respond(chat.list(storage, box))
+  schema.Chats(ids)
   |> schema.chats_to_json
   |> server.json(200)
 }
@@ -64,7 +65,14 @@ pub fn list(
 pub fn get(request: request.Request(_), id: String, context: context.Context) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  use status <- respond(chat.status(context.chats, organisation, id))
+  let storage = context.storage(context, organisation)
+  use status <- respond(chat.status(
+    context.chats,
+    context.terminals,
+    storage,
+    context.hub,
+    id,
+  ))
   let chat.Status(replying:, streaming:, terminal:, failure:) = status
   schema.ChatStatus(replying:, streaming:, terminal:, failure:)
   |> schema.chat_status_to_json
@@ -87,7 +95,15 @@ pub fn messages(
   }
   case offset {
     Ok(n) if n >= 0 -> {
-      use messages <- respond(chat.messages(context.chats, organisation, id, n))
+      let storage = context.storage(context, organisation)
+      use messages <- respond(chat.messages(
+        context.chats,
+        context.terminals,
+        storage,
+        context.hub,
+        id,
+        n,
+      ))
       list.map(messages, message_to_schema)
       |> schema.messages_to_json
       |> server.json(200)
@@ -103,7 +119,15 @@ pub fn send(request: request.Request(_), id: String, context: context.Context) {
   use body <- server.read_body(request)
   case json.parse_bits(body, schema.send_message_decoder()) {
     Ok(schema.SendMessage(message:)) -> {
-      use Nil <- respond(chat.send(context.chats, organisation, id, message))
+      let storage = context.storage(context, organisation)
+      use Nil <- respond(chat.send(
+        context.chats,
+        context.terminals,
+        storage,
+        context.hub,
+        id,
+        message,
+      ))
       server.status(202)
     }
     Error(_) -> server.reason(400, "Expected a string message")
@@ -117,7 +141,14 @@ pub fn cancel(
 ) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  use _ <- respond(chat.cancel(context.chats, organisation, id))
+  let storage = context.storage(context, organisation)
+  use _ <- respond(chat.cancel(
+    context.chats,
+    context.terminals,
+    storage,
+    context.hub,
+    id,
+  ))
   server.status(204)
 }
 
