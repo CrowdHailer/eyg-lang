@@ -16,6 +16,9 @@ import oas/generator/utils
 import ogre/origin
 import overlay/helpers.{init, init_default, new_reader, submit_first_prompt}
 import overlay/llm/chat
+import overlay/llm/provider
+import overlay/llm/provider/ollama
+import overlay/llm/stream
 import overlay/llm/tool
 import overlay/web/context
 import overlay/web/provider_setup
@@ -101,7 +104,7 @@ pub fn submit_prompt_test() {
       |> Ok,
     )
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_r, _, _) = state.status
+  let assert state.Streaming(_r, _) = state.status
   let assert [message] = state.history
   assert chat.UserMessage(text: "hello", images: []) == message
 
@@ -111,7 +114,7 @@ pub fn submit_prompt_test() {
     resume(Ok(Some(helpers.ollama_chunk_encode("Hi there"))))
 
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_r, _, _) = state.status
+  let assert state.Streaming(_r, _) = state.status
   let assert [system.ReadChunk(_, resume)] = actions
   let assert system.Done(message) = resume(Ok(None))
 
@@ -159,8 +162,7 @@ pub fn interrupted_stream_test() {
 
 pub fn streamed_completion_while_not_streaming_test() {
   let state = init_default()
-  let #(s2, actions) =
-    state.update(state, state.LlmStreamedCompletion([], <<>>))
+  let #(s2, actions) = state.update(state, state.LlmStreamedChunk(<<>>))
   assert s2 == state
   assert [] == actions
 }
@@ -179,7 +181,8 @@ pub fn preserves_partial_stream_chunks_test() {
   let first = bit_array.from_string("{\"message\":{\"content\":\"Hi")
   let assert system.Done(message) = resume(Ok(Some(first)))
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_, completion, remaining) = state.status
+  let assert state.Streaming(_, stream.Stream(completion:, remaining:, ..)) =
+    state.status
   assert "" == completion.content
   assert first == remaining
   let assert [system.ReadChunk(_reader, resume)] = actions
@@ -187,7 +190,8 @@ pub fn preserves_partial_stream_chunks_test() {
   let second = bit_array.from_string(" there\"}}\n")
   let assert system.Done(message) = resume(Ok(Some(second)))
   let #(state, _actions) = state.update(state, message)
-  let assert state.Streaming(_, completion, <<>>) = state.status
+  let assert state.Streaming(_, stream.Stream(completion:, remaining: <<>>, ..)) =
+    state.status
   assert "Hi there" == completion.content
 }
 
@@ -560,7 +564,9 @@ pub fn malformed_tool_arguments_test() {
 }
 
 fn streaming(completion) {
-  state.Streaming(reader: new_reader([], Ok(Nil)), completion:, remaining: <<>>)
+  let stream = stream.new(provider.Ollama(ollama.local()))
+  let stream = stream.Stream(..stream, completion:)
+  state.Streaming(reader: new_reader([], Ok(Nil)), stream:)
 }
 
 fn chat_completion(content) {

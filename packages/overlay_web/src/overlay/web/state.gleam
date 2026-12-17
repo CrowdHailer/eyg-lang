@@ -2,7 +2,6 @@ import eyg/hub/cache
 import eyg/interpreter/state as istate
 import eyg/parser/parser as _
 import gleam/http/response.{Response}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/set
@@ -13,6 +12,7 @@ import overlay/agent
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/provider/ollama
+import overlay/llm/stream
 import overlay/llm/tool
 import overlay/web/context
 import overlay/web/provider_setup
@@ -45,11 +45,7 @@ pub type State {
 pub type AgentStatus {
   Waiting
   Asking(messages: List(chat.Message(tool.Call)))
-  Streaming(
-    reader: system.Reader,
-    completion: chat.Completion(tool.Call),
-    remaining: BitArray,
-  )
+  Streaming(reader: system.Reader, stream: stream.Stream)
   Executing(calls: tools.Calls)
 }
 
@@ -115,10 +111,7 @@ pub type Message {
   UserUpdatedInput(String)
   UserSubmittedPrompt
   LlmStartedStreaming(reader: system.Reader)
-  LlmStreamedCompletion(
-    completions: List(chat.Completion(tool.Call)),
-    remaining: BitArray,
-  )
+  LlmStreamedChunk(chunk: BitArray)
   LlmStreamFinished(Result(Nil, String))
   UserClickedExpand(Int)
   UserClickedShrink(Int)
@@ -200,22 +193,21 @@ pub fn update(
           let state =
             State(
               ..state,
-              status: Streaming(reader, chat.fresh(), <<>>),
+              status: Streaming(reader, stream.new(state.llm.provider)),
               history:,
             )
-          let action = stream_next_chunk(state.llm.provider, reader, <<>>)
+          let action = stream_next_chunk(reader)
           #(state, [action])
         }
         _ -> #(state, [])
       }
     }
-    LlmStreamedCompletion(new, remaining) -> {
+    LlmStreamedChunk(chunk) -> {
       case state.status {
-        Streaming(reader:, completion:, remaining: _) -> {
-          let completion = chat.append_chunks(completion, new)
-          let state =
-            State(..state, status: Streaming(reader:, completion:, remaining:))
-          let action = stream_next_chunk(state.llm.provider, reader, remaining)
+        Streaming(reader:, stream:) -> {
+          let stream = stream.push(stream, chunk)
+          let state = State(..state, status: Streaming(reader:, stream:))
+          let action = stream_next_chunk(reader)
           #(state, [action])
         }
         _ -> #(state, [])
@@ -223,7 +215,8 @@ pub fn update(
     }
     LlmStreamFinished(Ok(Nil)) -> {
       case state.status {
-        Streaming(reader: _, completion:, remaining: _) -> {
+        Streaming(reader: _, stream:) -> {
+          let completion = stream.completion
           let message = chat.from_completion(completion)
           let history = [message, ..state.history]
 
@@ -348,26 +341,20 @@ fn fetch_completion(state, messages) {
   use response <- system.FetchStreamResponse(completion_request(state, messages))
 
   case response {
-    Ok(Response(200, body:, ..)) -> LlmStartedStreaming(body)
-    Ok(Response(status: 401, body: _, ..)) ->
-      LlmStreamFinished(Error("Provider rejected the API token (401)."))
-    Ok(Response(status:, body: _, ..)) ->
-      LlmStreamFinished(Error(
-        "Provider returned HTTP " <> int.to_string(status) <> ".",
-      ))
+    Ok(Response(status:, body:, ..)) ->
+      case stream.check_status(status) {
+        Ok(Nil) -> LlmStartedStreaming(body)
+        Error(reason) -> LlmStreamFinished(Error(reason))
+      }
     Error(reason) -> LlmStreamFinished(Error(string.inspect(reason)))
   }
   |> system.Done
 }
 
-fn stream_next_chunk(provider, reader, remaining) {
+fn stream_next_chunk(reader) {
   use chunk <- system.ReadChunk(reader)
   case chunk {
-    Ok(Some(chunk)) -> {
-      let #(completions, remaining) =
-        provider.completion_chunk_parse(provider, remaining, chunk)
-      LlmStreamedCompletion(completions, remaining)
-    }
+    Ok(Some(chunk)) -> LlmStreamedChunk(chunk)
     Ok(None) -> LlmStreamFinished(Ok(Nil))
     Error(reason) -> LlmStreamFinished(Error(string.inspect(reason)))
   }
