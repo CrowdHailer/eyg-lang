@@ -12,6 +12,7 @@ import overlay/llm/tool
 import overlay/public/cache_status
 import overlay/public/input
 import overlay/public/provider_setup as provider_view
+import overlay/session
 import overlay/web/state
 import overlay/web/view
 import pamphlet
@@ -19,7 +20,13 @@ import pamphlet/lustre
 import splitter
 
 pub fn render(model: state.State) {
-  // let state = demo()
+  let #(submit, follow_up) = case session.state(model.agent) {
+    session.Idle -> #(state.UserSubmittedPrompt, None)
+    session.Running(_) -> #(
+      state.QueueInput(session.Steering),
+      Some(state.QueueInput(session.FollowUp)),
+    )
+  }
   let messages = view.messages(model)
   h.div([a.class("layout")], [
     h.div([a.class("chat")], [
@@ -49,11 +56,17 @@ pub fn render(model: state.State) {
         None -> element.none()
       },
       cache_status.render(model),
+      element.fragment(list.append(
+        queued(model.agent, session.Steering, "Steering"),
+        queued(model.agent, session.FollowUp, "Follow-up"),
+      )),
+
       input.render(
         model.input,
         "Ask anything...",
         state.UserUpdatedInput,
-        state.UserSubmittedPrompt,
+        submit,
+        follow_up,
         state.Ignore,
       ),
     ]),
@@ -211,4 +224,10 @@ fn first_line(text) {
     splitter.new(["\r\n", "\n"])
     |> splitter.split(text)
   pre
+}
+
+fn queued(agent, queue, label) {
+  list.map(session.pending(agent, queue), fn(text) {
+    h.div([], [h.strong([], [h.text(label <> " · ")]), h.text(text)])
+  })
 }
