@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option
 import gleam/string
 import overlay/llm/chat
+import overlay/session as loop
 import overlay/web/context
 import overlay/web/state.{type State, State}
 
@@ -30,16 +31,12 @@ pub fn context(state: State) -> Context {
 }
 
 pub fn messages(state: State) {
-  let State(status:, history:, ..) = state
-  let messages = case status {
-    state.Waiting -> history
-    state.Asking(messages:) -> list.append(messages, state.history)
-    state.Streaming(reader: _, completion:, remaining: _) -> {
-      let chat.Completion(thinking:, content:, tool_calls:) = completion
-      let message = chat.AssistantMessage(thinking:, text: content, tool_calls:)
-      [message, ..history]
-    }
-    state.Executing(_calls) -> history
+  let history = loop.history(state.agent) |> list.reverse
+  let messages = case state.status, loop.state(state.agent) {
+    state.Streaming(..),
+      loop.Running(loop.Run(_, loop.Turn(_, loop.Generating(partial))))
+    -> [chat.from_completion(partial), ..history]
+    _, _ -> history
   }
   let length = list.length(messages)
   list.index_map(messages, fn(message, i) { #(length - i, message) })

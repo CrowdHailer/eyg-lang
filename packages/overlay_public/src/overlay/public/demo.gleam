@@ -1,8 +1,10 @@
 import gleam/dict
+import gleam/option.{Some}
 import oas/generator/utils
 import ogre/origin
 import overlay/llm/chat
 import overlay/llm/tool
+import overlay/session
 import overlay/web/context
 import overlay/web/state
 
@@ -11,21 +13,27 @@ fn config() -> state.Config {
 }
 
 pub fn state() {
-  state.State(..state.new(config()), history: [
-    chat.ToolResultMessage(tool_call_id: "abc", text: "5", images: []),
-    chat.AssistantMessage(
-      thinking: "",
-      text: "Thats a really long and interesting question I will start by looking into the details and running a script to access all the files",
-      tool_calls: [run_code("abc", "!int_add(1, 2)")],
-    ),
-    chat.UserMessage(
-      text: "Hello
-
-1. one
-2. three",
-      images: [],
-    ),
-  ])
+  let assert #(agent, Some(session.Fetch(id))) =
+    session.update(
+      session.new(),
+      session.Prompt("Hello\n\n1. one\n2. three"),
+      0,
+    )
+  let completion =
+    chat.Completion("", "I’ll check the sum by running a script.", [
+      run_code("abc", "!int_add(1, 2)"),
+    ])
+  let assert #(agent, Some(session.Execute(key, _))) =
+    session.update(agent, session.Completed(id, Ok(completion)), 1)
+  let assert #(agent, Some(session.Fetch(next))) =
+    session.update(agent, session.Returned(key, tool.Return("3", [])), 2)
+  let #(agent, _) =
+    session.update(
+      agent,
+      session.Completed(next, Ok(chat.Completion("", "The sum is 3.", []))),
+      3,
+    )
+  state.State(..state.new(config()), agent:)
 }
 
 fn run_code(id, code) {

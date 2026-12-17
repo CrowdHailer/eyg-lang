@@ -10,10 +10,12 @@ import gleam/string
 import midas/continuation
 import ogre/origin
 import overlay/agent
+import overlay/langfuse
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/provider/ollama
 import overlay/llm/tool
+import overlay/session as loop
 import overlay/web/context
 import overlay/web/provider_setup
 import overlay/web/tools
@@ -32,7 +34,7 @@ pub type State {
     context_source: context.Source,
     context: context.Status,
     status: AgentStatus,
-    history: List(chat.Message(tool.Call)),
+    agent: loop.Session,
     input: String,
     input_error: Option(String),
     origin: origin.Origin,
@@ -44,12 +46,8 @@ pub type State {
 
 pub type AgentStatus {
   Waiting
-  Asking(messages: List(chat.Message(tool.Call)))
-  Streaming(
-    reader: system.Reader,
-    completion: chat.Completion(tool.Call),
-    remaining: BitArray,
-  )
+  Asking
+  Streaming(reader: system.Reader, remaining: BitArray)
   Executing(calls: tools.Calls)
 }
 
@@ -68,7 +66,7 @@ pub fn new(config: Config) -> State {
     context_source: context,
     context: status,
     status: Waiting,
-    history: [],
+    agent: loop.new(),
     input: "",
     input_error: None,
     origin: origin,
@@ -114,6 +112,7 @@ pub type Message {
   ProviderSetupMessage(provider_setup.Message)
   UserUpdatedInput(String)
   UserSubmittedPrompt
+  QueueInput(loop.Queue)
   LlmStartedStreaming(reader: system.Reader)
   LlmStreamedCompletion(
     completions: List(chat.Completion(tool.Call)),
@@ -157,6 +156,15 @@ pub fn update(
       let state = State(..state, input:)
       #(state, [])
     }
+    QueueInput(queue) ->
+      case loop.state(state.agent), string.trim(state.input) {
+        loop.Idle, _ | _, "" -> #(state, [])
+        loop.Running(_), text -> {
+          let #(agent, _) =
+            loop.update(state.agent, loop.Enqueue(queue, text), langfuse.now())
+          #(State(..state, agent:, input: "", input_error: None), [])
+        }
+      }
     UserSubmittedPrompt ->
       case
         state.provider_setup.configured,
@@ -179,10 +187,10 @@ pub fn update(
           case string.trim(state.input) {
             "" -> #(State(..state, input_error: Some("")), [])
             input -> {
-              let message = chat.UserMessage(text: input, images: [])
-              let action = fetch_completion(state, [message])
-              let state = State(..state, status: Asking([message]), input: "")
-              #(state, [action])
+              advance(
+                State(..state, input: "", input_error: None),
+                loop.Prompt(input),
+              )
             }
           }
         }
@@ -192,58 +200,41 @@ pub fn update(
           #(state, [])
         }
       }
-    LlmStartedStreaming(reader) -> {
+    LlmStartedStreaming(reader) ->
       case state.status {
-        Asking(messages) -> {
-          let history = list.append(messages, state.history)
-
-          let state =
-            State(
-              ..state,
-              status: Streaming(reader, chat.fresh(), <<>>),
-              history:,
-            )
-          let action = stream_next_chunk(state.llm.provider, reader, <<>>)
-          #(state, [action])
-        }
+        Asking -> #(State(..state, status: Streaming(reader, <<>>)), [
+          stream_next_chunk(state.llm.provider, reader, <<>>),
+        ])
         _ -> #(state, [])
       }
-    }
-    LlmStreamedCompletion(new, remaining) -> {
-      case state.status {
-        Streaming(reader:, completion:, remaining: _) -> {
-          let completion = chat.append_chunks(completion, new)
-          let state =
-            State(..state, status: Streaming(reader:, completion:, remaining:))
-          let action = stream_next_chunk(state.llm.provider, reader, remaining)
-          #(state, [action])
+    LlmStreamedCompletion(new, remaining) ->
+      case state.status, loop.state(state.agent) {
+        Streaming(reader, _), loop.Running(run) -> {
+          let agent =
+            list.fold(new, state.agent, fn(agent, chunk) {
+              loop.update(agent, loop.Chunk(run.turn.id, chunk), langfuse.now()).0
+            })
+          #(State(..state, agent:, status: Streaming(reader, remaining)), [
+            stream_next_chunk(state.llm.provider, reader, remaining),
+          ])
         }
-        _ -> #(state, [])
+        _, _ -> #(state, [])
       }
-    }
-    LlmStreamFinished(Ok(Nil)) -> {
-      case state.status {
-        Streaming(reader: _, completion:, remaining: _) -> {
-          let message = chat.from_completion(completion)
-          let history = [message, ..state.history]
-
-          let state = State(..state, history:)
-          case completion.tool_calls {
-            [] -> #(State(..state, status: Waiting), [])
-            calls -> {
-              current_context(state)
-              |> tools.execute_all(calls)
-              |> run_effects_if_any_remain_to_do(state)
-            }
-          }
-        }
-        _ -> #(state, [])
+    LlmStreamFinished(result) ->
+      case state.status, loop.state(state.agent), result {
+        Streaming(..),
+          loop.Running(loop.Run(_, loop.Turn(id, loop.Generating(partial)))),
+          Ok(Nil)
+        -> advance(state, loop.Completed(id, Ok(partial)))
+        Asking, loop.Running(run), Error(reason)
+        | Streaming(..), loop.Running(run), Error(reason)
+        ->
+          advance(
+            State(..state, input_error: Some(reason)),
+            loop.Completed(run.turn.id, Error(reason)),
+          )
+        _, _, _ -> #(state, [])
       }
-    }
-    LlmStreamFinished(Error(reason)) -> {
-      let state = State(..state, status: Waiting, input_error: Some(reason))
-      #(state, [])
-    }
     UserClickedExpand(index) -> {
       let expanded = set.insert(state.expanded, index)
       #(State(..state, expanded:), [])
@@ -332,20 +323,35 @@ fn run_effects_if_any_remain_to_do(return, state: State) {
   let #(state, cache_effects) = flush(state)
   let effects = list.append(cache_effects, effects)
 
-  // I think here we do the switch on pulling. 
-  let #(status, effects) = case tools.all_returns(calls) {
-    Error(Nil) -> #(Executing(calls), effects)
-    Ok(messages) -> #(Asking(messages), [
-      fetch_completion(state, messages),
-      ..effects
-    ])
+  case tools.all_returns(calls), loop.state(state.agent) {
+    Ok([chat.ToolResultMessage(_, text, images)]),
+      loop.Running(loop.Run(_, loop.Turn(_, loop.Executing(id, _, _))))
+    -> {
+      let #(state, next) =
+        advance(state, loop.Returned(id, tool.Return(text, images)))
+      #(state, list.append(effects, next))
+    }
+    _, _ -> #(State(..state, status: Executing(calls)), effects)
   }
-
-  #(State(..state, status:), effects)
 }
 
-fn fetch_completion(state, messages) {
-  use response <- system.FetchStreamResponse(completion_request(state, messages))
+fn advance(state: State, message) {
+  let #(agent, action) = loop.update(state.agent, message, langfuse.now())
+  let state = State(..state, agent:)
+  case action {
+    None -> #(State(..state, status: Waiting), [])
+    Some(loop.Fetch(_)) -> #(State(..state, status: Asking), [
+      fetch_completion(state),
+    ])
+    Some(loop.Execute(_, call)) ->
+      current_context(state)
+      |> tools.execute_all([call])
+      |> run_effects_if_any_remain_to_do(state)
+  }
+}
+
+fn fetch_completion(state) {
+  use response <- system.FetchStreamResponse(completion_request(state))
 
   case response {
     Ok(Response(200, body:, ..)) -> LlmStartedStreaming(body)
@@ -374,7 +380,7 @@ fn stream_next_chunk(provider, reader, remaining) {
   |> system.Done
 }
 
-fn completion_request(state: State, messages: List(chat.Message(tool.Call))) {
+fn completion_request(state: State) {
   let context =
     provider.Context(
       system_prompt: agent.system_prompt(
@@ -384,6 +390,6 @@ fn completion_request(state: State, messages: List(chat.Message(tool.Call))) {
       ),
       tools: agent.tools(),
     )
-  let history = list.append(messages, state.history) |> list.reverse
+  let history = loop.history(state.agent)
   provider.stream_completion_request(state.llm, context, history)
 }
