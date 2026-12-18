@@ -1,0 +1,95 @@
+import cloud/compute
+import cloud/compute/agent_session as owner
+import cloud/compute/ephemeral
+import cloud/helpers
+import gleam/erlang/process
+import gleam/option.{None, Some}
+import overlay/agent
+import overlay/chat
+import overlay/llm/chat as llm
+import reki
+import touch_grass/harness/computer
+import touch_grass/policy
+
+fn config(name) {
+  let context = helpers.context()
+  let assert Ok(box) = compute.create_named_box(context, name)
+  ephemeral.Config(
+    context,
+    helpers.hub(),
+    box.id,
+    policy.unrestricted(computer.effects()),
+  )
+}
+
+fn wait(handle, cursor, n) {
+  let page = owner.poll(handle, cursor)
+  case page.status {
+    owner.Running if n > 0 -> {
+      process.sleep(10)
+      wait(handle, cursor, n - 1)
+    }
+    _ -> page
+  }
+}
+
+pub fn session_owner_test() {
+  let config = config("home")
+  let assert Ok(registry) = reki.start(reki.new())
+  let started = process.new_subject()
+  let seen = process.new_subject()
+  let model = fn(thread, emit) {
+    case thread {
+      [llm.UserMessage("go", _)] -> {
+        emit(llm.Completion("", "stream", []))
+        let gate = process.new_subject()
+        process.send(started, gate)
+        let assert Ok(Nil) = process.receive(gate, 5000)
+        Ok(
+          llm.Completion("", "streamed", [
+            agent.run_code("a", "!int_add(40, 1)"),
+            agent.run_code("b", "let _ = perform Sleep(10)\n!int_add(41, 1)"),
+          ]),
+        )
+      }
+      _ -> {
+        process.send(seen, thread)
+        Ok(llm.Completion("", "end", []))
+      }
+    }
+  }
+  let open = fn() {
+    owner.open(registry.data, "session", config, model, fn() { Ok(chat.new()) })
+  }
+  let assert Ok(handle) = open()
+  assert open() == Ok(handle)
+  assert owner.prompt(handle, "go")
+  let assert Ok(gate) = process.receive(started, 5000)
+  assert owner.follow_up(handle, "later")
+  assert owner.prompt(handle, "now")
+  let page = owner.poll(handle, 0)
+  assert owner.Running == page.status
+  assert [llm.UserMessage("go", [])] == page.run
+  assert Some(llm.Completion("", "stream", [])) == page.partial
+  assert ["now"] == page.steering
+  assert ["later"] == page.follow_ups
+
+  process.send(gate, Nil)
+  let assert Ok([
+    _,
+    _,
+    llm.ToolResultMessage("a", "41", _),
+    llm.ToolResultMessage("b", "42", _),
+    llm.UserMessage("now", _),
+  ]) = process.receive(seen, 5000)
+  let assert Ok([_, _, _, _, _, _, llm.UserMessage("later", _)]) =
+    process.receive(seen, 5000)
+  let done = wait(handle, 0, 100)
+  assert owner.Ready == done.status
+  assert 8 == done.cursor
+  assert [] == done.run
+  assert None == done.partial
+  let assert [llm.UserMessage("go", _), ..] = done.history
+  assert [] == owner.poll(handle, done.cursor).history
+  owner.close(handle)
+}
