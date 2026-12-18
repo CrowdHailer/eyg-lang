@@ -145,3 +145,24 @@ pub fn invalid_and_valid_tool_calls_test() {
     completion.ToolResultMessage("add", "3", []),
   ] = thread
 }
+
+pub fn unexpected_replies_are_ignored_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
+  // No tool is running.
+  assert #(state, []) == chat.from_evaluation(state, 1, "12:30")
+
+  let call = agent.run_code("call1", "perform Now({})")
+  let response = completion.Completion("", "", [call])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.ExecuteCode(ref, _)] = actions
+  // A tool is running, not the model.
+  assert #(state, []) == chat.from_llm(state, Ok(response))
+  // No tool has this reference.
+  assert #(state, []) == chat.from_evaluation(state, ref + 1, "12:30")
+
+  let #(state, actions) = chat.from_evaluation(state, ref, "12:30")
+  let assert [agent.CompleteAfter(..)] = actions
+  // The result was already received.
+  assert #(state, []) == chat.from_evaluation(state, ref, "12:30")
+}

@@ -309,8 +309,8 @@ pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
         })
       progress(turn, response, calls, [])
     }
-    Thinking, Processed(_, _) -> todo
-    Working(..), Thought(_) -> todo
+    // A reply that does not belong to the current turn is late or repeated.
+    Thinking, Processed(..) | Working(..), Thought(_) -> TurnContinue(turn, [])
   }
 }
 
