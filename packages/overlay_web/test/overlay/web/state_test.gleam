@@ -578,6 +578,7 @@ fn with_call(completion: chat.Completion(tool.Call), call) {
   chat.Completion(..completion, tool_calls:)
 }
 
+// TODO reuse from core overlay
 fn run_code(id, code) {
   tool.Call(
     id:,
