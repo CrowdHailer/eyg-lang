@@ -77,7 +77,7 @@ pub fn execute(
     input,
     config,
     computer.effects(),
-    rule_mapping,
+    harness_computer.policy_spec(),
     state,
   ))
   use session <- system.try(result)
@@ -101,7 +101,7 @@ pub fn setup(
   input: source.Input,
   config: config.Config,
   harness: interface.Harness(harness_computer.Effect, source.Location),
-  rule_mapping: List(#(String, policy.Rule)),
+  policy_spec,
   state: execute.State,
 ) -> system.Effect(
   #(Result(Session(harness_computer.Effect), String), execute.State),
@@ -113,15 +113,12 @@ pub fn setup(
   use code <- try(code, state)
   use source <- try(source.parse_input(code, input), state)
 
-  // The harness bound with the rules
-  let agent_harness = policy.match_rules(harness, rule_mapping)
-
   let context =
     infer.pure()
     // The policy is evaluated outside the policy and can access any effect
     |> infer.with_effects(interface.types(harness))
   let #(expected, context_type, bindings) =
-    overlay_config.type_(agent_harness, context.level, context.bindings)
+    overlay_config.type_(policy_spec, context.level, context.bindings)
   let context =
     infer.Context(..context, bindings:)
     |> infer.with_expected_type(expected)
@@ -148,7 +145,7 @@ pub fn setup(
   use #(result, state) <- system.then(execute.block(source, [], state))
   case result {
     Ok(#(Some(user_config), _)) ->
-      case overlay_config.cast(user_config, agent_harness) {
+      case overlay_config.cast(user_config, policy_spec) {
         Ok(user_config) -> {
           let session =
             Session(
@@ -157,7 +154,7 @@ pub fn setup(
                 system_prompt: agent.system_prompt(
                   config.client.origin,
                   // use the agent harness because the prompt should talk about effects that can't be used
-                  list.map(agent_harness, pair.first),
+                  list.map(policy_spec, pair.first),
                   user_config.readme,
                 ),
                 tools: agent.tools(),
@@ -442,30 +439,3 @@ fn type_check(session: Session(_), source, eyg_state) {
   ))
   errors
 }
-
-// Only deterministic computations over supplied values bypass policy.
-// Randomness and process termination are observable effects, even without file IO.
-pub const rule_mapping = [
-  #("AppendFile", policy.PolicyField("append_file")),
-  #("CreateKey", policy.PolicyField("create_key")),
-  #("CWD", policy.PolicyField("cwd")),
-  #("DecodeJSON", policy.Unchecked),
-  #("DeleteFile", policy.PolicyField("delete_file")),
-  #("Env", policy.PolicyField("env")),
-  #("Exit", policy.PolicyField("exit")),
-  #("EYGParse", policy.Unchecked),
-  #("Fetch", policy.PolicyField("fetch")),
-  #("Flip", policy.PolicyField("flip")),
-  #("Hash", policy.Unchecked),
-  #("MakeDirectory", policy.PolicyField("make_directory")),
-  #("Now", policy.PolicyField("now")),
-  #("Random", policy.PolicyField("random")),
-  #("ReadDirectory", policy.PolicyField("read_directory")),
-  #("ReadFile", policy.PolicyField("read_file")),
-  #("Sign", policy.Unchecked),
-  #("Sleep", policy.PolicyField("sleep")),
-  #("StandardError", policy.PolicyField("standard_error")),
-  #("StandardIn", policy.PolicyField("standard_in")),
-  #("StandardOut", policy.PolicyField("standard_out")),
-  #("WriteFile", policy.PolicyField("write_file")),
-]

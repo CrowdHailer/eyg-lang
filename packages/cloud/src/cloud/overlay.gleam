@@ -15,7 +15,6 @@ import overlay/llm/provider
 import overlay/llm/tool
 import overlay/tools/run
 import touch_grass/harness/computer
-import touch_grass/policy
 import unixfs/mfs
 
 /// Everything about an agent session that is fixed when it starts.
@@ -30,8 +29,7 @@ pub type Session {
 
 pub fn setup(hub: origin.Origin, llm: provider.Llm) -> Session {
   let effects =
-    computer.effects()
-    |> policy.match_rules(execute.rules)
+    computer.policy_spec()
     |> list.map(fn(rule) { rule.0 })
   let provider_context =
     provider.Context(

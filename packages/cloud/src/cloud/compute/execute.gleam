@@ -67,32 +67,6 @@ pub type State {
 pub type Policy =
   policy.Policy(computer.Effect, source.Location)
 
-pub const rules = [
-  #("AppendFile", policy.PolicyField("append_file")),
-  #("CWD", policy.PolicyField("cwd")),
-  #("DecodeJSON", policy.Unchecked),
-  #("DeleteFile", policy.PolicyField("delete_file")),
-  #("Env", policy.PolicyField("env")),
-  #("Fetch", policy.PolicyField("fetch")),
-  #("Flip", policy.PolicyField("flip")),
-  #("Hash", policy.Unchecked),
-  #("MakeDirectory", policy.PolicyField("make_directory")),
-  #("Now", policy.PolicyField("now")),
-  #("Random", policy.PolicyField("random")),
-  #("ReadDirectory", policy.PolicyField("read_directory")),
-  #("ReadFile", policy.PolicyField("read_file")),
-  #("Sleep", policy.PolicyField("sleep")),
-  #("StandardError", policy.PolicyField("standard_error")),
-  #("StandardOut", policy.PolicyField("standard_out")),
-  #("WriteFile", policy.PolicyField("write_file")),
-]
-
-pub fn template() -> List(
-  #(interface.Interface(computer.Effect, a), policy.Rule),
-) {
-  policy.match_rules(computer.effects(), rules)
-}
-
 pub fn load_policy(
   code: String,
   origin: source.Origin,

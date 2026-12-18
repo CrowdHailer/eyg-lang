@@ -1,5 +1,4 @@
 import cloud/compute/box
-import cloud/compute/execute
 import cloud/storage
 import eyg/interpreter/evaluation
 import gleam/bit_array
@@ -25,7 +24,7 @@ pub fn load_policy(context, box, name) {
   let assert Ok(code) = bit_array.to_string(bytes)
   let assert Ok(source) =
     source.parse(code, source.Host("/_box/policies/" <> name))
-  let rules = policy.match_rules(computer.effects(), execute.rules)
+  let rules = computer.policy_spec()
   let assert Ok(policy) = loop(policy.prepare_source(source, rules))
   let assert Ok(policy) = policy
   policy

@@ -13,7 +13,6 @@ import gleam/result
 import gleam/string
 import touch_grass/harness/computer
 import touch_grass/interface
-import touch_grass/policy
 import touch_grass/source
 
 pub type Checked =
@@ -51,7 +50,7 @@ pub fn prepare_returning(
 fn prepare_function(code, event_type, return_type, state) {
   use source <- result.try(source.parse(code, source.Inline))
   let effects =
-    policy.match_rules(computer.effects(), execute.rules)
+    computer.policy_spec()
     |> list.map(fn(rule) { rule.0 })
     |> interface.types
   let base =

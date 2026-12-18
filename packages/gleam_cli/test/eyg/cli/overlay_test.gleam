@@ -112,7 +112,7 @@ let path_gate = " <> path_gate <> "
       source.File("/project/lib/agent.eyg"),
       helpers.config,
       computer.effects() |> interface.take(list.map(rules, fn(rule) { rule.0 })),
-      rules,
+      policy.match_rules(computer.effects(), rules),
       helpers.state(),
     )
     |> sandbox.run(sandbox)

@@ -15,6 +15,7 @@ import touch_grass/file_system/append_file
 import touch_grass/file_system/read_file
 import touch_grass/file_system/write_file
 import touch_grass/interface
+import touch_grass/policy
 
 /// The case effect requested before any processing.
 /// 
@@ -80,3 +81,35 @@ pub fn effects() -> interface.Harness(Effect, meta) {
     tg.write_file() |> tg.map(WriteFile),
   ]
 }
+
+/// The shape and types of the policy rules for the interface
+pub fn policy_spec() -> List(#(interface.Interface(Effect, a), policy.Rule)) {
+  policy.match_rules(effects(), rule_mapping)
+}
+
+// Only deterministic computations over supplied values bypass policy.
+// Randomness and process termination are observable effects, even without file IO.
+const rule_mapping = [
+  #("AppendFile", policy.PolicyField("append_file")),
+  #("CreateKey", policy.PolicyField("create_key")),
+  #("CWD", policy.PolicyField("cwd")),
+  #("DecodeJSON", policy.Unchecked),
+  #("DeleteFile", policy.PolicyField("delete_file")),
+  #("Env", policy.PolicyField("env")),
+  #("Exit", policy.PolicyField("exit")),
+  #("EYGParse", policy.Unchecked),
+  #("Fetch", policy.PolicyField("fetch")),
+  #("Flip", policy.PolicyField("flip")),
+  #("Hash", policy.Unchecked),
+  #("MakeDirectory", policy.PolicyField("make_directory")),
+  #("Now", policy.PolicyField("now")),
+  #("Random", policy.PolicyField("random")),
+  #("ReadDirectory", policy.PolicyField("read_directory")),
+  #("ReadFile", policy.PolicyField("read_file")),
+  #("Sign", policy.Unchecked),
+  #("Sleep", policy.PolicyField("sleep")),
+  #("StandardError", policy.PolicyField("standard_error")),
+  #("StandardIn", policy.PolicyField("standard_in")),
+  #("StandardOut", policy.PolicyField("standard_out")),
+  #("WriteFile", policy.PolicyField("write_file")),
+]
