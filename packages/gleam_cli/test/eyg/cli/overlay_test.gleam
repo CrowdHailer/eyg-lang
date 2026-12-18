@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{Some}
 import loam/sandbox
 import loam/system
+import overlay/agent
 import overlay/chat
 import overlay/llm/chat as llm
 import overlay/llm/provider
@@ -252,4 +253,23 @@ pub fn cli_tool_loop_test() {
       llm.UserMessage("sum", _),
     ] = agent.history
   })
+}
+
+pub fn cli_failed_completion_test() {
+  let #(config, state) = ollama_session(False)
+  let sandbox =
+    sandbox.with_network(
+      sandbox.sandbox(),
+      fn(_request, n) { #(reply(500, "overloaded"), n) },
+      Nil,
+    )
+  let assert Ok(#(agent, actions)) = chat.prompt(chat.new(), "sum")
+  let assert #(sandbox.Returned(#(agent, _)), _) =
+    overlay.inner_loop(config, state, agent, actions)
+    |> sandbox.run(sandbox)
+  let assert chat.Failed(..) = agent.status
+  // The next prompt continues without the failed message.
+  let assert Ok(#(_agent, [agent.CompleteAfter(thread:, ..)])) =
+    chat.prompt(agent, "sum again")
+  assert [llm.UserMessage("sum again", [])] == thread
 }
