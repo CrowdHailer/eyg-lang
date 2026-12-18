@@ -9,6 +9,13 @@ This module is solves for usecases which would be handled by `find`, `ls` and `g
 The module does not implement all options found in `find` or `grep`.
 EYG is an expressive language and it is easy to compose this module with others for printing output.
 
+If you want to run these examples, take care of the directory you run them
+in. The examples import `../eyg_packages/fs/index.eyg`, and a relative import
+resolves from the directory of the source expression. That means these snippets
+expect to run from a directory one level below the repository root, or you can
+replace the import with a hub reference. See
+[file resolution](/guides/file-resolution).
+
 ## List all file paths
 
 Get the file paths for all files under the root.
