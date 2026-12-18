@@ -211,6 +211,7 @@ pub type TurnStatus {
   Working(response: chat.Completion(tool.Call), calls: List(RunningToolCall))
 }
 
+/// `code` is empty for a call that could not be decoded.
 pub type RunningToolCall {
   RunningToolCall(id: String, code: String, execution: ToolExecution)
 }
@@ -270,7 +271,7 @@ pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
 // The agent will know that it is running EYG code, therefor it can accept can use types such as ir.Node(source.Location)
 // All execution will be done by the caller, there can be different logic on fetching dependencies sync/async
 
-pub fn turn_handle(turn, message) -> TurnStep {
+pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
   let Turn(prompt:, position:, status:) = turn
   case status, message {
     Thinking, Thought(Ok(completion)) ->
@@ -283,14 +284,17 @@ pub fn turn_handle(turn, message) -> TurnStep {
               case prepare_tool_call(call) {
                 Ok(#(id, EvaluateStringCode(code))) -> #(
                   RunningToolCall(id, code, Processing(ref)),
-                  ExecuteCode(ref, code),
+                  [ExecuteCode(ref, code)],
                 )
-                Error(_) -> todo
+                // The model is told why the call failed, nothing is executed.
+                Error(reason) -> #(
+                  RunningToolCall(call.id, "", Finished(reason)),
+                  [],
+                )
               }
             })
             |> list.unzip
-          let turn = Turn(..turn, status: Working(completion, calls))
-          TurnContinue(turn:, actions:)
+          progress(turn, completion, calls, list.flatten(actions))
         }
       }
     Thinking, Thought(Error(_)) -> todo
@@ -303,14 +307,18 @@ pub fn turn_handle(turn, message) -> TurnStep {
             _ -> call
           }
         })
-      case finished(calls, []) {
-        Ok(results) -> TurnEnd(prompt, response, results)
-        Error(Nil) ->
-          TurnContinue(Turn(..turn, status: Working(response, calls)), [])
-      }
+      progress(turn, response, calls, [])
     }
     Thinking, Processed(_, _) -> todo
     Working(..), Thought(_) -> todo
+  }
+}
+
+fn progress(turn: Turn, response, calls, actions) {
+  case finished(calls, []) {
+    Ok(results) -> TurnEnd(turn.prompt, response, results)
+    Error(Nil) ->
+      TurnContinue(Turn(..turn, status: Working(response, calls)), actions)
   }
 }
 
@@ -323,20 +331,11 @@ fn finished(calls, acc) {
   }
 }
 
-fn prepare_tool_call(
-  call: tool.Call,
-) -> Result(#(String, ToolCall), chat.Message(tool.Call)) {
+fn prepare_tool_call(call: tool.Call) -> Result(#(String, ToolCall), String) {
   let tool.FunctionCall(name:, arguments:) = call.function
   case cast_tool_call(name, arguments) {
     Ok(decoded) -> Ok(#(call.id, decoded))
-    Error(reason) ->
-      Error(
-        chat.ToolResultMessage(
-          tool_call_id: call.id,
-          text: describe_failure(reason, name, arguments),
-          images: [],
-        ),
-      )
+    Error(reason) -> Error(describe_failure(reason, name, arguments))
   }
 }
 

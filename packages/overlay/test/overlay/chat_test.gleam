@@ -1,5 +1,7 @@
+import gleam/dict
 import overlay/agent
 import overlay/chat
+import overlay/llm/tool
 
 // TODO move llm/chat -> llm and keep chat as an interaction patten
 import overlay/llm/chat as completion
@@ -106,4 +108,40 @@ pub fn parallel_tool_calls_test() {
       completion.ToolResultMessage("subtract", "-1", []),
     ]
     == thread
+}
+
+pub fn invalid_tool_call_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Search")
+  let search = tool.Call("s1", tool.FunctionCall("search", dict.new()))
+  let response = completion.Completion("", "", [search])
+  let #(_state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [
+    _,
+    _,
+    completion.ToolResultMessage(
+      "s1",
+      "Failed to call tool `search` it is not setup.",
+      [],
+    ),
+  ] = thread
+}
+
+pub fn invalid_and_valid_tool_calls_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Search and add")
+  let search = tool.Call("s1", tool.FunctionCall("search", dict.new()))
+  let add = agent.run_code("add", "!int_add(1, 2)")
+  let response = completion.Completion("", "", [search, add])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.ExecuteCode(ref, "!int_add(1, 2)")] = actions
+  let #(_state, actions) = chat.from_evaluation(state, ref, "3")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [
+    _,
+    _,
+    completion.ToolResultMessage("s1", _, []),
+    completion.ToolResultMessage("add", "3", []),
+  ] = thread
 }
