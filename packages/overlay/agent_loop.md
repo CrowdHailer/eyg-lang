@@ -66,3 +66,24 @@ The [adapter](src/overlay/ag_ui.gleam) accepts a final text user message, perfor
 The example keeps chats by thread ID in memory and sends one content event per completed reply.
 It is a local subset with no authentication, client-side tools, state synchronization or thread eviction.
 Use a fresh run ID for each request.
+
+## Cloud
+
+The [session owner](../cloud/src/cloud/compute/agent_session.gleam) is one actor per session that holds the chat.
+Each completion and tool call runs in a monitored worker, so the mailbox stays free for input and polls while a request blocks, and a crashed worker fails only its request.
+Each tool call is evaluated in a fresh scope.
+
+Readers poll with a `Cursor` and receive the completed history after it, the run in progress, the partial completion and any queued input.
+Only completed history is stored. A restored owner starts with a new epoch; a page with `replace` set tells a reader to drop what it has and start again.
+
+To try it with the local cloud services and a scripted model, run these commands from `packages/cloud`.
+
+```sh
+bun examples/ollama.mjs
+```
+
+In another shell run
+
+```sh
+(set -a; source .env.local; set +a; gleam run -m agent_demo)
+```
