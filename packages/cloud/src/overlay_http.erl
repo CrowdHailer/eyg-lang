@@ -1,7 +1,8 @@
 %% gleam_httpc buffers responses. Use OTP's asynchronous stream for model
 %% requests, folding chunks in the request worker, never the session actor.
 %% A generation can stream for a long time, so the only time limit is on
-%% inactivity between chunks.
+%% inactivity between chunks. httpc hands over a chunk of a chunked response
+%% when the next one starts, so deltas can lag by one chunk.
 -module(overlay_http).
 -export([post/5]).
 
