@@ -224,3 +224,40 @@ pub fn follow_up_when_ready_test() {
   let assert [agent.CompleteAfter(thread:)] = actions
   assert [completion.UserMessage("Say hi", [])] == thread
 }
+
+pub fn retry_failed_completion_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Say hi")
+  let #(state, actions) = chat.from_llm(state, Error("rate limited"))
+  assert [] == actions
+  let assert chat.Failed(reason: "rate limited", ..) = state.status
+
+  let #(state, actions) = chat.retry(state)
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [completion.UserMessage("Say hi", [])] == thread
+  let #(state, _actions) =
+    chat.from_llm(state, Ok(completion.Completion("", "Hello", [])))
+  assert chat.Ready == state.status
+}
+
+pub fn prompt_after_failure_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
+  let call = agent.run_code("call1", "perform Now({})")
+  let response = completion.Completion("", "", [call])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.ExecuteCode(ref, _)] = actions
+  let #(state, _actions) = chat.from_evaluation(state, ref, "12:30")
+  let #(state, _actions) = chat.from_llm(state, Error("offline"))
+
+  // Turns that completed are kept, the failed request is not repeated.
+  let assert Ok(#(_state, actions)) = chat.prompt(state, "Try again")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("What is the time", []),
+      completion.AssistantMessage("", "", [call]),
+      completion.ToolResultMessage("call1", "12:30", []),
+      completion.UserMessage("Try again", []),
+    ]
+    == thread
+}
