@@ -331,3 +331,33 @@ pub fn long_tool_result_is_bounded_test() {
   assert text == agent.tool_result_text(log)
   assert string.length(text) < 30_000
 }
+
+pub fn messages_and_queued_input_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
+  assert [completion.UserMessage("What is the time", [])]
+    == chat.messages(state)
+  let call = agent.run_code("call1", "perform Now({})")
+  let #(state, actions) =
+    reply(state, Ok(completion.Completion("", "", [call])))
+  let assert [agent.ExecuteCode(ref, _)] = actions
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "In Paris")
+  let assert Ok(#(state, _actions)) = chat.follow_up(state, "Thanks")
+  assert ["In Paris"] == chat.steering(state)
+  assert ["Thanks"] == chat.follow_ups(state)
+  assert [
+      completion.AssistantMessage("", "", [call]),
+      completion.UserMessage("What is the time", []),
+    ]
+    == chat.messages(state)
+
+  let #(state, _actions) = chat.from_evaluation(state, ref, "12:30")
+  assert [] == chat.steering(state)
+  assert [
+      completion.UserMessage("In Paris", []),
+      completion.ToolResultMessage("call1", "12:30", []),
+      completion.AssistantMessage("", "", [call]),
+      completion.UserMessage("What is the time", []),
+    ]
+    == chat.messages(state)
+}

@@ -367,11 +367,9 @@ pub fn run_retry(run: Run) -> #(Run, RunAction) {
   #(Run(..run, turn:), action)
 }
 
-/// Stop the run, returning the messages to keep in reverse order.
-/// The prompt of the current turn is kept, as is a response with tool calls.
-/// Providers expect a result for every call so unfinished calls are recorded
-/// as interrupted. Steering that was not delivered is dropped.
-pub fn run_abort(run: Run) -> chat.History {
+/// The messages of the run so far in reverse order. The prompt and the
+/// response of the current turn are included, its tool results are not.
+pub fn run_messages(run: Run) -> chat.History {
   let Run(prior:, turn:, ..) = run
   let prior = case turn.prompt {
     Some(prompt) -> [chat.UserMessage(prompt, []), ..prior]
@@ -379,7 +377,19 @@ pub fn run_abort(run: Run) -> chat.History {
   }
   case turn.status {
     Thinking -> prior
-    Working(response:, calls:) -> {
+    Working(response:, ..) -> [chat.from_completion(response), ..prior]
+  }
+}
+
+/// Stop the run, returning the messages to keep in reverse order.
+/// The prompt of the current turn is kept, as is a response with tool calls.
+/// Providers expect a result for every call so unfinished calls are recorded
+/// as interrupted. Steering that was not delivered is dropped.
+pub fn run_abort(run: Run) -> chat.History {
+  let messages = run_messages(run)
+  case run.turn.status {
+    Thinking -> messages
+    Working(calls:, ..) -> {
       let results =
         list.map(calls, fn(call) {
           let text = case call.execution {
@@ -388,10 +398,7 @@ pub fn run_abort(run: Run) -> chat.History {
           }
           chat.ToolResultMessage(call.id, text, [])
         })
-      list.append(list.reverse(results), [
-        chat.from_completion(response),
-        ..prior
-      ])
+      list.append(list.reverse(results), messages)
     }
   }
 }
