@@ -261,3 +261,38 @@ pub fn prompt_after_failure_test() {
     ]
     == thread
 }
+
+pub fn abort_running_tools_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Add and wait")
+  let add = agent.run_code("add", "!int_add(1, 2)")
+  let wait = agent.run_code("wait", "perform Sleep(1000)")
+  let response = completion.Completion("", "", [add, wait])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.ExecuteCode(first, _), agent.ExecuteCode(second, _)] =
+    actions
+  let #(state, _actions) = chat.from_evaluation(state, first, "3")
+  let assert Ok(#(state, _actions)) = chat.follow_up(state, "Then stop")
+
+  let state = chat.abort(state)
+  assert chat.Ready == state.status
+  // A late result is ignored.
+  assert #(state, []) == chat.from_evaluation(state, second, "{}")
+  let assert Ok(#(_state, actions)) = chat.prompt(state, "Why stop?")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("Add and wait", []),
+      completion.AssistantMessage("", "", [add, wait]),
+      completion.ToolResultMessage("add", "3", []),
+      completion.ToolResultMessage("wait", "Interrupted; outcome unknown", []),
+      completion.UserMessage("Why stop?", []),
+    ]
+    == thread
+}
+
+pub fn abort_while_thinking_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Say hi")
+  let state = chat.abort(state)
+  assert [completion.UserMessage("Say hi", [])] == state.history
+}
