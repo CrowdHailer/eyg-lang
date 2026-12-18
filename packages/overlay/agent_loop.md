@@ -41,6 +41,11 @@ Its offline model runs the prompt as code and its executor echoes the source.
 To use a provider send it the thread from `CompleteAfter`.
 To evaluate code run the source under your host's policy.
 
+## Hosts
+
+The [CLI](../gleam_cli/src/eyg/cli/overlay.gleam) performs actions in order in `inner_loop`, owns ANSI styling and reports a failed run before reading the next prompt.
+The [web component](../overlay_web/src/overlay/web/state.gleam) streams completions and shows the partial text until it is passed to the chat. It runs a batch of tool calls together and returns each result as it finishes. While busy, Enter steers and Alt+Enter queues a follow-up.
+
 ## AG-UI
 
 For a local [AG-UI](https://docs.ag-ui.com) server run these commands from `packages/overlay`.
