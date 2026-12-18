@@ -118,3 +118,46 @@ pub fn crashed_model_fails_the_run_test() {
     == page.history
   owner.close(handle)
 }
+
+pub fn abort_running_tool_test() {
+  let config = config("abort")
+  let assert Ok(registry) = reki.start(reki.new())
+  let model = fn(thread, _emit) {
+    case thread {
+      [llm.UserMessage("wait", _)] ->
+        Ok(
+          llm.Completion("", "", [
+            agent.run_code("slow", "perform Sleep(60000)"),
+          ]),
+        )
+      _ -> Ok(llm.Completion("", "done", []))
+    }
+  }
+  let assert Ok(handle) =
+    owner.open(registry.data, "abort", config, model, fn() { Ok(chat.new()) })
+  assert !owner.abort(handle)
+  assert owner.prompt(handle, "wait")
+  let _ = wait_for_run(handle, 100)
+  assert owner.abort(handle)
+  let page = owner.poll(handle, 0)
+  assert owner.Ready == page.status
+  let assert [
+    llm.UserMessage("wait", []),
+    llm.AssistantMessage(..),
+    llm.ToolResultMessage("slow", "Interrupted; outcome unknown", []),
+  ] = page.history
+  owner.close(handle)
+}
+
+/// Wait until the model has asked for a tool call.
+fn wait_for_run(handle, n) {
+  let page = owner.poll(handle, 0)
+  case page.run {
+    [_, _] -> page
+    _ if n > 0 -> {
+      process.sleep(10)
+      wait_for_run(handle, n - 1)
+    }
+    _ -> panic as "no tool call"
+  }
+}
