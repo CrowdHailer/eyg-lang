@@ -746,3 +746,25 @@ pub fn package_context_test() {
   let assert [chat.ToolResultMessage("abc", response, [])] = returned(state)
   assert "hi" == response
 }
+
+pub fn parallel_tool_calls_test() {
+  let completion =
+    chat_completion("")
+    |> with_code("alert", "perform Alert(\"Hello World\")")
+    |> with_code("add", "!int_add(2, 3)")
+  let state = streaming(init_default(), completion)
+  let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
+  // The addition has finished but the chat waits for the whole batch.
+  let assert state.Executing([call]) = state.status
+  let assert tools.Handling(..) = call.call
+  let assert [system.Alert("Hello World", resume:)] = actions
+
+  let assert system.Done(message) = resume()
+  let #(state, actions) = state.update(state, message)
+  assert [
+      chat.ToolResultMessage("alert", "{}", []),
+      chat.ToolResultMessage("add", "5", []),
+    ]
+    == returned(state)
+  let assert [system.FetchStreamResponse(..)] = actions
+}
