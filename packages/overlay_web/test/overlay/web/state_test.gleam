@@ -14,6 +14,8 @@ import gleam/string
 import multiformats/cid/v1
 import oas/generator/utils
 import ogre/origin
+import overlay/agent
+import overlay/chat as overlay_chat
 import overlay/helpers.{init, init_default, new_reader, submit_first_prompt}
 import overlay/llm/chat
 import overlay/llm/tool
@@ -81,8 +83,9 @@ pub fn submitting_empty_input_fails_test() {
 
 pub fn submit_prompt_test() {
   let #(state, actions) = submit_first_prompt("hello")
-  assert state.Asking([chat.UserMessage("hello", [])]) == state.status
-  assert [] == state.history
+  let assert state.Asking(_) = state.status
+  assert [chat.UserMessage("hello", [])] == overlay_chat.messages(state.chat)
+  assert [] == state.chat.history
 
   let assert [system.FetchStreamResponse(request, resume)] = actions
   assert "eyg.test" == request.host
@@ -101,8 +104,8 @@ pub fn submit_prompt_test() {
       |> Ok,
     )
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_r, _, _) = state.status
-  let assert [message] = state.history
+  let assert state.Streaming(..) = state.status
+  let assert [message] = overlay_chat.messages(state.chat)
   assert chat.UserMessage(text: "hello", images: []) == message
 
   let assert [system.ReadChunk(_reader, resume)] = actions
@@ -111,25 +114,21 @@ pub fn submit_prompt_test() {
     resume(Ok(Some(helpers.ollama_chunk_encode("Hi there"))))
 
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_r, _, _) = state.status
+  let assert state.Streaming(..) = state.status
   let assert [system.ReadChunk(_, resume)] = actions
   let assert system.Done(message) = resume(Ok(None))
 
   let #(state, actions) = state.update(state, message)
   assert state.Waiting == state.status
   assert "" == state.input
-  let assert [llm_message, _message] = state.history
+  let assert [llm_message, _message] = state.chat.history
   assert chat.AssistantMessage("", "Hi there", []) == llm_message
   assert [] == actions
 }
 
 pub fn cant_submit_if_busy_test() {
-  let state =
-    State(
-      ..init_default(),
-      status: state.Asking([chat.UserMessage("Hi there", [])]),
-      input: "something",
-    )
+  let #(state, _actions) = submit_first_prompt("Hi there")
+  let state = State(..state, input: "something")
   let #(state, actions) = state.update(state, state.UserSubmittedPrompt)
   let assert Some(_) = state.input_error
   assert [] == actions
@@ -179,7 +178,7 @@ pub fn preserves_partial_stream_chunks_test() {
   let first = bit_array.from_string("{\"message\":{\"content\":\"Hi")
   let assert system.Done(message) = resume(Ok(Some(first)))
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(_, completion, remaining) = state.status
+  let assert state.Streaming(completion:, remaining:, ..) = state.status
   assert "" == completion.content
   assert first == remaining
   let assert [system.ReadChunk(_reader, resume)] = actions
@@ -187,7 +186,7 @@ pub fn preserves_partial_stream_chunks_test() {
   let second = bit_array.from_string(" there\"}}\n")
   let assert system.Done(message) = resume(Ok(Some(second)))
   let #(state, _actions) = state.update(state, message)
-  let assert state.Streaming(_, completion, <<>>) = state.status
+  let assert state.Streaming(completion:, remaining: <<>>, ..) = state.status
   assert "Hi there" == completion.content
 }
 
@@ -223,13 +222,13 @@ pub fn stream_finished_while_not_streaming_test() {
 pub fn eval_response_from_llm_test() {
   let id = "abc"
   let code = "!int_add(2, 3)"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert state.Asking([chat.ToolResultMessage(id, "5", [])]) == state.status
+  assert [chat.ToolResultMessage(id, "5", [])] == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", "5") == message
 }
@@ -237,14 +236,14 @@ pub fn eval_response_from_llm_test() {
 pub fn eval_error_test() {
   let id = "abc"
   let code = "x"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert state.Asking([chat.ToolResultMessage(id, "missing variable 'x'", [])])
-    == state.status
+  assert [chat.ToolResultMessage(id, "missing variable 'x'", [])]
+    == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", "missing variable 'x'") == message
 }
@@ -252,13 +251,13 @@ pub fn eval_error_test() {
 pub fn eval_aborted_test() {
   let id = "abc"
   let code = "perform Abort(\"STOP\")"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert state.Asking([chat.ToolResultMessage(id, "STOP", [])]) == state.status
+  assert [chat.ToolResultMessage(id, "STOP", [])] == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", "STOP") == message
 }
@@ -266,31 +265,31 @@ pub fn eval_aborted_test() {
 pub fn side_effect_test() {
   let id = "abc"
   let code = "perform Alert(\"Hello World\")"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
   let assert state.Executing([call]) = state.status
-  assert id == call.id
   let assert tools.Handling(..) = call.call
   let assert [system.Alert("Hello World", resume:)] = actions
   let assert system.Done(message) = resume()
   let #(state, actions) = state.update(state, message)
-  assert state.Asking([chat.ToolResultMessage(id, "{}", [])]) == state.status
+  assert [chat.ToolResultMessage(id, "{}", [])] == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", "{}") == message
 }
 
 pub fn synchronous_effect_resumes_the_program_test() {
-  let status =
-    chat_completion("")
-    |> with_code("abc", "let _ = perform Random(1) 5")
-    |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(
+      init_default(),
+      chat_completion("")
+        |> with_code("abc", "let _ = perform Random(1) 5"),
+    )
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert state.Asking([chat.ToolResultMessage("abc", "5", [])]) == state.status
+  assert [chat.ToolResultMessage("abc", "5", [])] == returned(state)
   let assert [system.FetchStreamResponse(..)] = actions
 }
 
@@ -303,8 +302,8 @@ pub fn module_remains_in_context_for_second_tool_call_test() {
 
   let first_id = "first"
   let code = "!int_add(" <> ref <> ", 1)"
-  let status = chat_completion("") |> with_code(first_id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(first_id, code))
 
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
   let assert state.Executing([call]) = state.status
@@ -319,19 +318,17 @@ pub fn module_remains_in_context_for_second_tool_call_test() {
       state,
       state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(ir.integer(43)))),
     )
-  assert state.Asking([chat.ToolResultMessage(first_id, "44", [])])
-    == state.status
+  assert [chat.ToolResultMessage(first_id, "44", [])] == returned(state)
   // fetch completion
   let assert [_] = actions
 
   let second_id = "second"
   let code = "!int_add(" <> ref <> ", 10)"
-  let status = chat_completion("") |> with_code(second_id, code) |> streaming
-  let state = State(..state, status:)
+  let state =
+    streaming(state, chat_completion("") |> with_code(second_id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
 
-  assert state.Asking([chat.ToolResultMessage(second_id, "53", [])])
-    == state.status
+  assert [chat.ToolResultMessage(second_id, "53", [])] == returned(state)
   let assert [system.FetchStreamResponse(..)] = actions
 }
 
@@ -357,10 +354,11 @@ pub fn module_lookup_failure_test() {
     )
   let id = "abc"
   let code = "!int_add(#" <> v1.to_string(cid) <> ", 1)"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, _) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  let assert [chat.AssistantMessage(tool_calls: [call], ..)] = state.history
+  let assert [chat.AssistantMessage(tool_calls: [call], ..), _prompt] =
+    overlay_chat.messages(state.chat)
   assert id == call.id
 
   let #(state, _actions) =
@@ -370,8 +368,8 @@ pub fn module_lookup_failure_test() {
     )
 
   // asking is only the new messages
-  let assert state.Asking(messages) = state.status
-  let assert [chat.ToolResultMessage(tool_call_id:, text:, images:)] = messages
+  let assert [chat.ToolResultMessage(tool_call_id:, text:, images:)] =
+    returned(state)
   assert id == tool_call_id
   assert "missing reference #bafyreigdmqpykrgxyahdnfmfzmc5j4bkwci6wf6fkdbapq7hfpmg2j3yqy"
     == text
@@ -385,8 +383,8 @@ pub fn invalid_module_is_reported_to_llm_test() {
     )
   let id = "abc"
   let code = "!int_add(#" <> v1.to_string(cid) <> ", 1)"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, _) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
 
   let #(state, actions) =
@@ -395,16 +393,16 @@ pub fn invalid_module_is_reported_to_llm_test() {
       state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(ir.vacant()))),
     )
 
-  assert state.Asking([
+  assert [
       chat.ToolResultMessage(
         id,
         "missing reference #bafyreigdmqpykrgxyahdnfmfzmc5j4bkwci6wf6fkdbapq7hfpmg2j3yqy",
         [],
       ),
-    ])
-    == state.status
+    ]
+    == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #(
       "tool",
@@ -420,8 +418,11 @@ pub fn invalid_module_is_reported_to_llm_test() {
 pub fn unknown_package_pulls_cache_test() {
   let id = "abc"
   let code = "@foo"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default() |> helpers.pulled([]), status:)
+  let state =
+    streaming(
+      init_default() |> helpers.pulled([]),
+      chat_completion("") |> with_code(id, code),
+    )
 
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
   let assert [system.Fetch(request:, resume: _)] = actions
@@ -444,10 +445,10 @@ pub fn unknown_package_pulls_cache_test() {
   assert "/modules/" <> v1.to_string(cid) == request.path
   let message = state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(source)))
   let #(state, actions) = state.update(state, message)
-  assert state.Asking([chat.ToolResultMessage(id, int.to_string(number), [])])
-    == state.status
+  assert [chat.ToolResultMessage(id, int.to_string(number), [])]
+    == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", int.to_string(number)) == message
 }
@@ -462,8 +463,11 @@ pub fn unknown_version_pulls_cache_test() {
   let release = ir.Release("foo", 1, cid)
   let id = "abc"
   let code = "@foo:2"
-  let status = chat_completion("") |> with_code(id, code) |> streaming
-  let state = State(..init_default() |> helpers.pulled([release]), status:)
+  let state =
+    streaming(
+      init_default() |> helpers.pulled([release]),
+      chat_completion("") |> with_code(id, code),
+    )
   assert cache.Pulled == state.cache.cursor_status
 
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
@@ -486,10 +490,10 @@ pub fn unknown_version_pulls_cache_test() {
   assert "/modules/" <> v1.to_string(cid) == request.path
   let message = state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(source)))
   let #(state, actions) = state.update(state, message)
-  assert state.Asking([chat.ToolResultMessage(id, int.to_string(number), [])])
-    == state.status
+  assert [chat.ToolResultMessage(id, int.to_string(number), [])]
+    == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   assert #("tool", int.to_string(number)) == message
 }
@@ -517,18 +521,17 @@ fn archive_entry(release: publisher.Entry, cursor: Int) {
 
 pub fn invalid_source_code_test() {
   let id = "abc"
-  let status = chat_completion("") |> with_code(id, "$") |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code(id, "$"))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  let assert state.Asking([
-    chat.ToolResultMessage(tool_call_id:, text:, images:),
-  ]) = state.status
+  let assert [chat.ToolResultMessage(tool_call_id:, text:, images:)] =
+    returned(state)
   assert id == tool_call_id
   assert "invalid character '$' at position 0" == text
   assert [] == images
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   let assert #("tool", "invalid character '$' at position 0") = message
 }
@@ -543,24 +546,47 @@ pub fn malformed_tool_arguments_test() {
         arguments: dict.from_list([#("not_code", utils.String("unused"))]),
       ),
     )
-  let status = chat_completion("") |> with_call(call) |> streaming
-  let state = State(..init_default(), status:)
+  let state = streaming(init_default(), chat_completion("") |> with_call(call))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  let assert state.Asking([
-    chat.ToolResultMessage(tool_call_id:, text:, images:),
-  ]) = state.status
+  let assert [chat.ToolResultMessage(tool_call_id:, text:, images:)] =
+    returned(state)
   assert id == tool_call_id
   assert string.contains(text, "code")
   assert [] == images
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
-  let assert Ok([_system, _agent_message, message]) =
+  let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
   let assert #("tool", _) = message
 }
 
-fn streaming(completion) {
-  state.Streaming(reader: new_reader([], Ok(Nil)), completion:, remaining: <<>>)
+/// Start a run in `model`, if there is none, and answer the completion it
+/// asks for with a stream of `completion` that has been read to the end.
+fn streaming(model: state.State, completion) -> state.State {
+  let model = case model.status {
+    state.Asking(..) -> model
+    _ -> {
+      let assert Ok(#(conversation, [agent.CompleteAfter(ref:, ..)])) =
+        overlay_chat.prompt(model.chat, "go")
+      State(..model, chat: conversation, status: state.Asking(ref))
+    }
+  }
+  let assert state.Asking(ref) = model.status
+  let reader = new_reader([], Ok(Nil))
+  State(..model, status: state.Streaming(ref, reader, completion, <<>>))
+}
+
+/// The tool results sent with the completion request in progress.
+fn returned(model: state.State) {
+  let assert state.Asking(..) = model.status
+  overlay_chat.messages(model.chat)
+  |> list.take_while(fn(message) {
+    case message {
+      chat.ToolResultMessage(..) -> True
+      _ -> False
+    }
+  })
+  |> list.reverse
 }
 
 fn chat_completion(content) {
@@ -568,7 +594,7 @@ fn chat_completion(content) {
 }
 
 fn with_code(completion: chat.Completion(tool.Call), id, code) {
-  let call = run_code(id, code)
+  let call = agent.run_code(id, code)
 
   with_call(completion, call)
 }
@@ -578,43 +604,30 @@ fn with_call(completion: chat.Completion(tool.Call), call) {
   chat.Completion(..completion, tool_calls:)
 }
 
-// TODO reuse from core overlay
-fn run_code(id, code) {
-  tool.Call(
-    id:,
-    function: tool.FunctionCall(
-      name: "run",
-      arguments: dict.from_list([
-        #("code", utils.String(code)),
-      ]),
-    ),
-  )
-}
-
 pub fn printed_output_is_returned_to_the_agent_test() {
   let code =
     "let _ = perform Print(\"first\") let _ = perform Print(\"second\") 5"
-  let status = chat_completion("") |> with_code("abc", code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code("abc", code))
   let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert state.Asking([
+  assert [
       chat.ToolResultMessage("abc", "Output:\nfirstsecond\nResult:\n5", []),
-    ])
-    == state.status
+    ]
+    == returned(state)
 }
 
 pub fn printing_before_an_effect_suspends_test() {
   let code = "let _ = perform Print(\"before\") perform Alert(\"hi\")"
-  let status = chat_completion("") |> with_code("abc", code) |> streaming
-  let state = State(..init_default(), status:)
+  let state =
+    streaming(init_default(), chat_completion("") |> with_code("abc", code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
   let assert [system.Alert("hi", resume:)] = actions
   let assert system.Done(message) = resume()
   let #(state, _actions) = state.update(state, message)
-  assert state.Asking([
+  assert [
       chat.ToolResultMessage("abc", "Output:\nbefore\nResult:\n{}", []),
-    ])
-    == state.status
+    ]
+    == returned(state)
 }
 
 pub fn incorrect_release_cache_test() {
@@ -622,32 +635,37 @@ pub fn incorrect_release_cache_test() {
   let cid = helpers.cid_from_tree(source)
   let release = ir.Release("foo", 1, cid)
   let code = "@foo:1:" <> v1.to_string(dag_json.vacant_cid)
-  let status = chat_completion("") |> with_code("abc", code) |> streaming
-  let state = State(..init_default() |> helpers.pulled([release]), status:)
+  let state =
+    streaming(
+      init_default() |> helpers.pulled([release]),
+      chat_completion("") |> with_code("abc", code),
+    )
   assert cache.Pulled == state.cache.cursor_status
 
   let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
 
-  assert state.Asking([
+  assert [
       chat.ToolResultMessage(
         "abc",
         "missing reference @foo:1:baguqeerar6vyjqns54f63oywkgsjsnrcnuiixwgrik2iovsp7mdr6wplmsma",
         [],
       ),
-    ])
-    == state.status
+    ]
+    == returned(state)
 }
 
 pub fn default_context_is_in_scope_test() {
   let code = "context.readme"
-  let status = chat_completion("") |> with_code("abc", code) |> streaming
-  let state = State(..init_default() |> helpers.pulled([]), status:)
+  let state =
+    streaming(
+      init_default() |> helpers.pulled([]),
+      chat_completion("") |> with_code("abc", code),
+    )
   assert cache.Pulled == state.cache.cursor_status
 
   let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
 
-  let assert state.Asking([chat.ToolResultMessage("abc", response, [])]) =
-    state.status
+  let assert [chat.ToolResultMessage("abc", response, [])] = returned(state)
   assert string.contains(response, "overlay agent")
 }
 
@@ -722,11 +740,9 @@ pub fn package_context_test() {
   assert "hi" == context.readme(state.context)
 
   // The loaded module, and not the default, is in scope for the agent
-  let status =
-    chat_completion("") |> with_code("abc", "context.readme") |> streaming
-  let #(state, _actions) =
-    state.update(State(..state, status:), state.LlmStreamFinished(Ok(Nil)))
-  let assert state.Asking([chat.ToolResultMessage("abc", response, [])]) =
-    state.status
+  let state =
+    streaming(state, chat_completion("") |> with_code("abc", "context.readme"))
+  let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
+  let assert [chat.ToolResultMessage("abc", response, [])] = returned(state)
   assert "hi" == response
 }
