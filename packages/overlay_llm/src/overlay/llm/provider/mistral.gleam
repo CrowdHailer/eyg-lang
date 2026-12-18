@@ -10,6 +10,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import midas/continuation.{type Continuation as K}
 import oas/generator/utils
 import ogre/origin
 import overlay/llm/chat
@@ -19,6 +20,11 @@ import overlay/llm/tool
 
 pub type Config {
   Config(api_key: String)
+}
+
+pub fn map(config: Config, lookup: fn(String) -> K(t, String)) -> K(t, Config) {
+  use api_key <- continuation.map(lookup(config.api_key))
+  Config(api_key:)
 }
 
 const origin = origin.Origin(http.Https, "api.mistral.ai", None)

@@ -13,6 +13,13 @@ pub type Provider {
   Mistral(mistral.Config)
 }
 
+pub fn map(provider, lookup) {
+  case provider {
+    Ollama(config) -> continuation.map(ollama.map(config, lookup), Ollama)
+    Mistral(config) -> continuation.map(mistral.map(config, lookup), Mistral)
+  }
+}
+
 pub type Llm {
   Llm(provider: Provider, model: String)
 }

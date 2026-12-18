@@ -9,6 +9,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import midas/continuation.{type Continuation as K}
 import oas/generator/utils
 import ogre/origin
 import overlay/llm/chat
@@ -18,6 +19,17 @@ import overlay/llm/tool
 
 pub type Config {
   Config(origin: origin.Origin, api_key: Option(String))
+}
+
+// use continuation or provider/effect
+pub fn map(config: Config, lookup: fn(String) -> K(t, String)) -> K(t, Config) {
+  case config.api_key {
+    None -> continuation.return(config)
+    Some(key) -> {
+      use api_key <- continuation.map(lookup(key))
+      Config(..config, api_key: Some(api_key))
+    }
+  }
 }
 
 /// Default configuration for Ollama running locally on the same machine
