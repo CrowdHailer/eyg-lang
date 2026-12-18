@@ -8,6 +8,7 @@ import cloud/compute/terminal
 import eyg/analysis/type_/binding/debug
 import gleam/dict.{type Dict}
 import gleam/erlang/process
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
@@ -38,12 +39,24 @@ pub type Status {
   Failed(reason: String)
 }
 
+/// A count of the completed messages a reader has, from one owner.
+/// Every owner, including one restored after a restart, has a new epoch.
+pub type Cursor {
+  Cursor(epoch: Int, index: Int)
+}
+
+/// Read from the beginning.
+pub const start = Cursor(0, 0)
+
 /// `history` holds the completed messages after the reader's cursor and
 /// `run` the messages of the run in progress, both oldest first.
+/// When `replace` is true the cursor was from another owner, history starts
+/// from the beginning and replaces what the reader has.
 /// `partial` is the completion streaming for the current turn.
 pub type Page {
   Page(
-    cursor: Int,
+    cursor: Cursor,
+    replace: Bool,
     history: List(llm.Message(tool.Call)),
     run: List(llm.Message(tool.Call)),
     partial: Option(Completion),
@@ -61,7 +74,7 @@ type Request {
 
 pub opaque type Message {
   Input(Request, process.Subject(Bool))
-  Poll(Int, process.Subject(Page))
+  Poll(Cursor, process.Subject(Page))
   Streamed(Int, Completion)
   Generated(Int, Result(Completion, String))
   Evaluated(process.Pid, ephemeral.Reply)
@@ -77,6 +90,7 @@ type Task {
 type State {
   State(
     self: Handle,
+    epoch: Int,
     config: ephemeral.Config,
     model: Model,
     chat: chat.Chat,
@@ -105,7 +119,8 @@ pub fn open(
               process.new_selector()
               |> process.select(self)
               |> process.select_monitors(WorkerDown)
-            State(self, config, model, loaded, None, dict.new())
+            let epoch = int.random(1_000_000_000) + 1
+            State(self, epoch, config, model, loaded, None, dict.new())
             |> actor.initialised
             |> actor.selecting(selector)
             |> actor.returning(self)
@@ -143,8 +158,8 @@ fn input(owner, request) {
   process.call(owner, 5000, Input(request, _))
 }
 
-/// Read what happened after `cursor`, a number of completed messages.
-/// Start from zero and replace the cursor with the page's.
+/// Read what happened after `cursor`.
+/// Start from `start` and replace the cursor with the page's.
 pub fn poll(owner, cursor) {
   process.call(owner, 5000, Poll(cursor, _))
 }
@@ -234,10 +249,15 @@ fn send(w: State, sent) {
   }
 }
 
-fn page(w: State, cursor) {
+fn page(w: State, cursor: Cursor) {
   let completed = list.length(w.chat.history)
+  let replace = cursor.epoch != w.epoch
+  let index = case replace {
+    True -> 0
+    False -> cursor.index
+  }
   let history =
-    list.take(w.chat.history, completed - cursor)
+    list.take(w.chat.history, completed - index)
     |> list.reverse
   let messages = chat.messages(w.chat)
   let run =
@@ -249,7 +269,8 @@ fn page(w: State, cursor) {
     chat.Failed(reason:, ..) -> Failed(reason)
   }
   Page(
-    cursor: completed,
+    cursor: Cursor(w.epoch, completed),
+    replace:,
     history:,
     run:,
     partial: option.map(w.partial, fn(partial) { partial.1 }),

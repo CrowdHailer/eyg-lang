@@ -73,7 +73,7 @@ pub fn session_owner_test() {
   let assert Ok(gate) = process.receive(started, 5000)
   assert owner.follow_up(handle, "later")
   assert owner.prompt(handle, "now")
-  let page = owner.poll(handle, 0)
+  let page = owner.poll(handle, owner.start)
   assert owner.Running == page.status
   assert [llm.UserMessage("go", [])] == page.run
   assert Some(llm.Completion("", "stream", [])) == page.partial
@@ -90,9 +90,9 @@ pub fn session_owner_test() {
   ]) = process.receive(seen, 5000)
   let assert Ok([_, _, _, _, _, _, llm.UserMessage("later", _)]) =
     process.receive(seen, 5000)
-  let done = wait(handle, 0, 100)
+  let done = wait(handle, owner.start, 100)
   assert owner.Ready == done.status
-  assert 8 == done.cursor
+  assert 8 == done.cursor.index
   assert [] == done.run
   assert None == done.partial
   let assert [llm.UserMessage("go", _), ..] = done.history
@@ -112,13 +112,13 @@ pub fn crashed_model_fails_the_run_test() {
   let assert Ok(handle) =
     owner.open(registry.data, "crash", config, model, fn() { Ok(chat.new()) })
   assert owner.prompt(handle, "crash")
-  let page = wait(handle, 0, 100)
+  let page = wait(handle, owner.start, 100)
   let assert owner.Failed(reason) = page.status
   assert reason != ""
 
   // The session survives and continues.
   assert owner.prompt(handle, "again")
-  let page = wait(handle, 0, 100)
+  let page = wait(handle, owner.start, 100)
   assert owner.Ready == page.status
   assert [llm.UserMessage("again", []), llm.AssistantMessage("", "fine", [])]
     == page.history
@@ -145,7 +145,7 @@ pub fn abort_running_tool_test() {
   assert owner.prompt(handle, "wait")
   let _ = wait_for_run(handle, 100)
   assert owner.abort(handle)
-  let page = owner.poll(handle, 0)
+  let page = owner.poll(handle, owner.start)
   assert owner.Ready == page.status
   let assert [
     llm.UserMessage("wait", []),
@@ -157,7 +157,7 @@ pub fn abort_running_tool_test() {
 
 /// Wait until the model has asked for a tool call.
 fn wait_for_run(handle, n) {
-  let page = owner.poll(handle, 0)
+  let page = owner.poll(handle, owner.start)
   case page.run {
     [_, _] -> page
     _ if n > 0 -> {
@@ -179,7 +179,7 @@ pub fn restart_from_postgres_test() {
   let assert Ok(first) =
     owner.open(registry.data, "restart", config, model, fn() { Ok(chat.new()) })
   assert owner.prompt(first, "remember 42")
-  let page = wait(first, 0, 100)
+  let page = wait(first, owner.start, 100)
   owner.close(first)
 
   // A writer stores each completed message, the row key is its index.
@@ -218,7 +218,12 @@ pub fn restart_from_postgres_test() {
   let assert Ok(registry) = reki.start(reki.new())
   let assert Ok(second) =
     owner.open(registry.data, "restart", config, model, load)
-  assert [] == owner.poll(second, page.cursor).history
+  // A reader from before the restart is told to start again.
+  let restored = owner.poll(second, page.cursor)
+  assert restored.replace
+  assert page.history == restored.history
+  assert [] == owner.poll(second, restored.cursor).history
+  assert !owner.poll(second, restored.cursor).replace
   assert owner.prompt(second, "what number?")
   let assert Ok(_) = process.receive(seen, 1000)
   let assert Ok([
@@ -226,6 +231,6 @@ pub fn restart_from_postgres_test() {
     llm.AssistantMessage("", "noted", []),
     llm.UserMessage("what number?", []),
   ]) = process.receive(seen, 1000)
-  assert owner.Ready == wait(second, page.cursor, 100).status
+  assert owner.Ready == wait(second, restored.cursor, 100).status
   owner.close(second)
 }

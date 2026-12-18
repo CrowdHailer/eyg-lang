@@ -43,10 +43,7 @@ pub fn main() {
   let page = poll(handle, 0, None, False)
   assert owner.Ready == page.status
   io.println(
-    "Completed history: "
-    <> int.to_string(page.cursor)
-    <> " messages, next poll from "
-    <> int.to_string(page.cursor),
+    "Completed history: " <> int.to_string(page.cursor.index) <> " messages",
   )
   owner.close(handle)
 }
@@ -54,7 +51,7 @@ pub fn main() {
 /// Print each message once and the partial completion as it grows.
 /// Queue a follow-up and steering after the first delta.
 fn poll(handle, printed, partial: Option(llm.Completion(_)), queued) {
-  let page = owner.poll(handle, 0)
+  let page = owner.poll(handle, owner.start)
   let messages = list.append(page.history, page.run)
   list.drop(messages, printed) |> list.each(fn(message) { describe(message) })
   let partial = case page.partial, partial {
