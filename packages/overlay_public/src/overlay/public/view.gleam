@@ -7,7 +7,8 @@ import lustre/element
 import lustre/element/html as h
 import lustre/event
 import oas/generator/utils
-import overlay/llm/chat
+import overlay/chat
+import overlay/llm/chat as llm
 import overlay/llm/tool
 import overlay/public/cache_status
 import overlay/public/input
@@ -19,7 +20,11 @@ import pamphlet/lustre
 import splitter
 
 pub fn render(model: state.State) {
-  // let state = demo()
+  // While the agent runs, submitting steers it and a follow up waits.
+  let follow_up = case model.chat.status {
+    chat.Running(..) -> Some(state.UserQueuedFollowUp)
+    chat.Ready | chat.Failed(..) -> None
+  }
   let messages = view.messages(model)
   h.div([a.class("layout")], [
     h.div([a.class("chat")], [
@@ -49,11 +54,16 @@ pub fn render(model: state.State) {
         None -> element.none()
       },
       cache_status.render(model),
+      element.fragment(list.append(
+        queued(chat.steering(model.chat), "Steering"),
+        queued(chat.follow_ups(model.chat), "Follow-up"),
+      )),
       input.render(
         model.input,
         "Ask anything...",
         state.UserUpdatedInput,
         state.UserSubmittedPrompt,
+        follow_up,
         state.Ignore,
       ),
     ]),
@@ -108,11 +118,11 @@ fn context_dot(status, description) {
   )
 }
 
-fn render_chat(message: #(Int, chat.Message(tool.Call)), expanded) {
+fn render_chat(message: #(Int, llm.Message(tool.Call)), expanded) {
   let #(index, message) = message
   let expand = set.contains(expanded, index)
   case message {
-    chat.UserMessage(text:, images: _) -> {
+    llm.UserMessage(text:, images: _) -> {
       let #(_front, doc) = pamphlet.parse(text)
       [
         h.div([a.class("message user")], [
@@ -120,7 +130,7 @@ fn render_chat(message: #(Int, chat.Message(tool.Call)), expanded) {
         ]),
       ]
     }
-    chat.AssistantMessage(thinking:, text:, tool_calls:) -> {
+    llm.AssistantMessage(thinking:, text:, tool_calls:) -> {
       let #(_front, doc) = pamphlet.parse(text)
       [
         case thinking {
@@ -181,7 +191,7 @@ fn render_chat(message: #(Int, chat.Message(tool.Call)), expanded) {
       ]
       |> list.reverse
     }
-    chat.ToolResultMessage(tool_call_id: _, text:, images: _) -> [
+    llm.ToolResultMessage(tool_call_id: _, text:, images: _) -> [
       case expand {
         True ->
           h.div(
@@ -211,4 +221,10 @@ fn first_line(text) {
     splitter.new(["\r\n", "\n"])
     |> splitter.split(text)
   pre
+}
+
+fn queued(messages, label) {
+  list.map(messages, fn(text) {
+    h.div([], [h.strong([], [h.text(label <> " · ")]), h.text(text)])
+  })
 }
