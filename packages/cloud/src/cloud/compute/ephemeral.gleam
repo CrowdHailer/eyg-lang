@@ -1,7 +1,5 @@
-//// Copy check from terminal
-//// Rename terminal to durable, mark it as a work in progress
-////
-//// What do we do to show the break 
+//// Standalone actor adapter and embeddable terminal. Only do_action
+//// needs access to the box, policy and secrets.
 
 import cloud/compute/box
 import cloud/compute/execute
@@ -21,10 +19,8 @@ import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
-import gleam/pair
 import gleam/result
 import morph/analysis
-import morph/repl/history
 import ogre/origin
 import overlay/agent
 import reki
@@ -82,7 +78,7 @@ pub fn attach(
 }
 
 pub fn start(
-  id: String,
+  _id: String,
   box_id: String,
   context: storage.Context,
   hub: origin.Origin,
@@ -91,18 +87,14 @@ pub fn start(
   actor.new_with_initialiser(2000, fn(self) {
     let state =
       Worker(
-        self:,
-        id:,
-        box_id:,
-        task: None,
-        context:,
-        hub:,
-        policy:,
-        scope: [],
-        history: [],
-        finished: 0,
-        waiting: [],
-        idle_timer: schedule_idle_timeout(self, 0),
+        self,
+        Config(context, hub, box_id, policy),
+        [],
+        None,
+        [],
+        0,
+        [],
+        schedule_idle_timeout(self, 0),
       )
     Ok(actor.initialised(state) |> actor.returning(self))
   })
@@ -171,258 +163,263 @@ fn call_within(
   |> result.replace_error(terminal.WorkerTimeout)
 }
 
-pub type Worker {
-  Worker(
-    self: process.Subject(Message),
-    id: String,
-    box_id: String,
-    task: Option(#(terminal.Task, Segment)),
+pub type Config {
+  Config(
     context: storage.Context,
     hub: origin.Origin,
+    box_id: String,
     policy: execute.Policy,
-    scope: List(#(String, state.Value(source.Location))),
-    history: List(Entry),
+  )
+}
+
+pub type Scope =
+  state.Scope(source.Location)
+
+type Cache =
+  dict.Dict(List(unixfs.Segment), cache.Module(source.Location))
+
+type Value =
+  state.Value(source.Location)
+
+/// The continuation retains only this evaluation. Hosts keep the last
+/// successful scope until Done, so dropping a pending step halts evaluation.
+pub type Step {
+  Rejected(terminal.Error)
+  Done(Scope, Result(String, String))
+  Pending(Action)
+}
+
+pub type Reply {
+  Checked(Result(#(ir.Node(source.Location), Cache), terminal.Error))
+  Performed(Result(Value, state.Reason(source.Location)))
+}
+
+pub type Action {
+  Check(scope: Scope, code: String)
+  Perform(
+    label: String,
+    input: Value,
+    meta: source.Location,
+    scope: Scope,
+    cached: Cache,
+    env: state.Env(source.Location),
+    k: state.Stack(source.Location),
+  )
+}
+
+pub type Response {
+  Immediate(Reply)
+  Deferred(terminals.Action)
+}
+
+pub fn submit(scope: Scope, code: String) -> Step {
+  Pending(Check(scope, code))
+}
+
+pub fn update(step: Step, reply: Reply) -> Step {
+  case step, reply {
+    Pending(Check(..)), Checked(Error(e)) -> Rejected(e)
+    Pending(Check(scope, _)), Checked(Ok(#(source, cached))) ->
+      evaluate(block.execute(source, scope), scope, cached)
+    Pending(Perform(scope:, cached:, env:, k:, ..)), Performed(Ok(value)) ->
+      evaluate(block.resume(value, env, k), scope, cached)
+    Pending(Perform(scope:, meta:, env:, k:, ..)), Performed(Error(reason)) ->
+      Done(scope, Error(execute.describe_debug(#(reason, meta, env, k))))
+    _, _ -> step
+  }
+}
+
+fn evaluate(return, scope, cached) {
+  case return {
+    Ok(#(value, next)) ->
+      Done(
+        next,
+        Ok(value |> option.map(agent.inspect_result) |> option.unwrap("")),
+      )
+    Error(#(break.UnhandledEffect(label, input), meta, env, k)) ->
+      Pending(Perform(label, input, meta, scope, cached, env, k))
+    Error(
+      #(
+        break.UndefinedReference(ir.Relative(location:)),
+        source.Location(origin, _),
+        env,
+        k,
+      ) as debug,
+    ) ->
+      case terminal.relative_value(origin, location, cached) {
+        Ok(value) -> evaluate(block.resume(value, env, k), scope, cached)
+        Error(Nil) -> Done(scope, Error(execute.describe_debug(debug)))
+      }
+    Error(debug) -> Done(scope, Error(execute.describe_debug(debug)))
+  }
+}
+
+pub fn do_action(config: Config, action: Action) -> Response {
+  let Config(context:, hub:, box_id:, policy:) = config
+  case action {
+    Check(scope, code) -> {
+      let checked = {
+        use source <- result.try(terminal.parse_source(code))
+        use #(_, _, root) <- result.try(
+          box.head(context, box_id) |> result.map_error(terminal.BoxError),
+        )
+        let inference =
+          analysis.repl_context(scope, source.1)
+          |> infer.with_effects(interface.types(policy.interfaces(policy)))
+        use cached <- result.map(terminal.check_block(
+          source,
+          inference,
+          root,
+          context,
+        ))
+        #(source, cached)
+      }
+      Immediate(Checked(checked))
+    }
+    Perform(label, input, meta, ..) ->
+      case platform.prepare_effect(policy, label, input, meta) {
+        Error(reason) -> Immediate(Performed(Error(reason)))
+        Ok(platform.Unimplemented) ->
+          Immediate(Performed(Error(break.UnhandledEffect(label, input))))
+        Ok(platform.Wait(action)) -> Deferred(action)
+        Ok(platform.Resume(value)) -> immediate(value)
+        Ok(platform.Secret(name)) ->
+          platform.secret(name, context) |> result.unwrap(v.none()) |> immediate
+        Ok(platform.Mutate(action)) -> {
+          case box.edit_file_latest(context, hub, box_id, action) {
+            Ok(_) -> v.ok(v.unit())
+            Error(reason) -> v.error(v.String(box.describe(reason)))
+          }
+          |> immediate
+        }
+        Ok(platform.FileSystem(query)) -> {
+          case box.head(context, box_id) {
+            Ok(#(_, _, root)) ->
+              case storage.run(context, query(root)) {
+                Ok(Ok(value)) -> v.ok(value)
+                Ok(Error(reason)) ->
+                  v.error(v.String(simplifile.describe_error(reason)))
+                Error(_) -> v.error(v.String("failed to access file system"))
+              }
+            Error(reason) -> v.error(v.String(box.describe(reason)))
+          }
+          |> immediate
+        }
+      }
+  }
+}
+
+fn immediate(value) {
+  Immediate(Performed(Ok(value)))
+}
+
+pub fn received(receipt) {
+  Performed(Ok(terminal.receipt_to_value(receipt)))
+}
+
+type Worker {
+  Worker(
+    self: process.Subject(Message),
+    config: Config,
+    scope: Scope,
+    task: Option(#(process.Pid, String, Step)),
+    history: List(Turn),
     finished: Int,
     waiting: List(process.Subject(Option(Turn))),
     idle_timer: process.Timer,
   )
 }
 
-pub type Segment {
-  Segment(
-    code: String,
-    source: ir.Node(source.Location),
-    cached: dict.Dict(List(unixfs.Segment), cache.Module(source.Location)),
-    effects: List(history.EffectRecord(source.Location)),
-  )
-}
-
-pub type Entry {
-  Entry(
-    code: String,
-    outcome: history.Outcome(source.Location),
-    effects: List(history.EffectRecord(source.Location)),
-    source: ir.Node(source.Location),
-  )
-}
-
-// morph history should be reused
-
-pub fn handle(state: Worker, message: Message) {
-  case message {
-    // Ignore cursor we just send in 0 and return error if busy
-    SubmitCode(reply:, cursor: _, code:) -> {
-      let return = {
-        use Nil <- result.try(case option.is_some(state.task) {
-          False -> Ok(Nil)
-          True -> Error(terminal.Busy)
-        })
-        let Worker(context:, ..) = state
-        use source <- result.try(terminal.parse_source(code))
-        use #(_, _, root) <- result.try(
-          box.head(context, state.box_id)
-          |> result.map_error(terminal.BoxError),
-        )
-        let inference =
-          analysis.repl_context(state.scope, source.1)
-          |> infer.with_effects(
-            interface.types(policy.interfaces(state.policy)),
-          )
-        use cached <- result.try(terminal.check_block(
-          source,
-          inference,
-          root,
-          context,
-        ))
-        let segment = Segment(code:, source:, cached:, effects: [])
-        let state = loop(block.execute(source, state.scope), state, segment)
-        Ok(#(0, state))
+fn drive(worker: Worker, code, step) {
+  case step {
+    Rejected(e) -> #(worker, Error(e))
+    Done(scope, result) -> #(
+      finish(Worker(..worker, scope:), Turn(code, Some(result))),
+      Ok(0),
+    )
+    Pending(action) -> {
+      case do_action(worker.config, action) {
+        Immediate(reply) -> drive(worker, code, update(step, reply))
+        Deferred(effect) -> {
+          let self = worker.self
+          let pid =
+            process.spawn(fn() { terminal.run_action(effect, self, Completed) })
+          #(Worker(..worker, task: Some(#(pid, code, step))), Ok(0))
+        }
       }
-      let result = result.map(return, pair.first)
-      let state = result.map(return, pair.second) |> result.unwrap(state)
+    }
+  }
+}
 
+fn handle(w: Worker, message: Message) {
+  case message {
+    SubmitCode(reply, _, code) -> {
+      let #(w, result) = case w.task {
+        None -> drive(w, code, submit(w.scope, code))
+        Some(_) -> #(w, Error(terminal.Busy))
+      }
       process.send(reply, result)
-      actor.continue(state)
+      actor.continue(w)
     }
-    GetStatus(reply:) -> {
-      let working = option.is_some(state.task)
-      process.send(reply, terminal.Status(working:, head: 0))
-      actor.continue(state)
+    GetStatus(reply) -> {
+      process.send(reply, terminal.Status(option.is_some(w.task), 0))
+      actor.continue(w)
     }
-    GetTurns(reply:, offset:) -> {
-      let pending = case state.task {
-        Some(#(_, segment)) if offset <= state.finished -> [
-          Turn(segment.code, None),
-        ]
+    GetTurns(reply, offset) -> {
+      let pending = case w.task {
+        Some(#(_, code, _)) if offset <= w.finished -> [Turn(code, None)]
         _ -> []
       }
-      // History is newest first; fold only the requested suffix back into order.
-      list.take(state.history, state.finished - offset)
-      |> list.fold(pending, fn(turns, entry) { [turn(entry), ..turns] })
+      list.take(w.history, w.finished - offset)
+      |> list.fold(pending, fn(turns, turn) { [turn, ..turns] })
       |> process.send(reply, _)
-      actor.continue(state)
+      actor.continue(w)
     }
-    Completed(task:, receipt:) -> {
-      case state.task {
-        Some(#(terminal.Task(pid:, env:, k:, cached: _), segment))
-          if pid == task
-        -> {
-          let state = Worker(..state, task: None)
-          let state =
-            terminal.receipt_to_value(receipt)
-            |> block.resume(env, k)
-            |> loop(state, segment)
-          actor.continue(state)
+    Completed(pid, receipt) ->
+      case w.task {
+        Some(#(key, code, step)) if key == pid -> {
+          let next = update(step, received(receipt))
+          actor.continue(drive(Worker(..w, task: None), code, next).0)
         }
-        _ -> actor.continue(state)
+        _ -> actor.continue(w)
       }
-    }
-    Halt(reply:) -> {
-      let state = case state.task {
-        Some(#(_, segment)) ->
-          finish(
-            history.Aborted("halted"),
-            Worker(..state, task: None),
-            segment,
-          )
-        None -> state
+    Halt(reply) -> {
+      let w = case w.task {
+        Some(#(_, code, _)) -> finish(w, Turn(code, Some(Error("halted"))))
+        None -> w
       }
-      // Zero as no particular traking in ephemeral
-      process.send(reply, terminal.Status(working: False, head: 0))
-      actor.continue(state)
+      process.send(reply, terminal.Status(False, 0))
+      actor.continue(w)
     }
     Wait(reply) ->
-      case state.task, state.history {
-        Some(_), _ ->
-          actor.continue(Worker(..state, waiting: [reply, ..state.waiting]))
-        None, [] -> {
-          process.send(reply, None)
-          actor.continue(state)
-        }
-        None, [entry, ..] -> {
-          process.send(reply, Some(turn(entry)))
-          actor.continue(state)
+      case w.task {
+        Some(_) -> actor.continue(Worker(..w, waiting: [reply, ..w.waiting]))
+        None -> {
+          process.send(reply, list.first(w.history) |> option.from_result)
+          actor.continue(w)
         }
       }
-    IdleTimeout(finished) ->
-      case state.task {
-        // Cancellation can race with delivery of an earlier timeout.
-        None if finished == state.finished -> actor.stop()
-        _ -> actor.continue(state)
+    IdleTimeout(n) ->
+      case w.task {
+        None if n == w.finished -> actor.stop()
+        _ -> actor.continue(w)
       }
     Stop -> actor.stop()
   }
 }
 
-fn turn(entry: Entry) {
-  Turn(entry.code, Some(describe(entry.outcome)))
-}
-
-fn describe(outcome) {
-  case outcome {
-    history.Success(value) ->
-      Ok(value |> option.map(agent.inspect_result) |> option.unwrap(""))
-    history.Exception(debug) -> Error(execute.describe_debug(debug))
-    history.Aborted(reason) -> Error(reason)
-  }
-}
-
-/// Public for creating policies
-/// Should be extracted to a version of evaluate on the box
-fn loop(return, state: Worker, segment: Segment) -> Worker {
-  case return {
-    Ok(#(value, scope)) -> {
-      let state = Worker(..state, scope:)
-      history.Success(value)
-      |> finish(state, segment)
-    }
-    Error(#(reason, meta, env, k) as debug) -> {
-      let source.Location(origin, _) = meta
-      case reason {
-        break.UnhandledEffect(label, input) -> {
-          let effect = platform.prepare_effect(state.policy, label, input, meta)
-          case effect {
-            Ok(effect) -> {
-              case effect {
-                platform.Resume(value:) ->
-                  value
-                  |> block.resume(env, k)
-                  |> loop(state, segment)
-                platform.Mutate(action) -> {
-                  let Worker(context:, hub:, box_id:, ..) = state
-                  case box.edit_file_latest(context, hub, box_id, action) {
-                    Ok(_revision) -> v.ok(v.unit())
-                    Error(reason) -> v.error(v.String(box.describe(reason)))
-                  }
-                  |> block.resume(env, k)
-                  |> loop(state, segment)
-                }
-                platform.FileSystem(query) -> {
-                  let Worker(context:, box_id:, ..) = state
-
-                  case box.head(context, box_id) {
-                    Ok(#(_, _, root)) -> {
-                      case storage.run(context, query(root)) {
-                        Ok(Ok(value)) -> v.ok(value)
-                        Ok(Error(reason)) ->
-                          v.error(v.String(simplifile.describe_error(reason)))
-                        Error(_) ->
-                          v.error(v.String("failed to access file system"))
-                      }
-                    }
-                    Error(reason) -> v.error(v.String(box.describe(reason)))
-                  }
-                  |> block.resume(env, k)
-                  |> loop(state, segment)
-                }
-                platform.Wait(action) -> {
-                  let pid =
-                    process.spawn(fn() {
-                      terminal.run_action(action, state.self, Completed)
-                    })
-                  let task =
-                    terminal.Task(pid:, env:, k:, cached: segment.cached)
-                  Worker(..state, task: Some(#(task, segment)))
-                }
-                platform.Secret(name) -> {
-                  platform.secret(name, state.context)
-                  |> result.unwrap(v.none())
-                  |> block.resume(env, k)
-                  |> loop(state, segment)
-                }
-                platform.Unimplemented ->
-                  history.Exception(debug) |> finish(state, segment)
-              }
-            }
-            Error(break) ->
-              history.Exception(#(break, meta, env, k))
-              |> finish(state, segment)
-          }
-        }
-        break.UndefinedReference(ir.Relative(location:)) ->
-          case terminal.relative_value(origin, location, segment.cached) {
-            Ok(value) ->
-              block.resume(value, env, k)
-              |> loop(state, segment)
-            Error(Nil) -> history.Exception(debug) |> finish(state, segment)
-          }
-        _ -> history.Exception(debug) |> finish(state, segment)
-      }
-    }
-  }
-}
-
-fn finish(outcome, state: Worker, segment: Segment) {
-  let Segment(code:, source:, cached: _, effects:) = segment
-
-  let entry = Entry(code:, outcome:, effects:, source:)
-  let history = [entry, ..state.history]
-  // TODO probably should add monitors but not a problem untill many waiters of very long running processes.
-  list.each(state.waiting, process.send(_, Some(turn(entry))))
-  let _ = process.cancel_timer(state.idle_timer)
-  let finished = state.finished + 1
-  let idle_timer = schedule_idle_timeout(state.self, finished)
-  Worker(..state, history:, finished:, waiting: [], idle_timer:)
+fn finish(w: Worker, turn) {
+  list.each(w.waiting, process.send(_, Some(turn)))
+  let _ = process.cancel_timer(w.idle_timer)
+  let finished = w.finished + 1
+  Worker(
+    ..w,
+    task: None,
+    history: [turn, ..w.history],
+    finished:,
+    waiting: [],
+    idle_timer: schedule_idle_timeout(w.self, finished),
+  )
 }
 
 fn schedule_idle_timeout(worker, finished) {
