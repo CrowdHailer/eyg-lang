@@ -119,6 +119,7 @@ pub type Message {
   ProviderSetupMessage(provider_setup.Message)
   UserUpdatedInput(String)
   UserSubmittedPrompt
+  UserQueuedFollowUp
   LlmStartedStreaming(reader: system.Reader)
   LlmStreamedCompletion(
     completions: List(llm.Completion(tool.Call)),
@@ -162,34 +163,8 @@ pub fn update(
       let state = State(..state, input:)
       #(state, [])
     }
-    UserSubmittedPrompt ->
-      case
-        state.provider_setup.configured,
-        state.status,
-        context.loading(state.context)
-      {
-        False, _, _ -> {
-          let provider_setup =
-            provider_setup.require_configuration(state.provider_setup)
-          #(State(..state, provider_setup:), [])
-        }
-        // The readme is part of the system prompt, so a session cannot start
-        // before the context it is for has arrived.
-        True, Waiting, True -> {
-          let state =
-            State(..state, input_error: Some("Context is still loading"))
-          #(state, [])
-        }
-        // While the agent is busy the prompt steers it.
-        True, _, _ -> {
-          case chat.prompt(state.chat, string.trim(state.input)) {
-            Error(Nil) -> #(State(..state, input_error: Some("")), [])
-            Ok(#(conversation, actions)) ->
-              State(..state, chat: conversation, input: "", input_error: None)
-              |> perform(actions)
-          }
-        }
-      }
+    UserSubmittedPrompt -> submit(state, chat.prompt)
+    UserQueuedFollowUp -> submit(state, chat.follow_up)
     LlmStartedStreaming(reader) ->
       case state.status {
         Asking(ref) -> {
@@ -280,6 +255,36 @@ pub fn update(
     }
 
     Ignore -> #(state, [])
+  }
+}
+
+/// Send the input with the chat's prompt or follow up.
+fn submit(state: State, send) {
+  case
+    state.provider_setup.configured,
+    state.status,
+    context.loading(state.context)
+  {
+    False, _, _ -> {
+      let provider_setup =
+        provider_setup.require_configuration(state.provider_setup)
+      #(State(..state, provider_setup:), [])
+    }
+    // The readme is part of the system prompt, so a session cannot start
+    // before the context it is for has arrived.
+    True, Waiting, True -> {
+      let state = State(..state, input_error: Some("Context is still loading"))
+      #(state, [])
+    }
+    // While the agent is busy a prompt steers it and a follow up waits.
+    True, _, _ -> {
+      case send(state.chat, string.trim(state.input)) {
+        Error(Nil) -> #(State(..state, input_error: Some("")), [])
+        Ok(#(conversation, actions)) ->
+          State(..state, chat: conversation, input: "", input_error: None)
+          |> perform(actions)
+      }
+    }
   }
 }
 

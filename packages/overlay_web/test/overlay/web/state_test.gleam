@@ -780,3 +780,27 @@ pub fn parallel_tool_calls_test() {
     == returned(state)
   let assert [system.FetchStreamResponse(..)] = actions
 }
+
+pub fn follow_up_waits_for_the_agent_test() {
+  let state = streaming(init_default(), chat_completion("Hi"))
+  let #(state, _actions) = state.update(state, state.UserUpdatedInput("Bye"))
+  let #(state, actions) = state.update(state, state.UserQueuedFollowUp)
+  assert [] == actions
+  assert "" == state.input
+  assert ["Bye"] == overlay_chat.follow_ups(state.chat)
+
+  let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
+  assert [] == overlay_chat.follow_ups(state.chat)
+  let assert [system.FetchStreamResponse(request:, resume: _)] = actions
+  let assert Ok([_system, _prompt, _reply, message]) =
+    json.parse_bits(request.body, helpers.ollama_messages_decoder())
+  assert #("user", "Bye") == message
+}
+
+pub fn follow_up_when_waiting_is_sent_test() {
+  let state = init_default()
+  let #(state, _actions) = state.update(state, state.UserUpdatedInput("hello"))
+  let #(state, actions) = state.update(state, state.UserQueuedFollowUp)
+  let assert state.Asking(_) = state.status
+  let assert [system.FetchStreamResponse(..)] = actions
+}
