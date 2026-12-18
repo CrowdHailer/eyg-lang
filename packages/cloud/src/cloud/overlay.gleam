@@ -122,7 +122,7 @@ fn execute_call(call, eyg_state, policy, files, emit) {
       eyg_state,
       files,
     )
-    Ok(agent.Run(code)) -> {
+    Ok(agent.EvaluateStringCode(code)) -> {
       let #(result, eyg_state, files, output) =
         execute.run(code, eyg_state, policy, files, emit)
       let result = case result {

@@ -10,6 +10,7 @@ import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import oas/generator/utils
 import ogre/origin.{type Origin}
@@ -186,25 +187,36 @@ pub type RunStep {
   RunFailed(run: Run, reason: String)
 }
 
+/// A turn is one completion and the tool calls it requests.
+/// The first turn of a run, and any turn started by steering, has a prompt.
+/// A turn that only returns tool results to the model has none.
+///
+/// `position` is the index the turn's response will take in the chat history.
 pub type Turn {
-  Turn(prompt: String, status: TurnStatus)
+  Turn(prompt: Option(String), position: Int, status: TurnStatus)
 }
 
 pub type TurnStep {
   TurnContinue(turn: Turn, actions: List(RunAction))
-  TurnEnd(prompt: String, message: chat.Completion(tool.Call))
+  TurnEnd(
+    prompt: Option(String),
+    message: chat.Completion(tool.Call),
+    results: List(chat.Message(tool.Call)),
+  )
   TurnFailed(reason: String)
 }
 
 pub type TurnStatus {
   Thinking
-  Working(calls: List(RunningToolCall))
+  Working(response: chat.Completion(tool.Call), calls: List(RunningToolCall))
 }
 
 pub type RunningToolCall {
   RunningToolCall(id: String, code: String, execution: ToolExecution)
 }
 
+/// A call is referenced by the index its result will take in the chat history.
+/// The provider's id cannot be used, providers can reuse or omit them.
 pub type ToolExecution {
   Finished(String)
   Processing(ref: Int)
@@ -212,7 +224,7 @@ pub type ToolExecution {
 
 pub type RunAction {
   CompleteAfter(thread: chat.History)
-  ExecuteCode(tool_call_id: String, source: String)
+  ExecuteCode(ref: Int, source: String)
 }
 
 pub type RunMessage {
@@ -220,43 +232,36 @@ pub type RunMessage {
   Processed(Int, String)
 }
 
-// TODO move this to a container
-// // doesn't need to be message
-// pub fn run_action(action: RunAction) -> RunMessage {
-//   let provider_llm = todo
-//   let provider_context = todo
-//   case action {
-//     CompleteAfter(thread:) -> {
-//       provider.stream_completion_request(provider_llm, provider_context, thread)
-//       todo
-//     }
-//   }
-// }
-
 pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
   let Run(steering:, prior:, turn:) = run
   case turn_handle(turn, message) {
     TurnContinue(turn:, actions:) -> RunContinue(Run(..run, turn:), actions:)
-    TurnEnd(prompt, completion) -> {
-      // This is the same run but a new turn
-
-      let prior = [
-        chat.from_completion(completion),
-        chat.UserMessage(prompt, []),
-        ..prior
-      ]
-      case steering {
-        [] -> RunEnd(prior)
-        [message, ..rest] -> {
-          let #(turn, action) = new_turn(message, prior)
-          // prior is in reverse order
+    TurnEnd(prompt:, message: completion, results:) -> {
+      // prior is in reverse order
+      let prior = case prompt {
+        Some(prompt) -> [chat.UserMessage(prompt, []), ..prior]
+        None -> prior
+      }
+      let prior =
+        list.append(list.reverse(results), [
+          chat.from_completion(completion),
+          ..prior
+        ])
+      case steering, completion.tool_calls {
+        [message, ..rest], _ -> {
+          let #(turn, action) = new_turn(Some(message), prior)
           RunContinue(Run(steering: rest, prior:, turn:), [action])
         }
+        // The model has not seen the results of its tool calls.
+        [], [_, ..] -> {
+          let #(turn, action) = new_turn(None, prior)
+          RunContinue(Run(..run, prior:, turn:), [action])
+        }
+        [], [] -> RunEnd(prior)
       }
     }
     TurnFailed(reason:) -> RunFailed(run, reason)
   }
-  // A turn finishes with tool response messages
 }
 
 // TODO agent context should be in place,
@@ -266,22 +271,19 @@ pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
 // The agent will know that it is running EYG code, therefor it can accept can use types such as ir.Node(source.Location)
 // All execution will be done by the caller, there can be different logic on fetching dependencies sync/async
 
-// The id in Processing needs to be not the one form the API,
-// we need to track provider_id separate to one used internally that matches Evaluation completed messages with tool calls.
-
 pub fn turn_handle(turn, message) -> TurnStep {
-  let Turn(prompt:, status:) = turn
+  let Turn(prompt:, position:, status:) = turn
   case status, message {
     Thinking, Thought(Ok(completion)) ->
       case completion.tool_calls {
-        [] -> TurnEnd(prompt, completion)
+        [] -> TurnEnd(prompt, completion, [])
         [call, ..] -> {
           case prepare_tool_call(call) {
             Ok(#(id, EvaluateStringCode(code))) -> {
-              let status =
-                Working(calls: [RunningToolCall(id, code, Processing(101))])
-              let turn = Turn(..turn, status:)
-              let action = ExecuteCode(id, code)
+              let ref = position + 1
+              let calls = [RunningToolCall(id, code, Processing(ref))]
+              let turn = Turn(..turn, status: Working(completion, calls))
+              let action = ExecuteCode(ref, code)
               TurnContinue(turn:, actions: [action])
             }
             Error(_) -> todo
@@ -289,12 +291,32 @@ pub fn turn_handle(turn, message) -> TurnStep {
         }
       }
     Thinking, Thought(Error(_)) -> todo
-    Working(calls:), Processed(_id, value) -> {
-      // Same run new turn if all the calls are done.
-      todo
+    Working(response:, calls:), Processed(ref, value) -> {
+      let calls =
+        list.map(calls, fn(call) {
+          case call.execution {
+            Processing(r) if r == ref ->
+              RunningToolCall(..call, execution: Finished(value))
+            _ -> call
+          }
+        })
+      case finished(calls, []) {
+        Ok(results) -> TurnEnd(prompt, response, results)
+        Error(Nil) ->
+          TurnContinue(Turn(..turn, status: Working(response, calls)), [])
+      }
     }
     Thinking, Processed(_, _) -> todo
-    Working(calls:), Thought(_) -> todo
+    Working(..), Thought(_) -> todo
+  }
+}
+
+fn finished(calls, acc) {
+  case calls {
+    [] -> Ok(list.reverse(acc))
+    [RunningToolCall(id:, execution: Finished(text), ..), ..calls] ->
+      finished(calls, [chat.ToolResultMessage(id, text, []), ..acc])
+    [RunningToolCall(execution: Processing(_), ..), ..] -> Error(Nil)
   }
 }
 
@@ -317,15 +339,17 @@ fn prepare_tool_call(
 
 // we don't pass context through that is handled by the chat or even container
 pub fn new_run(message, prior: chat.History) {
-  let #(turn, action) = new_turn(message, prior)
+  let #(turn, action) = new_turn(Some(message), prior)
   #(Run(steering: [], prior:, turn:), action)
 }
 
-pub fn new_turn(message, prior: chat.History) {
-  // is prompt a good name
-  let turn = Turn(prompt: message, status: Thinking)
-  let history = list.reverse([chat.UserMessage(message, []), ..prior])
-  #(turn, CompleteAfter(history))
+pub fn new_turn(prompt: Option(String), prior: chat.History) {
+  let prior = case prompt {
+    Some(message) -> [chat.UserMessage(message, []), ..prior]
+    None -> prior
+  }
+  let turn = Turn(prompt:, position: list.length(prior), status: Thinking)
+  #(turn, CompleteAfter(list.reverse(prior)))
 }
 
 pub fn run_steer(run: Run, message: String) {

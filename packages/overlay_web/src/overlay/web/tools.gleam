@@ -72,7 +72,7 @@ fn execute_single(ctx: Context, call: tool.Call) -> #(Context, Progress) {
   let tool.Call(id:, function:) = call
   let tool.FunctionCall(name:, arguments:) = function
   case agent.cast_tool_call(name, arguments) {
-    Ok(agent.Run(code)) -> run_code(ctx, id, code)
+    Ok(agent.EvaluateStringCode(code)) -> run_code(ctx, id, code)
     Error(agent.DecodeError(reason)) -> #(ctx, failed(id, BadArguments(reason)))
     Error(agent.UnknownTool) -> #(ctx, failed(id, UnknownTool(name)))
   }

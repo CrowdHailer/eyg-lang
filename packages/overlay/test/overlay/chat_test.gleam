@@ -1,7 +1,5 @@
-import gleam/dict
 import overlay/agent
 import overlay/chat
-import overlay/llm/tool
 
 // TODO move llm/chat -> llm and keep chat as an interaction patten
 import overlay/llm/chat as completion
@@ -59,21 +57,26 @@ pub fn tool_call_test() {
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
   let #(state, actions) = chat.from_llm(state, Ok(response))
-  assert [agent.ExecuteCode("call1", "perform Now({})")] == actions
+  let assert [agent.ExecuteCode(ref, "perform Now({})")] = actions
 
-  let #(_state, actions) = chat.from_evaluation(state, 122, "12:30")
-  echo actions
-  todo
-  // let assert Ok(#(state, actions)) = chat.prompt(state, "Say Banana")
-  // let assert [agent.CompleteAfter(thread:)] = actions
-  // assert [
-  //     completion.UserMessage("Say Banana", []),
-  //     completion.AssistantMessage("", "Penguin", []),
-  //     completion.UserMessage("Say Banana", []),
-  //   ]
-  //   == thread
+  let #(state, actions) = chat.from_evaluation(state, ref, "12:30")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("What is the time", []),
+      completion.AssistantMessage("", "", [call]),
+      completion.ToolResultMessage("call1", "12:30", []),
+    ]
+    == thread
 
-  // let response = completion.Completion("", "Banana", [])
-  // let #(_state, actions) = chat.from_llm(state, Ok(response))
-  // assert [] == actions
+  let response = completion.Completion("", "It is 12:30", [])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  assert [] == actions
+  assert chat.Ready == state.status
+  assert [
+      completion.AssistantMessage("", "It is 12:30", []),
+      completion.ToolResultMessage("call1", "12:30", []),
+      completion.AssistantMessage("", "", [call]),
+      completion.UserMessage("What is the time", []),
+    ]
+    == state.history
 }
