@@ -223,13 +223,15 @@ pub type ToolExecution {
   Processing(ref: Int)
 }
 
+/// A completion is referenced by its turn's position.
+/// A reply to a request from an aborted run is then ignored.
 pub type RunAction {
-  CompleteAfter(thread: chat.History)
+  CompleteAfter(ref: Int, thread: chat.History)
   ExecuteCode(ref: Int, source: String)
 }
 
 pub type RunMessage {
-  Thought(Result(chat.Completion(tool.Call), String))
+  Thought(Int, Result(chat.Completion(tool.Call), String))
   Processed(Int, String)
 }
 
@@ -274,7 +276,7 @@ pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
 pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
   let Turn(prompt:, position:, status:) = turn
   case status, message {
-    Thinking, Thought(Ok(completion)) ->
+    Thinking, Thought(ref, Ok(completion)) if ref == position ->
       case completion.tool_calls {
         [] -> TurnEnd(prompt, completion, [])
         calls -> {
@@ -297,7 +299,8 @@ pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
           progress(turn, completion, calls, list.flatten(actions))
         }
       }
-    Thinking, Thought(Error(reason)) -> TurnFailed(reason)
+    Thinking, Thought(ref, Error(reason)) if ref == position ->
+      TurnFailed(reason)
     Working(response:, calls:), Processed(ref, value) -> {
       let calls =
         list.map(calls, fn(call) {
@@ -310,7 +313,7 @@ pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
       progress(turn, response, calls, [])
     }
     // A reply that does not belong to the current turn is late or repeated.
-    Thinking, Processed(..) | Working(..), Thought(_) -> TurnContinue(turn, [])
+    Thinking, _ | Working(..), Thought(..) -> TurnContinue(turn, [])
   }
 }
 
@@ -350,8 +353,9 @@ pub fn new_turn(prompt: Option(String), prior: chat.History) {
     Some(message) -> [chat.UserMessage(message, []), ..prior]
     None -> prior
   }
-  let turn = Turn(prompt:, position: list.length(prior), status: Thinking)
-  #(turn, CompleteAfter(list.reverse(prior)))
+  let position = list.length(prior)
+  let turn = Turn(prompt:, position:, status: Thinking)
+  #(turn, CompleteAfter(position, list.reverse(prior)))
 }
 
 /// Start the current turn again, after it failed.

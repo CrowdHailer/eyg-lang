@@ -84,11 +84,15 @@ pub fn abort(chat: Chat) -> Chat {
   }
 }
 
-pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _)) {
+pub fn from_llm(
+  chat: Chat,
+  ref: Int,
+  result: Result(chat.Completion(_), String),
+) {
   case chat.status {
     Ready | Failed(..) -> #(chat, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Thought(result))
+      agent.run_handle(run, agent.Thought(ref, result))
       |> after_handle(follow_up, chat.history)
   }
 }

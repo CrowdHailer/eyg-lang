@@ -6,18 +6,24 @@ import overlay/llm/tool
 // TODO move llm/chat -> llm and keep chat as an interaction patten
 import overlay/llm/chat as completion
 
+/// Reply to the request of the current turn.
+fn reply(state: chat.Chat, result) {
+  let assert chat.Running(run:, ..) = state.status
+  chat.from_llm(state, run.turn.position, result)
+}
+
 pub fn prompt_in_turn_test() {
   let state = chat.new()
   let assert Ok(#(state, actions)) = chat.prompt(state, "Say Penguin")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [completion.UserMessage("Say Penguin", [])] == thread
 
   let response = completion.Completion("", "Penguin", [])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   assert [] == actions
 
   let assert Ok(#(state, actions)) = chat.prompt(state, "Say Banana")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("Say Penguin", []),
       completion.AssistantMessage("", "Penguin", []),
@@ -26,22 +32,22 @@ pub fn prompt_in_turn_test() {
     == thread
 
   let response = completion.Completion("", "Banana", [])
-  let #(_state, actions) = chat.from_llm(state, Ok(response))
+  let #(_state, actions) = reply(state, Ok(response))
   assert [] == actions
 }
 
 pub fn talk_and_steer_test() {
   let state = chat.new()
   let assert Ok(#(state, actions)) = chat.prompt(state, "Say hi")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [completion.UserMessage("Say hi", [])] == thread
 
   let assert Ok(#(state, actions)) = chat.prompt(state, "Say something else")
   // No actions as the message is in the steering queue
   assert [] == actions
   let response = completion.Completion("", "Hello there", [])
-  let #(_state, actions) = chat.from_llm(state, Ok(response))
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let #(_state, actions) = reply(state, Ok(response))
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("Say hi", []),
       completion.AssistantMessage("", "Hello there", []),
@@ -53,16 +59,16 @@ pub fn talk_and_steer_test() {
 pub fn tool_call_test() {
   let state = chat.new()
   let assert Ok(#(state, actions)) = chat.prompt(state, "What is the time")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [completion.UserMessage("What is the time", [])] == thread
 
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(ref, "perform Now({})")] = actions
 
   let #(state, actions) = chat.from_evaluation(state, ref, "12:30")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("What is the time", []),
       completion.AssistantMessage("", "", [call]),
@@ -71,7 +77,7 @@ pub fn tool_call_test() {
     == thread
 
   let response = completion.Completion("", "It is 12:30", [])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   assert [] == actions
   assert chat.Ready == state.status
   assert [
@@ -89,7 +95,7 @@ pub fn parallel_tool_calls_test() {
   let add = agent.run_code("add", "!int_add(1, 2)")
   let subtract = agent.run_code("subtract", "!int_subtract(1, 2)")
   let response = completion.Completion("", "", [add, subtract])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [
     agent.ExecuteCode(first, "!int_add(1, 2)"),
     agent.ExecuteCode(second, "!int_subtract(1, 2)"),
@@ -100,7 +106,7 @@ pub fn parallel_tool_calls_test() {
   let #(state, actions) = chat.from_evaluation(state, second, "-1")
   assert [] == actions
   let #(_state, actions) = chat.from_evaluation(state, first, "3")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("Add and subtract", []),
       completion.AssistantMessage("", "", [add, subtract]),
@@ -115,8 +121,8 @@ pub fn invalid_tool_call_test() {
   let assert Ok(#(state, _actions)) = chat.prompt(state, "Search")
   let search = tool.Call("s1", tool.FunctionCall("search", dict.new()))
   let response = completion.Completion("", "", [search])
-  let #(_state, actions) = chat.from_llm(state, Ok(response))
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let #(_state, actions) = reply(state, Ok(response))
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   let assert [
     _,
     _,
@@ -134,10 +140,10 @@ pub fn invalid_and_valid_tool_calls_test() {
   let search = tool.Call("s1", tool.FunctionCall("search", dict.new()))
   let add = agent.run_code("add", "!int_add(1, 2)")
   let response = completion.Completion("", "", [search, add])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(ref, "!int_add(1, 2)")] = actions
   let #(_state, actions) = chat.from_evaluation(state, ref, "3")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   let assert [
     _,
     _,
@@ -154,10 +160,10 @@ pub fn unexpected_replies_are_ignored_test() {
 
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(ref, _)] = actions
   // A tool is running, not the model.
-  assert #(state, []) == chat.from_llm(state, Ok(response))
+  assert #(state, []) == reply(state, Ok(response))
   // No tool has this reference.
   assert #(state, []) == chat.from_evaluation(state, ref + 1, "12:30")
 
@@ -172,14 +178,14 @@ pub fn steer_while_tools_run_test() {
   let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(ref, _)] = actions
 
   let assert Ok(#(state, actions)) = chat.prompt(state, "In Paris")
   assert [] == actions
   // Steering is delivered with the results, once the whole batch finishes.
   let #(_state, actions) = chat.from_evaluation(state, ref, "12:30")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("What is the time", []),
       completion.AssistantMessage("", "", [call]),
@@ -199,12 +205,11 @@ pub fn follow_up_test() {
 
   // Steering is delivered before the follow up.
   let #(state, actions) =
-    chat.from_llm(state, Ok(completion.Completion("", "Hello there", [])))
-  let assert [agent.CompleteAfter(thread:)] = actions
+    reply(state, Ok(completion.Completion("", "Hello there", [])))
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   let assert [_, _, completion.UserMessage("Be brief", [])] = thread
-  let #(state, actions) =
-    chat.from_llm(state, Ok(completion.Completion("", "Hi", [])))
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let #(state, actions) = reply(state, Ok(completion.Completion("", "Hi", [])))
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("Say hi", []),
       completion.AssistantMessage("", "Hello there", []),
@@ -213,30 +218,29 @@ pub fn follow_up_test() {
       completion.UserMessage("Say bye", []),
     ]
     == thread
-  let #(state, actions) =
-    chat.from_llm(state, Ok(completion.Completion("", "Bye", [])))
+  let #(state, actions) = reply(state, Ok(completion.Completion("", "Bye", [])))
   assert [] == actions
   assert chat.Ready == state.status
 }
 
 pub fn follow_up_when_ready_test() {
   let assert Ok(#(_state, actions)) = chat.follow_up(chat.new(), "Say hi")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [completion.UserMessage("Say hi", [])] == thread
 }
 
 pub fn retry_failed_completion_test() {
   let state = chat.new()
   let assert Ok(#(state, _actions)) = chat.prompt(state, "Say hi")
-  let #(state, actions) = chat.from_llm(state, Error("rate limited"))
+  let #(state, actions) = reply(state, Error("rate limited"))
   assert [] == actions
   let assert chat.Failed(reason: "rate limited", ..) = state.status
 
   let #(state, actions) = chat.retry(state)
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [completion.UserMessage("Say hi", [])] == thread
   let #(state, _actions) =
-    chat.from_llm(state, Ok(completion.Completion("", "Hello", [])))
+    reply(state, Ok(completion.Completion("", "Hello", [])))
   assert chat.Ready == state.status
 }
 
@@ -245,14 +249,14 @@ pub fn prompt_after_failure_test() {
   let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(ref, _)] = actions
   let #(state, _actions) = chat.from_evaluation(state, ref, "12:30")
-  let #(state, _actions) = chat.from_llm(state, Error("offline"))
+  let #(state, _actions) = reply(state, Error("offline"))
 
   // Turns that completed are kept, the failed request is not repeated.
   let assert Ok(#(_state, actions)) = chat.prompt(state, "Try again")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("What is the time", []),
       completion.AssistantMessage("", "", [call]),
@@ -268,7 +272,7 @@ pub fn abort_running_tools_test() {
   let add = agent.run_code("add", "!int_add(1, 2)")
   let wait = agent.run_code("wait", "perform Sleep(1000)")
   let response = completion.Completion("", "", [add, wait])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = reply(state, Ok(response))
   let assert [agent.ExecuteCode(first, _), agent.ExecuteCode(second, _)] =
     actions
   let #(state, _actions) = chat.from_evaluation(state, first, "3")
@@ -279,7 +283,7 @@ pub fn abort_running_tools_test() {
   // A late result is ignored.
   assert #(state, []) == chat.from_evaluation(state, second, "{}")
   let assert Ok(#(_state, actions)) = chat.prompt(state, "Why stop?")
-  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
   assert [
       completion.UserMessage("Add and wait", []),
       completion.AssistantMessage("", "", [add, wait]),
@@ -295,4 +299,19 @@ pub fn abort_while_thinking_test() {
   let assert Ok(#(state, _actions)) = chat.prompt(state, "Say hi")
   let state = chat.abort(state)
   assert [completion.UserMessage("Say hi", [])] == state.history
+}
+
+pub fn completion_from_aborted_run_is_ignored_test() {
+  let state = chat.new()
+  let assert Ok(#(state, actions)) = chat.prompt(state, "Say hi")
+  let assert [agent.CompleteAfter(ref:, ..)] = actions
+  let state = chat.abort(state)
+  let assert Ok(#(state, actions)) = chat.prompt(state, "Say bye")
+  let assert [agent.CompleteAfter(ref: next, ..)] = actions
+  assert ref != next
+  // The reply to "Say hi" arrives late.
+  let #(state, actions) =
+    chat.from_llm(state, ref, Ok(completion.Completion("", "Hi", [])))
+  assert [] == actions
+  let assert chat.Running(..) = state.status
 }
