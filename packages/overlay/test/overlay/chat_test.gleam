@@ -80,3 +80,30 @@ pub fn tool_call_test() {
     ]
     == state.history
 }
+
+pub fn parallel_tool_calls_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Add and subtract")
+  let add = agent.run_code("add", "!int_add(1, 2)")
+  let subtract = agent.run_code("subtract", "!int_subtract(1, 2)")
+  let response = completion.Completion("", "", [add, subtract])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [
+    agent.ExecuteCode(first, "!int_add(1, 2)"),
+    agent.ExecuteCode(second, "!int_subtract(1, 2)"),
+  ] = actions
+  assert first != second
+
+  // Results return in any order, the model sees them in call order.
+  let #(state, actions) = chat.from_evaluation(state, second, "-1")
+  assert [] == actions
+  let #(_state, actions) = chat.from_evaluation(state, first, "3")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("Add and subtract", []),
+      completion.AssistantMessage("", "", [add, subtract]),
+      completion.ToolResultMessage("add", "3", []),
+      completion.ToolResultMessage("subtract", "-1", []),
+    ]
+    == thread
+}

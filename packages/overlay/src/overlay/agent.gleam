@@ -267,7 +267,6 @@ pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
 // TODO agent context should be in place,
 // When can model/provider be changed
 
-// Calls should be run in parallel.
 // The agent will know that it is running EYG code, therefor it can accept can use types such as ir.Node(source.Location)
 // All execution will be done by the caller, there can be different logic on fetching dependencies sync/async
 
@@ -277,17 +276,21 @@ pub fn turn_handle(turn, message) -> TurnStep {
     Thinking, Thought(Ok(completion)) ->
       case completion.tool_calls {
         [] -> TurnEnd(prompt, completion, [])
-        [call, ..] -> {
-          case prepare_tool_call(call) {
-            Ok(#(id, EvaluateStringCode(code))) -> {
-              let ref = position + 1
-              let calls = [RunningToolCall(id, code, Processing(ref))]
-              let turn = Turn(..turn, status: Working(completion, calls))
-              let action = ExecuteCode(ref, code)
-              TurnContinue(turn:, actions: [action])
-            }
-            Error(_) -> todo
-          }
+        calls -> {
+          let #(calls, actions) =
+            list.index_map(calls, fn(call, index) {
+              let ref = position + 1 + index
+              case prepare_tool_call(call) {
+                Ok(#(id, EvaluateStringCode(code))) -> #(
+                  RunningToolCall(id, code, Processing(ref)),
+                  ExecuteCode(ref, code),
+                )
+                Error(_) -> todo
+              }
+            })
+            |> list.unzip
+          let turn = Turn(..turn, status: Working(completion, calls))
+          TurnContinue(turn:, actions:)
         }
       }
     Thinking, Thought(Error(_)) -> todo
