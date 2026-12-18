@@ -188,3 +188,39 @@ pub fn steer_while_tools_run_test() {
     ]
     == thread
 }
+
+pub fn follow_up_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Say hi")
+  let assert Ok(#(state, actions)) = chat.follow_up(state, "Say bye")
+  assert [] == actions
+  let assert Ok(#(state, actions)) = chat.prompt(state, "Be brief")
+  assert [] == actions
+
+  // Steering is delivered before the follow up.
+  let #(state, actions) =
+    chat.from_llm(state, Ok(completion.Completion("", "Hello there", [])))
+  let assert [agent.CompleteAfter(thread:)] = actions
+  let assert [_, _, completion.UserMessage("Be brief", [])] = thread
+  let #(state, actions) =
+    chat.from_llm(state, Ok(completion.Completion("", "Hi", [])))
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("Say hi", []),
+      completion.AssistantMessage("", "Hello there", []),
+      completion.UserMessage("Be brief", []),
+      completion.AssistantMessage("", "Hi", []),
+      completion.UserMessage("Say bye", []),
+    ]
+    == thread
+  let #(state, actions) =
+    chat.from_llm(state, Ok(completion.Completion("", "Bye", [])))
+  assert [] == actions
+  assert chat.Ready == state.status
+}
+
+pub fn follow_up_when_ready_test() {
+  let assert Ok(#(_state, actions)) = chat.follow_up(chat.new(), "Say hi")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [completion.UserMessage("Say hi", [])] == thread
+}

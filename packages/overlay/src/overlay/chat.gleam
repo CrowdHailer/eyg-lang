@@ -40,6 +40,22 @@ pub fn prompt(
   }
 }
 
+/// Queue a message to send when the agent would otherwise stop.
+/// When the chat is ready there is nothing to wait for and it is sent at once.
+pub fn follow_up(
+  chat: Chat,
+  message: String,
+) -> Result(#(Chat, List(agent.RunAction)), Nil) {
+  case message, chat.status {
+    "", _ -> Error(Nil)
+    _, Ready -> prompt(chat, message)
+    _, Running(run:, follow_up:) -> {
+      let status = Running(run:, follow_up: list.append(follow_up, [message]))
+      Ok(#(Chat(..chat, status:), []))
+    }
+  }
+}
+
 pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _)) {
   case chat.status {
     Ready -> #(chat, [])
@@ -70,7 +86,10 @@ fn after_handle(result, follow_up, history) {
       let history = messages
       case follow_up {
         [] -> #(Chat(history:, status: Ready), [])
-        [_, ..] -> todo
+        [message, ..follow_up] -> {
+          let #(run, action) = agent.new_run(message, history)
+          #(Chat(history:, status: Running(run:, follow_up:)), [action])
+        }
       }
     }
     agent.RunFailed(run:, reason:) -> todo
