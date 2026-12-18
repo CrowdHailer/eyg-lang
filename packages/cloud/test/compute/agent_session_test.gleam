@@ -93,3 +93,28 @@ pub fn session_owner_test() {
   assert [] == owner.poll(handle, done.cursor).history
   owner.close(handle)
 }
+
+pub fn crashed_model_fails_the_run_test() {
+  let config = config("crash")
+  let assert Ok(registry) = reki.start(reki.new())
+  let model = fn(thread, _emit) {
+    case thread {
+      [llm.UserMessage("crash", _)] -> panic as "model crashed"
+      _ -> Ok(llm.Completion("", "fine", []))
+    }
+  }
+  let assert Ok(handle) =
+    owner.open(registry.data, "crash", config, model, fn() { Ok(chat.new()) })
+  assert owner.prompt(handle, "crash")
+  let page = wait(handle, 0, 100)
+  let assert owner.Failed(reason) = page.status
+  assert reason != ""
+
+  // The session survives and continues.
+  assert owner.prompt(handle, "again")
+  let page = wait(handle, 0, 100)
+  assert owner.Ready == page.status
+  assert [llm.UserMessage("again", []), llm.AssistantMessage("", "fine", [])]
+    == page.history
+  owner.close(handle)
+}
