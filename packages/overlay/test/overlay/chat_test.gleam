@@ -166,3 +166,25 @@ pub fn unexpected_replies_are_ignored_test() {
   // The result was already received.
   assert #(state, []) == chat.from_evaluation(state, ref, "12:30")
 }
+
+pub fn steer_while_tools_run_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "What is the time")
+  let call = agent.run_code("call1", "perform Now({})")
+  let response = completion.Completion("", "", [call])
+  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let assert [agent.ExecuteCode(ref, _)] = actions
+
+  let assert Ok(#(state, actions)) = chat.prompt(state, "In Paris")
+  assert [] == actions
+  // Steering is delivered with the results, once the whole batch finishes.
+  let #(_state, actions) = chat.from_evaluation(state, ref, "12:30")
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("What is the time", []),
+      completion.AssistantMessage("", "", [call]),
+      completion.ToolResultMessage("call1", "12:30", []),
+      completion.UserMessage("In Paris", []),
+    ]
+    == thread
+}
