@@ -180,18 +180,14 @@ pub fn update(
             State(..state, input_error: Some("Context is still loading"))
           #(state, [])
         }
-        True, Waiting, False -> {
+        // While the agent is busy the prompt steers it.
+        True, _, _ -> {
           case chat.prompt(state.chat, string.trim(state.input)) {
             Error(Nil) -> #(State(..state, input_error: Some("")), [])
             Ok(#(conversation, actions)) ->
               State(..state, chat: conversation, input: "", input_error: None)
               |> perform(actions)
           }
-        }
-        True, _, _ -> {
-          let state =
-            State(..state, input_error: Some("Cant send another message"))
-          #(state, [])
         }
       }
     LlmStartedStreaming(reader) ->

@@ -126,12 +126,24 @@ pub fn submit_prompt_test() {
   assert [] == actions
 }
 
-pub fn cant_submit_if_busy_test() {
-  let #(state, _actions) = submit_first_prompt("Hi there")
-  let state = State(..state, input: "something")
-  let #(state, actions) = state.update(state, state.UserSubmittedPrompt)
-  let assert Some(_) = state.input_error
+pub fn submit_while_busy_steers_test() {
+  let state = streaming(init_default(), chat_completion("Hi"))
+  let #(state, actions) =
+    state.update(state, state.UserUpdatedInput("Be brief"))
   assert [] == actions
+  let #(state, actions) = state.update(state, state.UserSubmittedPrompt)
+  assert [] == actions
+  assert None == state.input_error
+  assert "" == state.input
+  assert ["Be brief"] == overlay_chat.steering(state.chat)
+  let assert state.Streaming(..) = state.status
+
+  let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
+  let assert state.Asking(_) = state.status
+  let assert [system.FetchStreamResponse(request:, resume: _)] = actions
+  let assert Ok([_system, _prompt, _reply, message]) =
+    json.parse_bits(request.body, helpers.ollama_messages_decoder())
+  assert #("user", "Be brief") == message
 }
 
 pub fn started_streaming_while_not_asking_test() {
