@@ -2,11 +2,17 @@ import cloud/compute
 import cloud/compute/agent_session as owner
 import cloud/compute/ephemeral
 import cloud/helpers
+import gleam/dynamic/decode
 import gleam/erlang/process
+import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import overlay/agent
 import overlay/chat
+import overlay/history
 import overlay/llm/chat as llm
+import pog
 import reki
 import touch_grass/harness/computer
 import touch_grass/policy
@@ -160,4 +166,66 @@ fn wait_for_run(handle, n) {
     }
     _ -> panic as "no tool call"
   }
+}
+
+pub fn restart_from_postgres_test() {
+  let config = config("restart")
+  let seen = process.new_subject()
+  let model = fn(thread, _emit) {
+    process.send(seen, thread)
+    Ok(llm.Completion("", "noted", []))
+  }
+  let assert Ok(registry) = reki.start(reki.new())
+  let assert Ok(first) =
+    owner.open(registry.data, "restart", config, model, fn() { Ok(chat.new()) })
+  assert owner.prompt(first, "remember 42")
+  let page = wait(first, 0, 100)
+  owner.close(first)
+
+  // A writer stores each completed message, the row key is its index.
+  let payload =
+    json.array(page.history, history.encode)
+    |> json.to_string
+  let context = helpers.context()
+  let assert Ok(rows) =
+    pog.transaction(context.conn, fn(conn) {
+      use _ <- result.try(
+        pog.query(
+          "CREATE TEMP TABLE agent_messages (index bigint PRIMARY KEY, body jsonb NOT NULL) ON COMMIT DROP",
+        )
+        |> pog.execute(conn),
+      )
+      use _ <- result.try(
+        pog.query(
+          "INSERT INTO agent_messages SELECT i - 1, e FROM jsonb_array_elements($1::text::jsonb) WITH ORDINALITY AS t(e, i)",
+        )
+        |> pog.parameter(pog.text(payload))
+        |> pog.execute(conn),
+      )
+      use returned <- result.map(
+        pog.query("SELECT body::text FROM agent_messages ORDER BY index")
+        |> pog.returning(decode.field(0, decode.string, decode.success))
+        |> pog.execute(conn),
+      )
+      returned.rows
+    })
+  let load = fn() {
+    list.try_map(rows, json.parse(_, history.decoder()))
+    |> result.map(fn(messages) { chat.Chat(list.reverse(messages), chat.Ready) })
+    |> result.replace_error("bad history")
+  }
+
+  let assert Ok(registry) = reki.start(reki.new())
+  let assert Ok(second) =
+    owner.open(registry.data, "restart", config, model, load)
+  assert [] == owner.poll(second, page.cursor).history
+  assert owner.prompt(second, "what number?")
+  let assert Ok(_) = process.receive(seen, 1000)
+  let assert Ok([
+    llm.UserMessage("remember 42", []),
+    llm.AssistantMessage("", "noted", []),
+    llm.UserMessage("what number?", []),
+  ]) = process.receive(seen, 1000)
+  assert owner.Ready == wait(second, page.cursor, 100).status
+  owner.close(second)
 }
