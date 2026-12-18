@@ -306,7 +306,10 @@ pub fn turn_handle(turn: Turn, message: RunMessage) -> TurnStep {
         list.map(calls, fn(call) {
           case call.execution {
             Processing(r) if r == ref ->
-              RunningToolCall(..call, execution: Finished(value))
+              RunningToolCall(
+                ..call,
+                execution: Finished(tool_result_text(value)),
+              )
             _ -> call
           }
         })

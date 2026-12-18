@@ -1,4 +1,5 @@
 import gleam/dict
+import gleam/string
 import overlay/agent
 import overlay/chat
 import overlay/llm/tool
@@ -314,4 +315,19 @@ pub fn completion_from_aborted_run_is_ignored_test() {
     chat.from_llm(state, ref, Ok(completion.Completion("", "Hi", [])))
   assert [] == actions
   let assert chat.Running(..) = state.status
+}
+
+pub fn long_tool_result_is_bounded_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Read the log")
+  let call = agent.run_code("call1", "perform ReadFile(\"log\")")
+  let #(state, actions) =
+    reply(state, Ok(completion.Completion("", "", [call])))
+  let assert [agent.ExecuteCode(ref, _)] = actions
+  let log = string.repeat("a", 30_000)
+  let #(_state, actions) = chat.from_evaluation(state, ref, log)
+  let assert [agent.CompleteAfter(thread:, ..)] = actions
+  let assert [_, _, completion.ToolResultMessage("call1", text, [])] = thread
+  assert text == agent.tool_result_text(log)
+  assert string.length(text) < 30_000
 }
