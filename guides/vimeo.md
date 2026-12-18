@@ -1,23 +1,40 @@
 ---
 name: vimeo
-description: Work with the Vimeo API to manage videos.
+description: Call the Vimeo API from EYG programs running in the eyg.run web workspace.
 ---
-# Vimeo API Skill
 
-Work with the Vimeo API to manage videos and users.
+# Vimeo
 
-The Vimeo API is documented at https://developer.vimeo.com/api
-Requests to the API should be made using EYG scripts.
-You have no access to a Vimeo API token.
-Instead, the Vimeo effect with operations should be used.
+The `Vimeo` effect calls the [Vimeo API](https://developer.vimeo.com/api)
+with the OAuth token managed for you: the first use performs a
+[spotless](https://hex.pm/packages/spotless) flow and the request is
+rewritten to `api.vimeo.com` with the bearer token attached. You never see
+or handle the token.
 
-ALWAYS load the `write-eyg` skill before creating a function.
-ALWAYS read the API documentation for the endpoints you will use.
-NEVER return dummy or example data. Tell the user you can't write the script if you keep getting errors.
-NEVER guess an endpoint.
-DONT try to decode JSON. Return the JSON content for the llm to handle.
+**Runtime:** this effect exists in the eyg.run web workspace. It is *not*
+implemented by the CLI — from a script on your computer, call the API with
+`Fetch` and your own token instead (see
+[CLI effects reference](/guides/cli-effects-reference), "Authenticated services").
 
-## Example Usage
+## Operations
+
+An operation is a record `{method, path, query, headers, body}`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `method` | `GET({})`, `POST({})`, `PATCH({})`, `DELETE({})` | HTTP verb |
+| `path` | `String` | API path, e.g. `/me/videos` |
+| `query` | `None({})` or a query record | Optional |
+| `headers` | `List({key, value})` | Usually empty; auth is automatic |
+| `body` | `Binary` | `!string_to_binary("")` when there is no body |
+
+The effect returns `Ok({status, headers, body}) | Error(reason)`; `body` is
+a `Binary` (JSON text — decode it with the `@json` package or leave it as
+text).
+
+## Example
+
+List the videos of the authenticated user:
 
 ```eyg
 let get_user_videos = (_) -> {
@@ -30,11 +47,15 @@ let get_user_videos = (_) -> {
   }
   perform Vimeo(operation)
 }
+```
 
+Fetch one video by id:
+
+```eyg
 let get_video_details = (video_id) -> {
   let operation = {
     method: GET({}),
-    path: !string.concat("/videos/", video_id),
+    path: !string_append("/videos/", video_id),
     query: None({}),
     headers: [],
     body: !string_to_binary("")
@@ -42,57 +63,18 @@ let get_video_details = (video_id) -> {
   match perform Vimeo(operation) {
     Ok({body: body}) -> {
       match !string_from_binary(body) {
-        Ok(body) -> { body }
+        Ok(text) -> { text }
         Error(_) -> { "bad body" }
       }
     }
     Error(_) -> { "bad request" }
   }
 }
-
-{get_user_videos: get_user_videos, get_video_details: get_video_details}
 ```
 
-## Available Operations
+## Where next
 
-The Vimeo effect supports the following operations:
-
-### GET
-Retrieve data from the Vimeo API.
-
-**Parameters:**
-- `path`: The API endpoint path (e.g., "/me/videos")
-- `query`: Optional query parameters (as a record or None)
-- `headers`: Optional headers (as a list of tuples)
-- `body`: Empty string converted to binary
-
-### POST
-Create or update resources in the Vimeo API.
-
-**Parameters:**
-- `path`: The API endpoint path
-- `query`: Optional query parameters
-- `headers`: Optional headers
-- `body`: Request body as binary
-
-### PATCH
-Partially update resources in the Vimeo API.
-
-**Parameters:**
-- `path`: The API endpoint path
-- `query`: Optional query parameters
-- `headers`: Optional headers
-- `body`: Request body as binary
-
-### DELETE
-Remove resources from the Vimeo API.
-
-**Parameters:**
-- `path`: The API endpoint path
-- `query`: Optional query parameters
-- `headers`: Optional headers
-- `body`: Empty string converted to binary
-
-## Authentication
-
-Authentication is handled automatically by the Vimeo effect. You don't need to include authorization headers in your operations.
+- [github](/guides/github) and [dnsimple](/guides/dnsimple) — the other spotless services.
+- [http fetch](http-fetch) — building requests for services without an
+  effect.
+- [json](/guides/json) — decoding the JSON responses.
