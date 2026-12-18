@@ -1,5 +1,7 @@
 # Overlay
 
+See [the agent loop](agent_loop.md) for chats, runs and turns, a runnable CLI tutorial and the AG-UI adapter.
+
 This is the core package for building the overlay agents.
 It is runtime and platform agnostic and is so far used in the `overlay_web` and `gleam_cli` packages.
 
