@@ -323,7 +323,7 @@ fn execute_call(
     Ok(call) -> {
       use Nil <- system.then(system.stdout(log_line(session.styled, call)))
       case call {
-        agent.Run(code) -> {
+        agent.EvaluateStringCode(code) -> {
           use #(result, eyg_state, output) <- system.then(check_and_execute(
             session,
             code,
@@ -356,7 +356,7 @@ fn execute_call(
 
 fn log_line(noninteractive, call) {
   case call {
-    agent.Run(code) ->
+    agent.EvaluateStringCode(code) ->
       terminal.style(
         noninteractive,
         ansi.bg_bright_green,

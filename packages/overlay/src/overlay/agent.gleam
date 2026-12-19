@@ -13,6 +13,7 @@ import gleam/list
 import gleam/string
 import oas/generator/utils
 import ogre/origin.{type Origin}
+import overlay/llm/chat
 import overlay/llm/tool
 import overlay/tools/run
 import touch_grass/http
@@ -124,7 +125,7 @@ pub fn tool_result_text(text: String) -> String {
 }
 
 pub type ToolCall {
-  Run(String)
+  EvaluateStringCode(String)
 }
 
 pub type CastFailure {
@@ -156,7 +157,7 @@ pub fn cast_tool_call(
   arguments: Dict(String, utils.Any),
 ) -> Result(ToolCall, CastFailure) {
   case name {
-    "run" -> run.cast(arguments) |> to(Run)
+    "run" -> run.cast(arguments) |> to(EvaluateStringCode)
     _ -> Error(UnknownTool)
   }
 }
@@ -171,4 +172,174 @@ fn to(result, call) {
 /// Always just EYG run tools
 pub fn tools() -> List(tool.Tool) {
   [run.spec()]
+}
+
+pub type Run {
+  Run(steering: List(String), prior: chat.History, turn: Turn)
+}
+
+// returns run so it can be recovered
+// The agent owns failure detection. The outer loop/container owns the recovery policy
+pub type RunStep {
+  RunContinue(run: Run, actions: List(RunAction))
+  RunEnd(messages: chat.History)
+  RunFailed(run: Run, reason: String)
+}
+
+pub type Turn {
+  Turn(prompt: String, status: TurnStatus)
+}
+
+pub type TurnStep {
+  TurnContinue(turn: Turn, actions: List(RunAction))
+  TurnEnd(prompt: String, message: chat.Completion(tool.Call))
+  TurnFailed(reason: String)
+}
+
+pub type TurnStatus {
+  Thinking
+  Working(calls: List(RunningToolCall))
+}
+
+pub type RunningToolCall {
+  RunningToolCall(id: String, code: String, execution: ToolExecution)
+}
+
+pub type ToolExecution {
+  Finished(String)
+  Processing(ref: Int)
+}
+
+pub type RunAction {
+  CompleteAfter(thread: chat.History)
+  ExecuteCode(tool_call_id: String, source: String)
+}
+
+pub type RunMessage {
+  Thought(Result(chat.Completion(tool.Call), String))
+  Processed(Int, String)
+}
+
+// TODO move this to a container
+// // doesn't need to be message
+// pub fn run_action(action: RunAction) -> RunMessage {
+//   let provider_llm = todo
+//   let provider_context = todo
+//   case action {
+//     CompleteAfter(thread:) -> {
+//       provider.stream_completion_request(provider_llm, provider_context, thread)
+//       todo
+//     }
+//   }
+// }
+
+pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
+  let Run(steering:, prior:, turn:) = run
+  case turn_handle(turn, message) {
+    TurnContinue(turn:, actions:) -> RunContinue(Run(..run, turn:), actions:)
+    TurnEnd(prompt, completion) -> {
+      // This is the same run but a new turn
+
+      let prior = [
+        chat.from_completion(completion),
+        chat.UserMessage(prompt, []),
+        ..prior
+      ]
+      case steering {
+        [] -> RunEnd(prior)
+        [message, ..rest] -> {
+          let #(turn, action) = new_turn(message, prior)
+          // prior is in reverse order
+          RunContinue(Run(steering: rest, prior:, turn:), [action])
+        }
+      }
+    }
+    TurnFailed(reason:) -> RunFailed(run, reason)
+  }
+  // A turn finishes with tool response messages
+}
+
+// TODO agent context should be in place,
+// When can model/provider be changed
+
+// Calls should be run in parallel.
+// The agent will know that it is running EYG code, therefor it can accept can use types such as ir.Node(source.Location)
+// All execution will be done by the caller, there can be different logic on fetching dependencies sync/async
+
+// The id in Processing needs to be not the one form the API,
+// we need to track provider_id separate to one used internally that matches Evaluation completed messages with tool calls.
+
+pub fn turn_handle(turn, message) -> TurnStep {
+  let Turn(prompt:, status:) = turn
+  case status, message {
+    Thinking, Thought(Ok(completion)) ->
+      case completion.tool_calls {
+        [] -> TurnEnd(prompt, completion)
+        [call, ..] -> {
+          case prepare_tool_call(call) {
+            Ok(#(id, EvaluateStringCode(code))) -> {
+              let status =
+                Working(calls: [RunningToolCall(id, code, Processing(101))])
+              let turn = Turn(..turn, status:)
+              let action = ExecuteCode(id, code)
+              TurnContinue(turn:, actions: [action])
+            }
+            Error(_) -> todo
+          }
+        }
+      }
+    Thinking, Thought(Error(_)) -> todo
+    Working(calls:), Processed(_id, value) -> {
+      // Same run new turn if all the calls are done.
+      todo
+    }
+    Thinking, Processed(_, _) -> todo
+    Working(calls:), Thought(_) -> todo
+  }
+}
+
+fn prepare_tool_call(
+  call: tool.Call,
+) -> Result(#(String, ToolCall), chat.Message(tool.Call)) {
+  let tool.FunctionCall(name:, arguments:) = call.function
+  case cast_tool_call(name, arguments) {
+    Ok(decoded) -> Ok(#(call.id, decoded))
+    Error(reason) ->
+      Error(
+        chat.ToolResultMessage(
+          tool_call_id: call.id,
+          text: describe_failure(reason, name, arguments),
+          images: [],
+        ),
+      )
+  }
+}
+
+// we don't pass context through that is handled by the chat or even container
+pub fn new_run(message, prior: chat.History) {
+  let #(turn, action) = new_turn(message, prior)
+  #(Run(steering: [], prior:, turn:), action)
+}
+
+pub fn new_turn(message, prior: chat.History) {
+  // is prompt a good name
+  let turn = Turn(prompt: message, status: Thinking)
+  let history = list.reverse([chat.UserMessage(message, []), ..prior])
+  #(turn, CompleteAfter(history))
+}
+
+pub fn run_steer(run: Run, message: String) {
+  Run(..run, steering: list.append(run.steering, [message]))
+}
+
+pub fn run_code(id, code) {
+  tool.Call(
+    id:,
+    function: tool.FunctionCall(
+      name: "run",
+      arguments: dict.from_list([
+        #("code", utils.String(code)),
+      ]),
+    ),
+  )
 }
