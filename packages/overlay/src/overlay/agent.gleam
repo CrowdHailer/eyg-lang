@@ -329,8 +329,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
           TurnContinue(Turn(..turn, status: Working(completion:, calls:)), [])
       }
     }
-    Thinking, Processed(_, _) -> todo
-    Working(completion:, calls:), Thought(_) -> todo
+    Thinking, Processed(..) | Working(..), Thought(_) -> TurnContinue(turn, [])
   }
 }
 
