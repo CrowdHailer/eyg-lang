@@ -291,7 +291,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
       case completion.tool_calls {
         [] -> TurnEnd(input, completion, [])
         calls -> {
-          let #(#(counter, actions), calls) =
+          let #(#(_counter, actions), calls) =
             list.map_fold(calls, #(counter, []), fn(acc, call) {
               let #(counter, actions) = acc
               case prepare_tool_call(call) {
