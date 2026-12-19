@@ -187,18 +187,22 @@ pub type RunStep {
 }
 
 pub type Turn {
-  Turn(prompt: String, status: TurnStatus)
+  Turn(input: List(chat.Message(tool.Call)), status: TurnStatus)
 }
 
 pub type TurnStep {
   TurnContinue(turn: Turn, actions: List(RunAction))
-  TurnEnd(prompt: String, message: chat.Completion(tool.Call))
+  TurnEnd(
+    input: List(chat.Message(tool.Call)),
+    completion: chat.Completion(tool.Call),
+    results: List(ToolResult),
+  )
   TurnFailed(reason: String)
 }
 
 pub type TurnStatus {
   Thinking
-  Working(calls: List(RunningToolCall))
+  Working(completion: chat.Completion(tool.Call), calls: List(RunningToolCall))
 }
 
 pub type RunningToolCall {
@@ -210,14 +214,17 @@ pub type ToolExecution {
   Processing(ref: Int)
 }
 
+/// References are a side effect creation step
+/// We are not using continuations because we want state to be introspectable so functions that need a ref take a counter
+/// and are expected to use it correctly
 pub type RunAction {
   CompleteAfter(thread: chat.History)
-  ExecuteCode(tool_call_id: String, source: String)
+  ExecuteCode(ref: Int, source: String)
 }
 
 pub type RunMessage {
   Thought(Result(chat.Completion(tool.Call), String))
-  Processed(Int, String)
+  Processed(ref: Int, return: String)
 }
 
 // TODO move this to a container
@@ -233,24 +240,32 @@ pub type RunMessage {
 //   }
 // }
 
-pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
+pub fn run_handle(run: Run, message: RunMessage, counter) -> RunStep {
   let Run(steering:, prior:, turn:) = run
-  case turn_handle(turn, message) {
+  case turn_handle(turn, message, counter) {
     TurnContinue(turn:, actions:) -> RunContinue(Run(..run, turn:), actions:)
-    TurnEnd(prompt, completion) -> {
+    TurnEnd(input:, completion:, results:) -> {
+      // input is not committed to the prior until the LLM has responded it might not be accepted by the llm, i.e. id's wrong or empty user prompt
       // This is the same run but a new turn
 
-      let prior = [
-        chat.from_completion(completion),
-        chat.UserMessage(prompt, []),
-        ..prior
-      ]
-      case steering {
+      let prior =
+        list.flatten([
+          [chat.from_completion(completion)],
+          list.reverse(input),
+          prior,
+        ])
+      let new =
+        list.append(
+          list.map(results, from_tool_result),
+          list.map(steering, fn(text) { chat.UserMessage(text:, images: []) }),
+        )
+
+      case new {
         [] -> RunEnd(prior)
-        [message, ..rest] -> {
-          let #(turn, action) = new_turn(message, prior)
+        new -> {
+          let #(turn, action) = new_turn(new, prior)
           // prior is in reverse order
-          RunContinue(Run(steering: rest, prior:, turn:), [action])
+          RunContinue(Run(steering: [], prior:, turn:), [action])
         }
       }
     }
@@ -269,33 +284,73 @@ pub fn run_handle(run: Run, message: RunMessage) -> RunStep {
 // The id in Processing needs to be not the one form the API,
 // we need to track provider_id separate to one used internally that matches Evaluation completed messages with tool calls.
 
-pub fn turn_handle(turn, message) -> TurnStep {
-  let Turn(prompt:, status:) = turn
+pub fn turn_handle(turn, message, counter) -> TurnStep {
+  let Turn(input:, status:) = turn
   case status, message {
     Thinking, Thought(Ok(completion)) ->
       case completion.tool_calls {
-        [] -> TurnEnd(prompt, completion)
-        [call, ..] -> {
-          case prepare_tool_call(call) {
-            Ok(#(id, EvaluateStringCode(code))) -> {
-              let status =
-                Working(calls: [RunningToolCall(id, code, Processing(101))])
-              let turn = Turn(..turn, status:)
-              let action = ExecuteCode(id, code)
-              TurnContinue(turn:, actions: [action])
-            }
-            Error(_) -> todo
-          }
+        [] -> TurnEnd(input, completion, [])
+        calls -> {
+          let #(#(counter, actions), calls) =
+            list.map_fold(calls, #(counter, []), fn(acc, call) {
+              let #(counter, actions) = acc
+              case prepare_tool_call(call) {
+                Ok(#(id, EvaluateStringCode(code))) -> {
+                  let #(ref, counter) = make_ref(counter)
+                  let action = ExecuteCode(ref, code)
+                  let acc = #(counter, [action, ..actions])
+                  #(acc, RunningToolCall(id, code, Processing(ref)))
+                }
+                Error(_) -> todo
+              }
+            })
+          let status = Working(completion:, calls:)
+          let turn = Turn(..turn, status:)
+          TurnContinue(turn:, actions: list.reverse(actions))
         }
       }
     Thinking, Thought(Error(_)) -> todo
-    Working(calls:), Processed(_id, value) -> {
-      // Same run new turn if all the calls are done.
-      todo
+    Working(completion:, calls:), Processed(ref, value) -> {
+      let calls =
+        list.map(calls, fn(call) {
+          case call.execution {
+            Processing(ref: r) if r == ref ->
+              RunningToolCall(..call, execution: Finished(value))
+            _ -> call
+          }
+        })
+      case finished(calls, []) {
+        Ok(results) -> TurnEnd(input:, completion:, results:)
+        Error(Nil) ->
+          TurnContinue(Turn(..turn, status: Working(completion:, calls:)), [])
+      }
     }
     Thinking, Processed(_, _) -> todo
-    Working(calls:), Thought(_) -> todo
+    Working(completion:, calls:), Thought(_) -> todo
   }
+}
+
+fn finished(calls, acc) {
+  case calls {
+    [] -> Ok(list.reverse(acc))
+    [RunningToolCall(id:, execution: Finished(text), ..), ..calls] ->
+      finished(calls, [ToolResult(id, text, []), ..acc])
+    [RunningToolCall(execution: Processing(_), ..), ..] -> Error(Nil)
+  }
+}
+
+// TODO move this to LLM
+pub type ToolResult {
+  ToolResult(tool_call_id: String, text: String, images: List(String))
+}
+
+fn from_tool_result(result) {
+  let ToolResult(tool_call_id:, text:, images:) = result
+  chat.ToolResultMessage(tool_call_id:, text:, images:)
+}
+
+fn make_ref(counter) {
+  #(counter, counter + 1)
 }
 
 fn prepare_tool_call(
@@ -317,14 +372,15 @@ fn prepare_tool_call(
 
 // we don't pass context through that is handled by the chat or even container
 pub fn new_run(message, prior: chat.History) {
-  let #(turn, action) = new_turn(message, prior)
+  let #(turn, action) =
+    new_turn([chat.UserMessage(text: message, images: [])], prior)
   #(Run(steering: [], prior:, turn:), action)
 }
 
-pub fn new_turn(message, prior: chat.History) {
+pub fn new_turn(input, prior: chat.History) {
   // is prompt a good name
-  let turn = Turn(prompt: message, status: Thinking)
-  let history = list.reverse([chat.UserMessage(message, []), ..prior])
+  let turn = Turn(input, status: Thinking)
+  let history = list.append(list.reverse(prior), input)
   #(turn, CompleteAfter(history))
 }
 

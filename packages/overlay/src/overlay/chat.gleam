@@ -40,20 +40,20 @@ pub fn prompt(
   }
 }
 
-pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _)) {
+pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _), counter) {
   case chat.status {
     Ready -> #(chat, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Thought(result))
+      agent.run_handle(run, agent.Thought(result), counter)
       |> after_handle(follow_up, chat.history)
   }
 }
 
-pub fn from_evaluation(chat: Chat, id: Int, result: String) {
+pub fn from_evaluation(chat: Chat, id: Int, result: String, counter) {
   case chat.status {
     Ready -> #(chat, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Processed(id, result))
+      agent.run_handle(run, agent.Processed(id, result), counter)
       |> after_handle(follow_up, chat.history)
   }
 }

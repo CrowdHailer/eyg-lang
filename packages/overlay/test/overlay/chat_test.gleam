@@ -1,7 +1,5 @@
-import gleam/dict
 import overlay/agent
 import overlay/chat
-import overlay/llm/tool
 
 // TODO move llm/chat -> llm and keep chat as an interaction patten
 import overlay/llm/chat as completion
@@ -13,7 +11,7 @@ pub fn prompt_in_turn_test() {
   assert [completion.UserMessage("Say Penguin", [])] == thread
 
   let response = completion.Completion("", "Penguin", [])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
+  let #(state, actions) = chat.from_llm(state, Ok(response), 0)
   assert [] == actions
 
   let assert Ok(#(state, actions)) = chat.prompt(state, "Say Banana")
@@ -26,7 +24,7 @@ pub fn prompt_in_turn_test() {
     == thread
 
   let response = completion.Completion("", "Banana", [])
-  let #(_state, actions) = chat.from_llm(state, Ok(response))
+  let #(_state, actions) = chat.from_llm(state, Ok(response), 0)
   assert [] == actions
 }
 
@@ -40,7 +38,7 @@ pub fn talk_and_steer_test() {
   // No actions as the message is in the steering queue
   assert [] == actions
   let response = completion.Completion("", "Hello there", [])
-  let #(_state, actions) = chat.from_llm(state, Ok(response))
+  let #(_state, actions) = chat.from_llm(state, Ok(response), 0)
   let assert [agent.CompleteAfter(thread:)] = actions
   assert [
       completion.UserMessage("Say hi", []),
@@ -58,22 +56,36 @@ pub fn tool_call_test() {
 
   let call = agent.run_code("call1", "perform Now({})")
   let response = completion.Completion("", "", [call])
-  let #(state, actions) = chat.from_llm(state, Ok(response))
-  assert [agent.ExecuteCode("call1", "perform Now({})")] == actions
+  let #(state, actions) = chat.from_llm(state, Ok(response), 0)
+  let assert [agent.ExecuteCode(ref, "perform Now({})")] = actions
 
-  let #(_state, actions) = chat.from_evaluation(state, 122, "12:30")
-  echo actions
-  todo
-  // let assert Ok(#(state, actions)) = chat.prompt(state, "Say Banana")
-  // let assert [agent.CompleteAfter(thread:)] = actions
-  // assert [
-  //     completion.UserMessage("Say Banana", []),
-  //     completion.AssistantMessage("", "Penguin", []),
-  //     completion.UserMessage("Say Banana", []),
-  //   ]
-  //   == thread
+  let #(_state, actions) = chat.from_evaluation(state, ref, "12:30", 0)
+  let assert [agent.CompleteAfter(thread: _)] = actions
+}
 
-  // let response = completion.Completion("", "Banana", [])
-  // let #(_state, actions) = chat.from_llm(state, Ok(response))
-  // assert [] == actions
+pub fn parallel_tool_calls_test() {
+  let state = chat.new()
+  let assert Ok(#(state, _actions)) = chat.prompt(state, "Add and subtract")
+  let add = agent.run_code("add", "!int_add(1, 2)")
+  let subtract = agent.run_code("subtract", "!int_subtract(1, 2)")
+  let response = completion.Completion("", "", [add, subtract])
+  let #(state, actions) = chat.from_llm(state, Ok(response), 0)
+  let assert [
+    agent.ExecuteCode(first, "!int_add(1, 2)"),
+    agent.ExecuteCode(second, "!int_subtract(1, 2)"),
+  ] = actions
+  assert first != second
+
+  // Results return in any order, the model sees them in call order.
+  let #(state, actions) = chat.from_evaluation(state, second, "-1", 0)
+  assert [] == actions
+  let #(_state, actions) = chat.from_evaluation(state, first, "3", 0)
+  let assert [agent.CompleteAfter(thread:)] = actions
+  assert [
+      completion.UserMessage("Add and subtract", []),
+      completion.AssistantMessage("", "", [add, subtract]),
+      completion.ToolResultMessage("add", "3", []),
+      completion.ToolResultMessage("subtract", "-1", []),
+    ]
+    == thread
 }
