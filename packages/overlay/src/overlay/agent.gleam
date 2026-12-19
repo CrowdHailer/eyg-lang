@@ -378,6 +378,32 @@ pub fn new_turn(input, prior: chat.History) {
   #(turn, CompleteAfter(history))
 }
 
+/// Stop the run, returning the messages to keep in reverse order.
+/// The prompt of the current turn is kept, as is a response with tool calls.
+/// Providers expect a result for every call so unfinished calls are recorded
+/// as interrupted. Steering that was not delivered is dropped.
+pub fn run_abort(run: Run) -> chat.History {
+  let Run(prior:, turn:, ..) = run
+  let prior = list.append(list.reverse(turn.input), prior)
+  case turn.status {
+    Thinking -> prior
+    Working(completion:, calls:) -> {
+      let results =
+        list.map(calls, fn(call) {
+          let text = case call.execution {
+            Finished(text) -> text
+            Processing(_) -> "Interrupted; outcome unknown"
+          }
+          chat.ToolResultMessage(call.id, text, [])
+        })
+      list.append(list.reverse(results), [
+        chat.from_completion(completion),
+        ..prior
+      ])
+    }
+  }
+}
+
 /// Start the current turn again, after it failed.
 pub fn run_retry(run: Run) -> #(Run, RunAction) {
   let #(turn, action) = new_turn(run.turn.input, run.prior)

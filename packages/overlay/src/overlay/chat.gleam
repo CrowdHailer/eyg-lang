@@ -74,6 +74,16 @@ pub fn retry(chat: Chat) -> #(Chat, List(agent.RunAction)) {
   }
 }
 
+/// Stop the running or failed run, the chat is ready for a new prompt.
+/// Queued messages are dropped.
+pub fn abort(chat: Chat) -> Chat {
+  case chat.status {
+    Ready -> chat
+    Running(run:, ..) -> Chat(history: agent.run_abort(run), status: Ready)
+    Failed(run:, ..) -> Chat(history: run.prior, status: Ready)
+  }
+}
+
 pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _), counter) {
   case chat.status {
     Ready | Failed(..) -> #(chat, [])
