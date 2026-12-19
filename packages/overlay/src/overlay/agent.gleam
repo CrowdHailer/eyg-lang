@@ -301,7 +301,11 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
                   let acc = #(counter, [action, ..actions])
                   #(acc, RunningToolCall(id, code, Processing(ref)))
                 }
-                Error(_) -> todo
+                Error(reason) -> #(
+                  acc,
+                  // TODO put code inside processing
+                  RunningToolCall(call.id, "", Finished(reason)),
+                )
               }
             })
           let status = Working(completion:, calls:)
@@ -353,20 +357,11 @@ fn make_ref(counter) {
   #(counter, counter + 1)
 }
 
-fn prepare_tool_call(
-  call: tool.Call,
-) -> Result(#(String, ToolCall), chat.Message(tool.Call)) {
+fn prepare_tool_call(call: tool.Call) -> Result(#(String, ToolCall), String) {
   let tool.FunctionCall(name:, arguments:) = call.function
   case cast_tool_call(name, arguments) {
     Ok(decoded) -> Ok(#(call.id, decoded))
-    Error(reason) ->
-      Error(
-        chat.ToolResultMessage(
-          tool_call_id: call.id,
-          text: describe_failure(reason, name, arguments),
-          images: [],
-        ),
-      )
+    Error(reason) -> Error(describe_failure(reason, name, arguments))
   }
 }
 
