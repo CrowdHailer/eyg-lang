@@ -313,7 +313,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
           TurnContinue(turn:, actions: list.reverse(actions))
         }
       }
-    Thinking, Thought(Error(_)) -> todo
+    Thinking, Thought(Error(reason)) -> TurnFailed(reason)
     Working(completion:, calls:), Processed(ref, value) -> {
       let calls =
         list.map(calls, fn(call) {
@@ -376,6 +376,12 @@ pub fn new_turn(input, prior: chat.History) {
   let turn = Turn(input, status: Thinking)
   let history = list.append(list.reverse(prior), input)
   #(turn, CompleteAfter(history))
+}
+
+/// Start the current turn again, after it failed.
+pub fn run_retry(run: Run) -> #(Run, RunAction) {
+  let #(turn, action) = new_turn(run.turn.input, run.prior)
+  #(Run(..run, turn:), action)
 }
 
 pub fn run_steer(run: Run, message: String) {

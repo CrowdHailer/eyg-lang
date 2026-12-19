@@ -16,6 +16,7 @@ pub fn new() {
 pub type ChatStatus {
   Ready
   Running(run: agent.Run, follow_up: List(String))
+  Failed(run: agent.Run, reason: String, follow_up: List(String))
 }
 
 pub fn prompt(
@@ -34,6 +35,11 @@ pub fn prompt(
           let run = agent.run_steer(run, message)
           #(Running(run:, follow_up:), [])
         }
+        // Continue from the turns that completed, dropping the failed turn.
+        Failed(run:, reason: _, follow_up:) -> {
+          let #(run, action) = agent.new_run(message, run.prior)
+          #(Running(run, follow_up:), [action])
+        }
       }
       Ok(#(Chat(..chat, status:), actions))
     }
@@ -49,7 +55,7 @@ pub fn follow_up(
   // TODO extract message validation
   case message, chat.status {
     "", _ -> Error(Nil)
-    _, Ready -> prompt(chat, message)
+    _, Ready | _, Failed(..) -> prompt(chat, message)
     _, Running(run:, follow_up:) -> {
       let status = Running(run:, follow_up: list.append(follow_up, [message]))
       Ok(#(Chat(..chat, status:), []))
@@ -57,9 +63,20 @@ pub fn follow_up(
   }
 }
 
+/// Request the completion that failed again.
+pub fn retry(chat: Chat) -> #(Chat, List(agent.RunAction)) {
+  case chat.status {
+    Failed(run:, reason: _, follow_up:) -> {
+      let #(run, action) = agent.run_retry(run)
+      #(Chat(..chat, status: Running(run:, follow_up:)), [action])
+    }
+    Ready | Running(..) -> #(chat, [])
+  }
+}
+
 pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _), counter) {
   case chat.status {
-    Ready -> #(chat, [])
+    Ready | Failed(..) -> #(chat, [])
     Running(run:, follow_up:) ->
       agent.run_handle(run, agent.Thought(result), counter)
       |> after_handle(follow_up, chat.history)
@@ -68,7 +85,7 @@ pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _), counter) {
 
 pub fn from_evaluation(chat: Chat, id: Int, result: String, counter) {
   case chat.status {
-    Ready -> #(chat, [])
+    Ready | Failed(..) -> #(chat, [])
     Running(run:, follow_up:) ->
       agent.run_handle(run, agent.Processed(id, result), counter)
       |> after_handle(follow_up, chat.history)
@@ -93,6 +110,9 @@ fn after_handle(result, follow_up, history) {
         }
       }
     }
-    agent.RunFailed(run:, reason:) -> todo
+    agent.RunFailed(run:, reason:) -> #(
+      Chat(history:, status: Failed(run:, reason:, follow_up:)),
+      [],
+    )
   }
 }
