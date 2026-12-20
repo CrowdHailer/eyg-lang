@@ -1,6 +1,7 @@
 import cloud/apex/api/server
 import cloud/apex/artifacts
 import cloud/apex/boxes
+import cloud/apex/chats
 import cloud/apex/identity
 import cloud/apex/providers
 import cloud/apex/secrets
@@ -109,6 +110,38 @@ pub fn route(context) {
   |> controller.delete("/providers/:name", fn(ctx) {
     let assert Ok(name) = controller.param(ctx, "name")
     providers.delete(ctx.request, name, context)
+  })
+  |> controller.get("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.list(ctx.request, box, context)
+  })
+  |> controller.post("/boxes/:id/chats", fn(ctx) {
+    let assert Ok(box) = controller.param(ctx, "id")
+    chats.start(ctx.request, box, context)
+  })
+  |> controller.get("/chats/:id", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.get(ctx.request, id, context)
+  })
+  |> controller.get("/chats/:id/messages", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.messages(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/messages", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.send(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/follow_ups", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.follow_up(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/stop", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.stop(ctx.request, id, context)
+  })
+  |> controller.post("/chats/:id/retry", fn(ctx) {
+    let assert Ok(id) = controller.param(ctx, "id")
+    chats.retry(ctx.request, id, context)
   })
   |> controller.build
 }

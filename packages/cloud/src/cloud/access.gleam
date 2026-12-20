@@ -27,6 +27,15 @@ pub type Permission {
   WithPolicy(organisation: String, box_id: String, policy: String)
 }
 
+/// Whether a client with the permission can use the box's policy with the name, such as to start a chat with it.
+/// A client with a policy can only use its own.
+pub fn can_use_policy(permission: Permission, box_id: String, name: String) {
+  case permission {
+    Root(..) -> True
+    WithPolicy(box_id: b, policy:, ..) -> b == box_id && policy == name
+  }
+}
+
 /// Start the organisation with its owner, it fails if the organisation has members.
 pub fn create_organisation(
   conn: pog.Connection,

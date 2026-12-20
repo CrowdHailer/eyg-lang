@@ -68,7 +68,8 @@ pub fn apex_context() {
     conn: conn(),
     bucket:,
     hub: hub(),
-    terminals: terminals(),
+    terminals: registry(),
+    chats: registry(),
   )
 }
 
@@ -142,10 +143,6 @@ pub fn write_file(context, box_id, file, contents) {
       compute.write(_, path, <<contents:utf8>>),
     )
   Nil
-}
-
-pub fn terminals() {
-  registry()
 }
 
 /// A registry of workers, such as terminals or chats.

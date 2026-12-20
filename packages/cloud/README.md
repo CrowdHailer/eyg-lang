@@ -43,6 +43,29 @@ A chat gets a single policy and can not run as root.
 A user has many policies and owner has all.
 Starting a chat picks a specific policy
 
+## Chats
+
+A chat is about a box, with a model of one of the organisation's llm providers and one of the box's policies.
+Chats live in memory until their worker or the service stops.
+The llm's reply is streamed, the text so far is in the chat's status.
+Each tool call runs in a new ephemeral terminal of the box, with the chat's policy as it is when the call is made.
+A client with a policy can only start a chat with its own policy.
+The chat performs one action at a time, a completion or a tool call, as the CLI's agent does.
+A message sent while the chat is replying steers it, the llm is given it with the results of the tool calls it is waiting for.
+A follow up is sent once the chat would otherwise stop.
+As in the CLI a reply is stopped when an action takes longer than 120s or tool calls fail with the same error three times, the status's `notice` says why.
+
+| Request | Response |
+| --- | --- |
+| `POST /boxes/:id/chats` with `{provider, model, policy}` | `201` with `{id, box}`, `422` if the provider or policy is not there |
+| `GET /boxes/:id/chats` | `200` with `{ids}` for this organisation and box |
+| `GET /chats/:id` | `200` with `{replying, streaming, failure, steering, follow_ups, notice}` |
+| `GET /chats/:id/messages?offset=N` | `200` with `{messages: [...]}`, oldest first, in the shape OpenAI uses |
+| `POST /chats/:id/messages` with `{message}` | `202` when the chat starts replying, or is steered |
+| `POST /chats/:id/follow_ups` with `{message}` | `202` when the message is queued, or the chat starts replying |
+| `POST /chats/:id/stop` | `200` with the status, the reply stops and the code of its tool call is halted |
+| `POST /chats/:id/retry` | `200` with the status, the request of a reply that failed is made again |
+
 ## Connections
 
 Data sources that are cached/pulled
