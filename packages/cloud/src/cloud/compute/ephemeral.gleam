@@ -238,7 +238,9 @@ pub fn handle(state: Worker, message: Message) {
           storage,
         ))
         let segment = Segment(code:, source:, cached:, effects: [])
-        let state = loop(block.execute(source, state.scope), state, segment)
+        let state =
+          loop(block.execute(source, state.scope), state.context, segment)
+          |> advance(state, segment)
         Ok(#(0, state))
       }
       let result = result.map(return, pair.first)
@@ -274,7 +276,8 @@ pub fn handle(state: Worker, message: Message) {
           let state =
             terminal.receipt_to_value(receipt)
             |> block.resume(env, k)
-            |> loop(state, segment)
+            |> loop(state.context, segment)
+            |> advance(state, segment)
           actor.continue(state)
         }
         _ -> actor.continue(state)
@@ -332,41 +335,37 @@ fn describe(outcome) {
 
 /// Public for creating policies
 /// Should be extracted to a version of evaluate on the box
-fn loop(return, state: Worker, segment: Segment) -> Worker {
+fn loop(return, context: Context, segment: Segment) -> Step {
   case return {
-    Ok(#(value, scope)) -> {
-      let state = Worker(..state, scope:)
-      history.Success(value)
-      |> finish(state, segment)
-    }
+    Ok(#(value, scope)) -> Done(value, scope)
     Error(#(reason, meta, env, k) as debug) -> {
       let source.Location(origin, _) = meta
       case reason {
         break.UnhandledEffect(label, input) -> {
           let effect =
-            platform.prepare_effect(state.context.policy, label, input, meta)
+            platform.prepare_effect(context.policy, label, input, meta)
           case effect {
             Ok(effect) -> {
               case effect {
                 platform.Resume(value:) ->
                   value
                   |> block.resume(env, k)
-                  |> loop(state, segment)
+                  |> loop(context, segment)
                 platform.Mutate(action) -> {
-                  let Context(storage:, hub:, box_id:, ..) = state.context
+                  let Context(storage:, hub:, box_id:, ..) = context
                   case box.edit_file_latest(storage, hub, box_id, action) {
                     Ok(_revision) -> v.ok(v.unit())
                     Error(reason) -> v.error(v.String(box.describe(reason)))
                   }
                   |> block.resume(env, k)
-                  |> loop(state, segment)
+                  |> loop(context, segment)
                 }
                 platform.FileSystem(query) -> {
-                  let Context(storage: context, box_id:, ..) = state.context
+                  let Context(box_id:, ..) = context
 
-                  case box.head(context, box_id) {
+                  case box.head(context.storage, box_id) {
                     Ok(#(_, _, root)) -> {
-                      case storage.run(context, query(root)) {
+                      case storage.run(context.storage, query(root)) {
                         Ok(Ok(value)) -> v.ok(value)
                         Ok(Error(reason)) ->
                           v.error(v.String(simplifile.describe_error(reason)))
@@ -377,40 +376,29 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                     Error(reason) -> v.error(v.String(box.describe(reason)))
                   }
                   |> block.resume(env, k)
-                  |> loop(state, segment)
+                  |> loop(context, segment)
                 }
-                platform.Wait(action) -> {
-                  let pid =
-                    process.spawn(fn() {
-                      terminal.run_action(action, state.self, Completed)
-                    })
-                  let task =
-                    terminal.Task(pid:, env:, k:, cached: segment.cached)
-                  Worker(..state, task: Some(#(task, segment)))
-                }
+                platform.Wait(action) -> Waiting(action, env, k)
                 platform.Secret(name) -> {
-                  platform.secret(name, state.context.storage)
+                  platform.secret(name, context.storage)
                   |> result.unwrap(v.none())
                   |> block.resume(env, k)
-                  |> loop(state, segment)
+                  |> loop(context, segment)
                 }
-                platform.Unimplemented ->
-                  history.Exception(debug) |> finish(state, segment)
+                platform.Unimplemented -> Failed(debug)
               }
             }
-            Error(break) ->
-              history.Exception(#(break, meta, env, k))
-              |> finish(state, segment)
+            Error(break) -> Failed(#(break, meta, env, k))
           }
         }
         break.UndefinedReference(ir.Relative(location:)) ->
           case terminal.relative_value(origin, location, segment.cached) {
             Ok(value) ->
               block.resume(value, env, k)
-              |> loop(state, segment)
-            Error(Nil) -> history.Exception(debug) |> finish(state, segment)
+              |> loop(context, segment)
+            Error(Nil) -> Failed(debug)
           }
-        _ -> history.Exception(debug) |> finish(state, segment)
+        _ -> Failed(debug)
       }
     }
   }
@@ -427,6 +415,39 @@ fn finish(outcome, state: Worker, segment: Segment) {
   let finished = state.finished + 1
   let idle_timer = schedule_idle_timeout(state.self, finished)
   Worker(..state, history:, finished:, waiting: [], idle_timer:)
+}
+
+/// Evaluation stops when it finishes or waits on an action.
+type Step {
+  Done(
+    value: Option(state.Value(source.Location)),
+    scope: List(#(String, state.Value(source.Location))),
+  )
+  Failed(debug: state.Debug(source.Location))
+  Waiting(
+    action: terminals.Action,
+    env: state.Env(source.Location),
+    k: state.Stack(source.Location),
+  )
+}
+
+fn advance(step, state: Worker, segment: Segment) -> Worker {
+  case step {
+    Done(value, scope) -> {
+      let state = Worker(..state, scope:)
+      history.Success(value)
+      |> finish(state, segment)
+    }
+    Failed(debug) -> history.Exception(debug) |> finish(state, segment)
+    Waiting(action, env, k) -> {
+      let pid =
+        process.spawn(fn() {
+          terminal.run_action(action, state.self, Completed)
+        })
+      let task = terminal.Task(pid:, env:, k:, cached: segment.cached)
+      Worker(..state, task: Some(#(task, segment)))
+    }
+  }
 }
 
 fn schedule_idle_timeout(worker, finished) {
