@@ -281,16 +281,6 @@ pub fn run_handle(run: Run, message: TurnMessage, counter) -> RunStep {
   // A turn finishes with tool response messages
 }
 
-// TODO agent context should be in place,
-// When can model/provider be changed
-
-// Calls should be run in parallel.
-// The agent will know that it is running EYG code, therefor it can accept can use types such as ir.Node(source.Location)
-// All execution will be done by the caller, there can be different logic on fetching dependencies sync/async
-
-// The id in Processing needs to be not the one form the API,
-// we need to track provider_id separate to one used internally that matches Evaluation completed messages with tool calls.
-
 pub fn turn_handle(turn, message, counter) -> TurnStep {
   let Turn(input:, status:) = turn
   case status, message {
@@ -315,9 +305,15 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
                 )
               }
             })
-          let status = Working(completion:, calls:)
-          let turn = Turn(..turn, status:)
-          TurnContinue(turn:, counter:, actions: list.reverse(actions))
+          case finished(calls, []) {
+            // Finish immediatly if all errors
+            Ok(results) -> TurnEnd(input:, completion:, results:)
+            Error(Nil) -> {
+              let status = Working(completion:, calls:)
+              let turn = Turn(..turn, status:)
+              TurnContinue(turn:, counter:, actions: list.reverse(actions))
+            }
+          }
         }
       }
     Thinking(expected), Thought(got, Error(reason)) if expected == got ->

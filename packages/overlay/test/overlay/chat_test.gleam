@@ -139,6 +139,21 @@ pub fn invalid_and_valid_tool_calls_test() {
   assert string.contains(err, "Failed")
 }
 
+pub fn only_invalid_tool_calls_test() {
+  let state = new_chat()
+  let counter = int.random(1000)
+  let assert Ok(#(state, counter, actions)) =
+    chat.prompt(state, "Search", counter)
+  let assert [agent.CompleteAfter(ref:, thread: _)] = actions
+  let search = tool.Call("s1", tool.FunctionCall("search", dict.new()))
+  let response = completion.Completion("", "", [search])
+  let #(_state, _counter, actions) =
+    chat.from_llm(state, #(ref, Ok(response)), counter)
+  let assert [agent.CompleteAfter(ref: _, thread:)] = actions
+  let assert [_, _, completion.ToolResultMessage("s1", err, [])] = thread
+  assert string.contains(err, "Failed")
+}
+
 fn new_chat() {
   chat.new(
     provider.Llm(provider.Ollama(ollama.local()), ""),
