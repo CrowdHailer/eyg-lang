@@ -13,12 +13,13 @@ pub type Context {
     bucket: config.S3Bucket,
     hub: origin.Origin,
     terminals: ephemeral.Registry,
-    chats: chat.Registry,
+    chats: chat.Chats,
   )
 }
 
 pub fn from_config(config, conn, terminals, chats) {
   let config.Config(secret_key_base:, bucket:, hub:, ..) = config
+  let chats = chat.Chats(workers: chats, terminals:, hub:)
   Context(secret_key_base:, conn:, bucket:, hub:, terminals:, chats:)
 }
 

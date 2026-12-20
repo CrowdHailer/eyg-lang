@@ -33,16 +33,7 @@ pub fn start(
     False -> Error(terminal.BoxError(box_.Missing))
   })
   let storage = context.storage(context, permission.organisation)
-  use id <- respond(chat.start(
-    context.chats,
-    context.terminals,
-    box,
-    provider,
-    model,
-    policy,
-    storage,
-    context.hub,
-  ))
+  use id <- respond(chat.start(box, provider, model, policy, storage))
   schema.Chat(id:, box:)
   |> schema.chat_to_json
   |> server.json(201)
@@ -55,8 +46,9 @@ pub fn list(
 ) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  chat.list(context.chats, organisation, box)
-  |> schema.Chats
+  let storage = context.storage(context, organisation)
+  use ids <- respond(chat.list(storage, box))
+  schema.Chats(ids)
   |> schema.chats_to_json
   |> server.json(200)
 }
@@ -64,7 +56,11 @@ pub fn list(
 pub fn get(request: request.Request(_), id: String, context: context.Context) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  use status <- respond(chat.status(context.chats, organisation, id))
+  use status <- respond(chat.status(
+    context.chats,
+    context.storage(context, organisation),
+    id,
+  ))
   status_to_json(status)
 }
 
@@ -84,7 +80,12 @@ pub fn messages(
   }
   case offset {
     Ok(n) if n >= 0 -> {
-      use messages <- respond(chat.messages(context.chats, organisation, id, n))
+      use messages <- respond(chat.messages(
+        context.chats,
+        context.storage(context, organisation),
+        id,
+        n,
+      ))
       list.map(messages, message_to_schema)
       |> schema.messages_to_json
       |> server.json(200)
@@ -101,7 +102,12 @@ pub fn send(request: request.Request(_), id: String, context: context.Context) {
   use body <- server.read_body(request)
   case json.parse_bits(body, schema.send_message_decoder()) {
     Ok(schema.SendMessage(message:)) -> {
-      use Nil <- respond(chat.send(context.chats, organisation, id, message))
+      use Nil <- respond(chat.send(
+        context.chats,
+        context.storage(context, organisation),
+        id,
+        message,
+      ))
       server.status(202)
     }
     Error(_) -> server.reason(400, "Expected a string message")
@@ -116,7 +122,11 @@ pub fn abort(
 ) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  use status <- respond(chat.abort(context.chats, organisation, id))
+  use status <- respond(chat.abort(
+    context.chats,
+    context.storage(context, organisation),
+    id,
+  ))
   status_to_json(status)
 }
 
@@ -128,7 +138,11 @@ pub fn retry(
 ) {
   use permission <- server.authorize(request, context)
   let organisation = permission.organisation
-  use status <- respond(chat.retry(context.chats, organisation, id))
+  use status <- respond(chat.retry(
+    context.chats,
+    context.storage(context, organisation),
+    id,
+  ))
   status_to_json(status)
 }
 

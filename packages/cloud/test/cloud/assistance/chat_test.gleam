@@ -7,12 +7,14 @@ import cloud/compute/terminal
 import cloud/helpers
 import cloud/llm
 import cloud/storage
+import cloud/storage/data/chats as events
 import cloud/storage/data/providers
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import ogre/origin
+import overlay/agent
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/provider/ollama
@@ -35,41 +37,29 @@ fn setup() {
     "/_box/policies/open",
     helpers.open_policy,
   )
-  let chats = helpers.registry()
-  let terminals = helpers.registry()
+  let chats = restarted()
   let start = fn(provider) {
-    assistant.start(
-      chats,
-      terminals,
-      box.id,
-      provider,
-      "test",
-      "open",
-      context,
-      helpers.hub(),
-    )
+    assistant.start(box.id, provider, "test", "open", context)
   }
-  #(chats, terminals, context, box.id, start)
+  #(chats, chats.terminals, context, box.id, start)
 }
 
-// Send the message and wait for the reply.
-fn reply(chats, context: storage.Context, chat, message) {
-  let assert Ok(Nil) =
-    assistant.send(chats, context.organisation, chat, message)
-  wait(chats, context.organisation, chat)
+// The workers of chats and terminals, they are new when the service restarts.
+fn restarted() {
+  assistant.Chats(helpers.registry(), helpers.registry(), helpers.hub())
 }
 
 // The text of the llm's last reply once the chat has replied, or why it failed.
-fn wait(chats, organisation, chat) {
-  wait_within(chats, organisation, chat, 250)
+fn wait(chats, context, chat) {
+  wait_within(chats, context, chat, 250)
 }
 
-fn wait_within(chats, organisation, chat, attempts) {
-  let assert Ok(status) = assistant.status(chats, organisation, chat)
-  case status, assistant.messages(chats, organisation, chat, 0) {
+fn wait_within(chats, context, chat, attempts) {
+  let assert Ok(status) = assistant.status(chats, context, chat)
+  case status, assistant.messages(chats, context, chat, 0) {
     assistant.Status(replying: True, ..), _ if attempts > 0 -> {
       process.sleep(20)
-      wait_within(chats, organisation, chat, attempts - 1)
+      wait_within(chats, context, chat, attempts - 1)
     }
     assistant.Status(replying: True, ..), _ -> panic as "the chat did not reply"
     assistant.Status(failure: Some(reason), ..), _ -> Error(reason)
@@ -82,13 +72,18 @@ fn wait_within(chats, organisation, chat, attempts) {
   }
 }
 
+// Send the message and wait for the reply.
+fn reply(chats, context: storage.Context, chat, message) {
+  let assert Ok(Nil) = assistant.send(chats, context, chat, message)
+  wait(chats, context, chat)
+}
+
 pub fn reply_to_each_message_test() {
   let #(chats, _terminals, context, box, start) = setup()
-  let organisation = context.organisation
   let assert Ok(chat) = start("test")
-  assert [chat] == assistant.list(chats, organisation, box)
+  assert Ok([chat]) == assistant.list(context, box)
   // A chat starts without a message.
-  assert Error("nothing was sent") == wait(chats, organisation, chat)
+  assert Error("nothing was sent") == wait(chats, context, chat)
   assert Ok("hello there #1") == reply(chats, context, chat, "hello there")
   assert Ok("again #2") == reply(chats, context, chat, "again")
   let assert Ok([
@@ -96,52 +91,50 @@ pub fn reply_to_each_message_test() {
     chat.AssistantMessage(text: "hello there #1", tool_calls: [], ..),
     chat.UserMessage("again", []),
     chat.AssistantMessage(text: "again #2", tool_calls: [], ..),
-  ]) = assistant.messages(chats, organisation, chat, 0)
+  ]) = assistant.messages(chats, context, chat, 0)
   // Messages are read from an offset.
   let assert Ok([chat.AssistantMessage(text: "again #2", ..)]) =
-    assistant.messages(chats, organisation, chat, 3)
+    assistant.messages(chats, context, chat, 3)
   assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
-    == assistant.status(chats, organisation, chat)
+    == assistant.status(chats, context, chat)
   let assert Error(terminal.BoxError(box.Invalid(_))) =
-    assistant.send(chats, organisation, chat, "")
+    assistant.send(chats, context, chat, "")
 }
 
 // A message sent while the chat is running code is given to the llm with the result of the code.
 pub fn steer_a_chat_while_it_replies_test() {
   let #(chats, terminals, context, _box, start) = setup()
-  let organisation = context.organisation
   let assert Ok(chat) = start("test")
   let assert Ok(Nil) =
-    assistant.send(chats, organisation, chat, "run:perform Sleep(300)")
+    assistant.send(chats, context, chat, "run:perform Sleep(300)")
   let _ = wait_until_running(terminals, context, 100)
-  let assert Ok(Nil) = assistant.send(chats, organisation, chat, "steered")
-  assert Ok("steered #2") == wait(chats, organisation, chat)
+  let assert Ok(Nil) = assistant.send(chats, context, chat, "steered")
+  assert Ok("steered #2") == wait(chats, context, chat)
   let assert Ok([
     chat.UserMessage(..),
     chat.AssistantMessage(..),
     chat.ToolResultMessage(..),
     chat.UserMessage("steered", []),
     chat.AssistantMessage(..),
-  ]) = assistant.messages(chats, organisation, chat, 0)
+  ]) = assistant.messages(chats, context, chat, 0)
 }
 
 pub fn the_reply_is_streamed_test() {
   let #(chats, _terminals, context, _box, start) = setup()
-  let organisation = context.organisation
   let assert Ok(chat) = start("test")
-  let assert Ok(Nil) = assistant.send(chats, organisation, chat, "hold:so far")
+  let assert Ok(Nil) = assistant.send(chats, context, chat, "hold:so far")
   let assert assistant.Status(replying: True, failure: None, ..) =
-    streamed(chats, organisation, chat, "so far", 100)
+    streamed(chats, context, chat, "so far", 100)
 }
 
 // The status once the text has been streamed.
-fn streamed(chats, organisation, chat, text, attempts) {
-  let assert Ok(status) = assistant.status(chats, organisation, chat)
+fn streamed(chats, context, chat, text, attempts) {
+  let assert Ok(status) = assistant.status(chats, context, chat)
   case status.streaming == Some(text) {
     True -> status
     False if attempts > 0 -> {
       process.sleep(20)
-      streamed(chats, organisation, chat, text, attempts - 1)
+      streamed(chats, context, chat, text, attempts - 1)
     }
     False -> panic as "the text was not streamed"
   }
@@ -167,7 +160,7 @@ pub fn reply_after_running_tool_calls_test() {
     chat.AssistantMessage(tool_calls: [_], ..),
     chat.ToolResultMessage(text: result, ..),
     chat.AssistantMessage(text: finished, tool_calls: [], ..),
-  ]) = assistant.messages(chats, organisation, chat, 0)
+  ]) = assistant.messages(chats, context, chat, 0)
   assert sent == message
   assert reply == result && reply == finished
   assert Ok(Ok(<<"a">>)) == file(context, box, "/a.txt")
@@ -230,22 +223,13 @@ pub fn a_reply_that_fails_test() {
   let assert Ok(chat) = start("missing")
   let assert Error(_) = reply(chats, context, chat, "hello")
   let assert Ok(assistant.Status(replying: False, failure: Some(_), ..)) =
-    assistant.status(chats, context.organisation, chat)
+    assistant.status(chats, context, chat)
 }
 
 pub fn chats_are_with_a_provider_in_a_box_test() {
-  let #(chats, terminals, context, box, start) = setup()
+  let #(chats, _terminals, context, box, start) = setup()
   let start_with = fn(box, policy) {
-    assistant.start(
-      chats,
-      terminals,
-      box,
-      "test",
-      "test",
-      policy,
-      context,
-      helpers.hub(),
-    )
+    assistant.start(box, "test", "test", policy, context)
   }
   let assert Error(terminal.BoxError(box.Invalid(_))) = start("other")
   let assert Error(terminal.BoxError(box.Missing)) =
@@ -253,11 +237,12 @@ pub fn chats_are_with_a_provider_in_a_box_test() {
   // The policy is loaded when the chat starts.
   let assert Error(terminal.BoxError(box.Invalid(_))) = start_with(box, "other")
   assert Error(terminal.WorkerMissing)
-    == assistant.send(chats, context.organisation, "missing", "hello")
-  assert [] == assistant.list(chats, context.organisation, box)
+    == assistant.send(chats, context, "missing", "hello")
+  assert Ok([]) == assistant.list(context, box)
   // Another organisation does not see the chat.
   let assert Ok(chat) = start("test")
-  assert Error(terminal.WorkerMissing) == assistant.status(chats, "other", chat)
+  let other = storage.Context(..context, organisation: "other")
+  assert Error(terminal.WorkerMissing) == assistant.status(chats, other, chat)
 }
 
 pub fn abort_a_chat_running_a_tool_call_test() {
@@ -265,10 +250,10 @@ pub fn abort_a_chat_running_a_tool_call_test() {
   let organisation = context.organisation
   let assert Ok(chat) = start("test")
   let assert Ok(Nil) =
-    assistant.send(chats, organisation, chat, "run:perform Sleep(5000)")
+    assistant.send(chats, context, chat, "run:perform Sleep(5000)")
   let terminal = wait_until_running(terminals, context, 100)
   assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
-    == assistant.abort(chats, organisation, chat)
+    == assistant.abort(chats, context, chat)
   // The code was halted.
   assert Ok(Some(ephemeral.Turn("perform Sleep(5000)", Some(Error("halted")))))
     == ephemeral.wait(terminals, organisation, terminal, 1000)
@@ -277,21 +262,20 @@ pub fn abort_a_chat_running_a_tool_call_test() {
     _,
     _,
     chat.ToolResultMessage(text: "Interrupted; outcome unknown", ..),
-  ]) = assistant.messages(chats, organisation, chat, 0)
+  ]) = assistant.messages(chats, context, chat, 0)
   assert Ok("again #2") == reply(chats, context, chat, "again")
 }
 
 pub fn abort_a_chat_streaming_a_reply_test() {
   let #(chats, _terminals, context, _box, start) = setup()
-  let organisation = context.organisation
   let assert Ok(chat) = start("test")
-  let assert Ok(Nil) = assistant.send(chats, organisation, chat, "hold:so far")
-  streamed(chats, organisation, chat, "so far", 100)
+  let assert Ok(Nil) = assistant.send(chats, context, chat, "hold:so far")
+  streamed(chats, context, chat, "so far", 100)
   assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
-    == assistant.abort(chats, organisation, chat)
+    == assistant.abort(chats, context, chat)
   // What was streamed is not added.
   let assert Ok([chat.UserMessage(..)]) =
-    assistant.messages(chats, organisation, chat, 0)
+    assistant.messages(chats, context, chat, 0)
   assert Ok("again #2") == reply(chats, context, chat, "again")
 }
 
@@ -307,8 +291,8 @@ pub fn retry_a_reply_that_failed_test() {
   let assert Ok(Nil) =
     assistance.set_provider(context, providers.Provider("flaky", llm.start()))
   let assert Ok(assistant.Status(replying: True, failure: None, ..)) =
-    assistant.retry(chats, context.organisation, chat)
-  assert Ok("hello #1") == wait(chats, context.organisation, chat)
+    assistant.retry(chats, context, chat)
+  assert Ok("hello #1") == wait(chats, context, chat)
 }
 
 // The terminal running a tool call of the chat.
@@ -330,4 +314,96 @@ fn wait_until_running(terminals, context: storage.Context, attempts) {
     }
     Error(Nil) -> panic as "the tool call did not run"
   }
+}
+
+pub fn chats_are_kept_after_a_restart_test() {
+  let #(chats, _terminals, context, box, start) = setup()
+  let assert Ok(chat) = start("test")
+  assert Ok("hello #1") == reply(chats, context, chat, "hello")
+  let assert Ok(before) = assistant.messages(chats, context, chat, 0)
+
+  let chats = restarted()
+  assert Ok(before) == assistant.messages(chats, context, chat, 0)
+  assert Ok([chat]) == assistant.list(context, box)
+  assert Ok("again #2") == reply(chats, context, chat, "again")
+  // What was given to the chat is recorded in order.
+  let assert Ok([
+    #(_, events.Started(provider: "test", model: "test", policy: "open", ..)),
+    #(_, events.Prompted("hello")),
+    #(_, events.Thought(0, Ok(_))),
+    #(_, events.Prompted("again")),
+    #(_, events.Thought(1, Ok(_))),
+  ]) = storage.chat_history(context, chat)
+}
+
+// The chat runs code with the policy it was started with, as it is when the code runs.
+pub fn the_policy_is_kept_after_a_restart_test() {
+  let #(chats, _terminals, context, box_id, start) = setup()
+  let assert Ok(chat) = start("test")
+  helpers.write_file(context, box_id, "/_box/policies/open", fixed_time)
+  assert Ok("0") == reply(chats, context, chat, "run:perform Now({})")
+  assert Ok("0") == reply(restarted(), context, chat, "run:perform Now({})")
+}
+
+// A reply that failed, was retried or was aborted is as it was.
+pub fn failures_are_kept_after_a_restart_test() {
+  let #(chats, _terminals, context, _box, start) = setup()
+  let assert Ok(origin) = origin.from_string("http://localhost:1")
+  let missing = provider.Ollama(ollama.Config(origin:, api_key: None))
+  let assert Ok(Nil) =
+    assistance.set_provider(context, providers.Provider("flaky", missing))
+  let assert Ok(chat) = start("flaky")
+  let assert Error(reason) = reply(chats, context, chat, "hello")
+  let chats = restarted()
+  assert Ok(assistant.Status(
+      replying: False,
+      streaming: None,
+      failure: Some(reason),
+    ))
+    == assistant.status(chats, context, chat)
+  let assert Ok(Nil) =
+    assistance.set_provider(context, providers.Provider("flaky", llm.start()))
+  let assert Ok(_) = assistant.retry(chats, context, chat)
+  assert Ok("hello #1") == wait(chats, context, chat)
+  let assert Ok(Nil) = assistant.send(chats, context, chat, "hold:waiting")
+  let assert Ok(_) = assistant.abort(chats, context, chat)
+  let assert Ok(after) = assistant.messages(chats, context, chat, 0)
+  let chats = restarted()
+  assert Ok(after) == assistant.messages(chats, context, chat, 0)
+  assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
+    == assistant.status(chats, context, chat)
+}
+
+pub fn continue_a_reply_after_a_restart_test() {
+  let #(_chats, _terminals, context, _box, start) = setup()
+  let assert Ok(chat) = start("test")
+  // The message was recorded but the service stopped before the llm replied.
+  record(context, chat, [events.Prompted("hello")])
+  assert Ok("hello #1") == wait(restarted(), context, chat)
+}
+
+pub fn tool_calls_are_not_run_again_after_a_restart_test() {
+  let #(_chats, _terminals, context, box, start) = setup()
+  let assert Ok(chat) = start("test")
+  // The service stopped while the call ran.
+  let completion = chat.Completion("", "", [agent.run_code("first", write_a)])
+  record(context, chat, [
+    events.Prompted("run:" <> write_a),
+    events.Thought(0, Ok(completion)),
+  ])
+  // The llm is told the call did not return, and answers with that result.
+  assert Ok("the service stopped before the call returned")
+    == wait(restarted(), context, chat)
+  let assert Ok(Error(_)) = file(context, box, "/a.txt")
+}
+
+fn record(context, chat, recorded) {
+  let assert Ok(history) = storage.chat_history(context, chat)
+  let assert Ok(#(previous, _)) = list.last(history)
+  list.fold(recorded, previous, fn(previous, event) {
+    let assert Ok(row) =
+      storage.append_chat_event(context, event, chat, Some(previous))
+    row.seq
+  })
+  Nil
 }

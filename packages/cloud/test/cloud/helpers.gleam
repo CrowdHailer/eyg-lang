@@ -2,6 +2,7 @@ import cloud/access
 import cloud/apex/context
 import cloud/apex/router
 import cloud/app/config
+import cloud/assistance/chat
 import cloud/compute
 import cloud/compute/box
 import cloud/identity
@@ -63,13 +64,14 @@ pub fn apex_context() {
   let assert Ok(bucket) = config.bucket()
   let assert True = is_local(bucket.credentials.host)
     as "Cloud tests require the local S3 service (.env.local)"
+  let terminals = registry()
   context.Context(
     secret_key_base: int.to_string(int.random(1_000_000_000)),
     conn: conn(),
     bucket:,
     hub: hub(),
-    terminals: registry(),
-    chats: registry(),
+    terminals:,
+    chats: chat.Chats(workers: registry(), terminals:, hub: hub()),
   )
 }
 
