@@ -25,6 +25,32 @@ pub type ChatStatus {
   Failed(run: agent.Run, reason: String, follow_up: List(String))
 }
 
+/// Every message so far in reverse order, including those of the current or
+/// failed run. Results of running tool calls are not included until the
+/// whole batch finishes.
+pub fn messages(chat: Chat) -> chat.History {
+  case chat.status {
+    Ready -> chat.history
+    Running(run:, ..) | Failed(run:, ..) -> agent.run_messages(run)
+  }
+}
+
+/// Steering waiting for the results of the current tool calls.
+pub fn steering(chat: Chat) -> List(String) {
+  case chat.status {
+    Running(run:, ..) -> run.steering
+    Ready | Failed(..) -> []
+  }
+}
+
+/// Follow-ups waiting for the agent to stop.
+pub fn follow_ups(chat: Chat) -> List(String) {
+  case chat.status {
+    Running(follow_up:, ..) | Failed(follow_up:, ..) -> follow_up
+    Ready -> []
+  }
+}
+
 pub fn prompt(
   chat: Chat,
   message: String,
