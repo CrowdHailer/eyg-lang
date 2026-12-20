@@ -32,10 +32,9 @@ import loam/source as source_io
 import loam/system
 import midas/continuation.{type Continuation as K}
 import overlay/agent
+import overlay/chat
 import overlay/config as overlay_config
-import overlay/llm/chat
 import overlay/llm/provider
-import overlay/llm/tool
 import overlay/tools/run
 import touch_grass/harness/computer as harness_computer
 import touch_grass/interface
@@ -50,6 +49,8 @@ import touch_grass/source
 /// Everything about a session that is fixed when it starts.
 pub type Session(eff) {
   Session(
+    // These can be removed, they now live on chat.
+    // But it requires cleaning up setup which will probably be done after implementing overlay/coder(code)
     llm: provider.Llm,
     provider_context: provider.Context,
     cwd: String,
@@ -81,7 +82,8 @@ pub fn execute(
     state,
   ))
   use session <- system.try(result)
-  use Nil <- system.then(outer_loop(session, state, []))
+  let conversation = chat.new(session.llm, session.provider_context)
+  use Nil <- system.then(outer_loop(session, state, conversation, 0))
   Ok(0) |> system.Done
 }
 
@@ -193,30 +195,34 @@ pub fn setup(
 fn outer_loop(
   session: Session(harness_computer.Effect),
   eyg_state: execute.State,
-  history: List(chat.Message(tool.Call)),
+  state: chat.Chat,
+  counter: Int,
 ) -> system.Effect(Nil) {
   use read <- system.then(input(session.styled, ">>>", "send a message"))
   case read {
-    Ok("") -> system.Done(Nil)
+    Error(Nil) | Ok("") -> system.Done(Nil)
     Ok(text) -> {
-      use #(result, eyg_state) <- system.then(
-        inner_loop(session, eyg_state, [chat.UserMessage(text, []), ..history]),
-      )
-      // A failed completion is reported and the session continues from the
-      // history before the failed message, so the user can try again.
-      use history <- system.then(case result {
-        Ok(history) -> system.Done(history)
-        Error(reason) -> {
-          // This output should be error and potentially show to the agent.
-          use Nil <- system.then(system.stdout(
+      let assert Ok(#(state, counter, actions)) =
+        chat.prompt(state, text, counter)
+        as "prompt is not empty"
+      use #(state, counter, eyg_state) <- system.then(inner_loop(
+        session,
+        eyg_state,
+        state,
+        counter,
+        actions,
+      ))
+      // A failed completion is reported. The next prompt continues from the
+      // turns that completed, so the user can try again.
+      use Nil <- system.then(case state.status {
+        chat.Failed(reason:, ..) ->
+          system.stdout(
             terminal.style(session.styled, ansi.red, reason) <> "\n",
-          ))
-          system.Done(history)
-        }
+          )
+        chat.Ready | chat.Running(..) -> system.Done(Nil)
       })
-      outer_loop(session, eyg_state, history)
+      outer_loop(session, eyg_state, state, counter)
     }
-    Error(Nil) -> system.Done(Nil)
   }
 }
 
@@ -240,68 +246,41 @@ fn input(
   }
 }
 
-/// Complete and run tool calls until the agent replies without calling a tool.
-/// This is a sequential inner loop
+/// Perform the chat's actions until there are none, the run has then ended.
+/// Tool calls are executed in order.
 pub fn inner_loop(
   session: Session(harness_computer.Effect),
   eyg_state: execute.State,
-  history: List(chat.Message(tool.Call)),
-) -> system.Effect(
-  #(Result(List(chat.Message(tool.Call)), String), execute.State),
-) {
-  use completion <- system.then(provider.completion(
-    session.llm,
-    session.provider_context,
-    list.reverse(history),
-    fetch,
-  )(system.Done))
-  case completion {
-    Ok(completion) -> {
-      use Nil <- system.then(system.stdout(completion.content))
-      let history = [chat.from_completion(completion), ..history]
-      case completion.tool_calls {
-        [] -> system.Done(#(Ok(history), eyg_state))
-        calls -> {
-          use #(history, eyg_state) <- system.then(
-            system.fold(calls, #(history, eyg_state), fn(acc, call) {
-              let #(history, eyg_state) = acc
-              let tool.Call(id:, function:) = call
-              use #(result, eyg_state) <- system.then(execute_call(
-                session,
-                function,
-                eyg_state,
-              ))
-
-              let history = [result_to_message(id, result), ..history]
-              system.Done(#(history, eyg_state))
-            }),
-          )
-          inner_loop(session, eyg_state, history)
-        }
-      }
+  state: chat.Chat,
+  counter: Int,
+  actions: List(agent.TurnAction),
+) -> system.Effect(#(chat.Chat, Int, execute.State)) {
+  case actions {
+    [] -> system.Done(#(state, counter, eyg_state))
+    [agent.CompleteAfter(ref:, thread:), ..rest] -> {
+      use result <- system.then(provider.completion(
+        state.llm,
+        state.context,
+        thread,
+        fetch,
+      )(system.Done))
+      use Nil <- system.then(case result {
+        Ok(completion) -> system.stdout(completion.content)
+        Error(_) -> system.Done(Nil)
+      })
+      let #(state, counter, new) = chat.from_llm(state, #(ref, result), counter)
+      inner_loop(session, eyg_state, state, counter, list.append(rest, new))
     }
-    Error(reason) -> system.Done(#(Error(reason), eyg_state))
-  }
-}
-
-fn result_to_message(
-  call_id: String,
-  result: Result(tool.Return, String),
-) -> chat.Message(a) {
-  case result {
-    Ok(tool.Return(text, images)) -> {
-      chat.ToolResultMessage(
-        tool_call_id: call_id,
-        text: agent.tool_result_text(text),
-        images:,
-      )
+    [agent.ProcessToolCall(ref:, source:), ..rest] -> {
+      use #(text, eyg_state) <- system.then(execute_code(
+        session,
+        source,
+        eyg_state,
+      ))
+      let #(state, counter, new) =
+        chat.from_evaluation(state, ref, text, counter)
+      inner_loop(session, eyg_state, state, counter, list.append(rest, new))
     }
-    Error(reason) ->
-      chat.ToolResultMessage(
-        tool_call_id: call_id,
-        text: agent.tool_result_text(reason),
-        images: [],
-      )
   }
 }
 
@@ -313,64 +292,40 @@ fn fetch(
 
 // ---------------------------- toools
 
-fn execute_call(
+fn execute_code(
   session: Session(harness_computer.Effect),
-  call: tool.FunctionCall,
+  code: String,
   eyg_state: execute.State,
-) -> system.Effect(#(Result(tool.Return, String), execute.State)) {
-  let tool.FunctionCall(name, arguments) = call
-  case agent.cast_tool_call(name, arguments) {
-    Ok(call) -> {
-      use Nil <- system.then(system.stdout(log_line(session.styled, call)))
-      case call {
-        agent.EvaluateStringCode(code) -> {
-          use #(result, eyg_state, output) <- system.then(check_and_execute(
-            session,
-            code,
-            eyg_state,
-          ))
-          let result = case result {
-            // current state is not used by the CLI implementation, this will need to change.
-            Ok(#(Some(value), _)) -> {
-              Ok(
-                tool.Return(run.report(output, agent.inspect_result(value)), []),
-              )
-            }
-            Ok(#(None, _)) -> Ok(tool.Return(run.report(output, ""), []))
-            Error(reason) -> Error(run.report(output, reason))
-          }
-          use Nil <- system.then(
-            system.stdout(log_result(session.styled, result)),
-          )
-          system.Done(#(result, eyg_state))
-        }
-      }
-    }
-    Error(reason) ->
-      system.Done(#(
-        Error(agent.describe_failure(reason, name, arguments)),
-        eyg_state,
-      ))
+) -> system.Effect(#(String, execute.State)) {
+  use Nil <- system.then(system.stdout(log_line(session.styled, code)))
+  use #(result, eyg_state, output) <- system.then(check_and_execute(
+    session,
+    code,
+    eyg_state,
+  ))
+  let result = case result {
+    // current state is not used by the CLI implementation, this will need to change.
+    Ok(#(Some(value), _)) -> Ok(run.report(output, agent.inspect_result(value)))
+    Ok(#(None, _)) -> Ok(run.report(output, ""))
+    Error(reason) -> Error(run.report(output, reason))
   }
+  use Nil <- system.then(system.stdout(log_result(session.styled, result)))
+  let text = case result {
+    Ok(text) | Error(text) -> text
+  }
+  system.Done(#(text, eyg_state))
 }
 
-fn log_line(noninteractive, call) {
-  case call {
-    agent.EvaluateStringCode(code) ->
-      terminal.style(
-        noninteractive,
-        ansi.bg_bright_green,
-        "Executing EYG code.",
-      )
-      <> "\n"
-      <> terminal.style(noninteractive, ansi.dim, code)
-  }
+fn log_line(noninteractive, code) {
+  terminal.style(noninteractive, ansi.bg_bright_green, "Executing EYG code.")
+  <> "\n"
+  <> terminal.style(noninteractive, ansi.dim, code)
 }
 
 /// Summarise a tool call result so the user can see what the agent saw.
-fn log_result(noninteractive, result: Result(tool.Return, String)) -> String {
+fn log_result(noninteractive, result: Result(String, String)) -> String {
   case result {
-    Ok(tool.Return(text:, ..)) ->
+    Ok(text) ->
       terminal.style(noninteractive, ansi.green, "ok ")
       <> terminal.style(noninteractive, ansi.dim, truncate(text))
     Error(reason) ->
