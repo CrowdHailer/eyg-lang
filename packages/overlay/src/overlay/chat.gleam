@@ -22,26 +22,29 @@ pub type ChatStatus {
 pub fn prompt(
   chat: Chat,
   message: String,
-) -> Result(#(Chat, List(agent.RunAction)), Nil) {
+  counter,
+) -> Result(#(Chat, Int, List(agent.TurnAction)), Nil) {
   case message {
     "" -> Error(Nil)
     _good_message -> {
-      let #(status, actions) = case chat.status {
+      let #(status, counter, actions) = case chat.status {
         Ready -> {
-          let #(run, action) = agent.new_run(message, chat.history)
-          #(Running(run, follow_up: []), [action])
+          let #(run, counter, action) =
+            agent.new_run(message, chat.history, counter)
+          #(Running(run, follow_up: []), counter, [action])
         }
         Running(run:, follow_up:) -> {
           let run = agent.run_steer(run, message)
-          #(Running(run:, follow_up:), [])
+          #(Running(run:, follow_up:), counter, [])
         }
         // Continue from the turns that completed, dropping the failed turn.
         Failed(run:, reason: _, follow_up:) -> {
-          let #(run, action) = agent.new_run(message, run.prior)
-          #(Running(run, follow_up:), [action])
+          let #(run, counter, action) =
+            agent.new_run(message, run.prior, counter)
+          #(Running(run, follow_up:), counter, [action])
         }
       }
-      Ok(#(Chat(..chat, status:), actions))
+      Ok(#(Chat(..chat, status:), counter, actions))
     }
   }
 }
@@ -51,26 +54,27 @@ pub fn prompt(
 pub fn follow_up(
   chat: Chat,
   message: String,
-) -> Result(#(Chat, List(agent.RunAction)), Nil) {
+  counter: Int,
+) -> Result(#(Chat, Int, List(agent.TurnAction)), Nil) {
   // TODO extract message validation
   case message, chat.status {
     "", _ -> Error(Nil)
-    _, Ready | _, Failed(..) -> prompt(chat, message)
+    _, Ready | _, Failed(..) -> prompt(chat, message, counter)
     _, Running(run:, follow_up:) -> {
       let status = Running(run:, follow_up: list.append(follow_up, [message]))
-      Ok(#(Chat(..chat, status:), []))
+      Ok(#(Chat(..chat, status:), counter, []))
     }
   }
 }
 
 /// Request the completion that failed again.
-pub fn retry(chat: Chat) -> #(Chat, List(agent.RunAction)) {
+pub fn retry(chat: Chat, counter) -> #(Chat, Int, List(agent.TurnAction)) {
   case chat.status {
     Failed(run:, reason: _, follow_up:) -> {
-      let #(run, action) = agent.run_retry(run)
-      #(Chat(..chat, status: Running(run:, follow_up:)), [action])
+      let #(run, counter, action) = agent.run_retry(run, counter)
+      #(Chat(..chat, status: Running(run:, follow_up:)), counter, [action])
     }
-    Ready | Running(..) -> #(chat, [])
+    Ready | Running(..) -> #(chat, counter, [])
   }
 }
 
@@ -84,44 +88,49 @@ pub fn abort(chat: Chat) -> Chat {
   }
 }
 
-pub fn from_llm(chat: Chat, result: Result(chat.Completion(_), _), counter) {
+pub fn from_llm(
+  chat: Chat,
+  return: #(Int, Result(chat.Completion(_), _)),
+  counter,
+) {
   case chat.status {
-    Ready | Failed(..) -> #(chat, [])
+    Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Thought(result), counter)
-      |> after_handle(follow_up, chat.history)
+      agent.run_handle(run, agent.Thought(return.0, return.1), counter)
+      |> after_handle(follow_up, chat.history, counter)
   }
 }
 
 pub fn from_evaluation(chat: Chat, id: Int, result: String, counter) {
   case chat.status {
-    Ready | Failed(..) -> #(chat, [])
+    Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
       agent.run_handle(run, agent.Processed(id, result), counter)
-      |> after_handle(follow_up, chat.history)
+      |> after_handle(follow_up, chat.history, counter)
   }
 }
 
-fn after_handle(result, follow_up, history) {
+fn after_handle(result, follow_up, history, counter) {
   case result {
-    agent.RunContinue(run, actions) -> {
+    agent.RunContinue(run, counter, actions) -> {
       let status = Running(run:, follow_up:)
-      #(Chat(history:, status:), actions)
+      #(Chat(history:, status:), counter, actions)
     }
     agent.RunEnd(messages:) -> {
       // let history = list.append(messages, chat.history)
       // NOTE that a run has all messages.
       let history = messages
       case follow_up {
-        [] -> #(Chat(history:, status: Ready), [])
+        [] -> #(Chat(history:, status: Ready), counter, [])
         [message, ..follow_up] -> {
-          let #(run, action) = agent.new_run(message, history)
-          #(Chat(history:, status: Running(run:, follow_up:)), [action])
+          let #(run, counter, action) = agent.new_run(message, history, counter)
+          #(Chat(history:, status: Running(run:, follow_up:)), counter, [action])
         }
       }
     }
     agent.RunFailed(run:, reason:) -> #(
       Chat(history:, status: Failed(run:, reason:, follow_up:)),
+      counter,
       [],
     )
   }

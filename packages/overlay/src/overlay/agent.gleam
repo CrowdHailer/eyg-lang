@@ -1,6 +1,12 @@
 //// The module for dealing with tool calls from an LLM
 //// There is more than way to wire up an agent to user input.
 //// User input is not the responsibility of this module and it handles the inner loop only.
+//// 
+//// ## Counter
+//// The counter is an explicit Integer that is incremented to create unique refs for matching async responses to the actions that triggered them
+//// The counter always needs to be returned and cannot be added to state, except the outermost container state
+//// Counters return is always next to a list of actions.
+//// This could be replaced with continuations but that hasn't been deemed worthwile complexity, yet. 
 
 import eyg/analysis/type_/binding/debug
 import eyg/interpreter/simple_debug
@@ -181,7 +187,7 @@ pub type Run {
 // returns run so it can be recovered
 // The agent owns failure detection. The outer loop/container owns the recovery policy
 pub type RunStep {
-  RunContinue(run: Run, actions: List(RunAction))
+  RunContinue(run: Run, counter: Int, actions: List(TurnAction))
   RunEnd(messages: chat.History)
   RunFailed(run: Run, reason: String)
 }
@@ -191,7 +197,7 @@ pub type Turn {
 }
 
 pub type TurnStep {
-  TurnContinue(turn: Turn, actions: List(RunAction))
+  TurnContinue(turn: Turn, counter: Int, actions: List(TurnAction))
   TurnEnd(
     input: List(chat.Message(tool.Call)),
     completion: chat.Completion(tool.Call),
@@ -201,12 +207,12 @@ pub type TurnStep {
 }
 
 pub type TurnStatus {
-  Thinking
+  Thinking(ref: Int)
   Working(completion: chat.Completion(tool.Call), calls: List(RunningToolCall))
 }
 
 pub type RunningToolCall {
-  RunningToolCall(id: String, code: String, execution: ToolExecution)
+  RunningToolCall(ref: String, code: String, execution: ToolExecution)
 }
 
 pub type ToolExecution {
@@ -217,13 +223,13 @@ pub type ToolExecution {
 /// References are a side effect creation step
 /// We are not using continuations because we want state to be introspectable so functions that need a ref take a counter
 /// and are expected to use it correctly
-pub type RunAction {
-  CompleteAfter(thread: chat.History)
-  ExecuteCode(ref: Int, source: String)
+pub type TurnAction {
+  CompleteAfter(ref: Int, thread: chat.History)
+  ProcessToolCall(ref: Int, source: String)
 }
 
-pub type RunMessage {
-  Thought(Result(chat.Completion(tool.Call), String))
+pub type TurnMessage {
+  Thought(ref: Int, result: Result(chat.Completion(tool.Call), String))
   Processed(ref: Int, return: String)
 }
 
@@ -240,10 +246,11 @@ pub type RunMessage {
 //   }
 // }
 
-pub fn run_handle(run: Run, message: RunMessage, counter) -> RunStep {
+pub fn run_handle(run: Run, message: TurnMessage, counter) -> RunStep {
   let Run(steering:, prior:, turn:) = run
   case turn_handle(turn, message, counter) {
-    TurnContinue(turn:, actions:) -> RunContinue(Run(..run, turn:), actions:)
+    TurnContinue(turn:, counter:, actions:) ->
+      RunContinue(Run(..run, turn:), counter:, actions:)
     TurnEnd(input:, completion:, results:) -> {
       // input is not committed to the prior until the LLM has responded it might not be accepted by the llm, i.e. id's wrong or empty user prompt
       // This is the same run but a new turn
@@ -263,9 +270,9 @@ pub fn run_handle(run: Run, message: RunMessage, counter) -> RunStep {
       case new {
         [] -> RunEnd(prior)
         new -> {
-          let #(turn, action) = new_turn(new, prior)
+          let #(turn, counter, action) = new_turn(new, prior, counter)
           // prior is in reverse order
-          RunContinue(Run(steering: [], prior:, turn:), [action])
+          RunContinue(Run(steering: [], prior:, turn:), counter, [action])
         }
       }
     }
@@ -287,17 +294,17 @@ pub fn run_handle(run: Run, message: RunMessage, counter) -> RunStep {
 pub fn turn_handle(turn, message, counter) -> TurnStep {
   let Turn(input:, status:) = turn
   case status, message {
-    Thinking, Thought(Ok(completion)) ->
+    Thinking(expected), Thought(got, Ok(completion)) if expected == got ->
       case completion.tool_calls {
         [] -> TurnEnd(input, completion, [])
         calls -> {
-          let #(#(_counter, actions), calls) =
+          let #(#(counter, actions), calls) =
             list.map_fold(calls, #(counter, []), fn(acc, call) {
               let #(counter, actions) = acc
               case prepare_tool_call(call) {
                 Ok(#(id, EvaluateStringCode(code))) -> {
                   let #(ref, counter) = make_ref(counter)
-                  let action = ExecuteCode(ref, code)
+                  let action = ProcessToolCall(ref, code)
                   let acc = #(counter, [action, ..actions])
                   #(acc, RunningToolCall(id, code, Processing(ref)))
                 }
@@ -310,10 +317,11 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
             })
           let status = Working(completion:, calls:)
           let turn = Turn(..turn, status:)
-          TurnContinue(turn:, actions: list.reverse(actions))
+          TurnContinue(turn:, counter:, actions: list.reverse(actions))
         }
       }
-    Thinking, Thought(Error(reason)) -> TurnFailed(reason)
+    Thinking(expected), Thought(got, Error(reason)) if expected == got ->
+      TurnFailed(reason)
     Working(completion:, calls:), Processed(ref, value) -> {
       let calls =
         list.map(calls, fn(call) {
@@ -326,17 +334,21 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
       case finished(calls, []) {
         Ok(results) -> TurnEnd(input:, completion:, results:)
         Error(Nil) ->
-          TurnContinue(Turn(..turn, status: Working(completion:, calls:)), [])
+          TurnContinue(
+            Turn(..turn, status: Working(completion:, calls:)),
+            counter,
+            [],
+          )
       }
     }
-    Thinking, Processed(..) | Working(..), Thought(_) -> TurnContinue(turn, [])
+    _, _ -> TurnContinue(turn, counter, [])
   }
 }
 
 fn finished(calls, acc) {
   case calls {
     [] -> Ok(list.reverse(acc))
-    [RunningToolCall(id:, execution: Finished(text), ..), ..calls] ->
+    [RunningToolCall(ref: id, execution: Finished(text), ..), ..calls] ->
       finished(calls, [ToolResult(id, text, []), ..acc])
     [RunningToolCall(execution: Processing(_), ..), ..] -> Error(Nil)
   }
@@ -365,17 +377,17 @@ fn prepare_tool_call(call: tool.Call) -> Result(#(String, ToolCall), String) {
 }
 
 // we don't pass context through that is handled by the chat or even container
-pub fn new_run(message, prior: chat.History) {
-  let #(turn, action) =
-    new_turn([chat.UserMessage(text: message, images: [])], prior)
-  #(Run(steering: [], prior:, turn:), action)
+pub fn new_run(message, prior: chat.History, counter) {
+  let #(turn, counter, action) =
+    new_turn([chat.UserMessage(text: message, images: [])], prior, counter)
+  #(Run(steering: [], prior:, turn:), counter, action)
 }
 
-pub fn new_turn(input, prior: chat.History) {
-  // is prompt a good name
-  let turn = Turn(input, status: Thinking)
+pub fn new_turn(input, prior: chat.History, counter: Int) {
+  let #(ref, counter) = make_ref(counter)
+  let turn = Turn(input, status: Thinking(ref))
   let history = list.append(list.reverse(prior), input)
-  #(turn, CompleteAfter(history))
+  #(turn, counter, CompleteAfter(ref, history))
 }
 
 /// Stop the run, returning the messages to keep in reverse order.
@@ -386,7 +398,7 @@ pub fn run_abort(run: Run) -> chat.History {
   let Run(prior:, turn:, ..) = run
   let prior = list.append(list.reverse(turn.input), prior)
   case turn.status {
-    Thinking -> prior
+    Thinking(..) -> prior
     Working(completion:, calls:) -> {
       let results =
         list.map(calls, fn(call) {
@@ -394,7 +406,7 @@ pub fn run_abort(run: Run) -> chat.History {
             Finished(text) -> text
             Processing(_) -> "Interrupted; outcome unknown"
           }
-          chat.ToolResultMessage(call.id, text, [])
+          chat.ToolResultMessage(call.ref, text, [])
         })
       list.append(list.reverse(results), [
         chat.from_completion(completion),
@@ -405,9 +417,9 @@ pub fn run_abort(run: Run) -> chat.History {
 }
 
 /// Start the current turn again, after it failed.
-pub fn run_retry(run: Run) -> #(Run, RunAction) {
-  let #(turn, action) = new_turn(run.turn.input, run.prior)
-  #(Run(..run, turn:), action)
+pub fn run_retry(run: Run, counter) -> #(Run, Int, TurnAction) {
+  let #(turn, counter, action) = new_turn(run.turn.input, run.prior, counter)
+  #(Run(..run, turn:), counter, action)
 }
 
 pub fn run_steer(run: Run, message: String) {
