@@ -361,7 +361,7 @@ pub type ToolResult {
 
 fn from_tool_result(result) {
   let ToolResult(tool_call_id:, text:, images:) = result
-  chat.ToolResultMessage(tool_call_id:, text:, images:)
+  chat.ToolResultMessage(tool_call_id:, text: tool_result_text(text), images:)
 }
 
 fn make_ref(counter) {
@@ -406,7 +406,7 @@ pub fn run_abort(run: Run) -> chat.History {
             Finished(text) -> text
             Processing(_) -> "Interrupted; outcome unknown"
           }
-          chat.ToolResultMessage(call.ref, text, [])
+          chat.ToolResultMessage(call.ref, tool_result_text(text), [])
         })
       list.append(list.reverse(results), [
         chat.from_completion(completion),
