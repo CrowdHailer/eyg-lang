@@ -113,7 +113,7 @@ pub fn steer_a_chat_while_it_replies_test() {
   let assert Ok(chat) = start("test")
   let assert Ok(Nil) =
     assistant.send(chats, organisation, chat, "run:perform Sleep(300)")
-  wait_until_running(terminals, context, 100)
+  let _ = wait_until_running(terminals, context, 100)
   let assert Ok(Nil) = assistant.send(chats, organisation, chat, "steered")
   assert Ok("steered #2") == wait(chats, organisation, chat)
   let assert Ok([
@@ -260,24 +260,74 @@ pub fn chats_are_with_a_provider_in_a_box_test() {
   assert Error(terminal.WorkerMissing) == assistant.status(chats, "other", chat)
 }
 
-// Once a tool call is running in a terminal.
+pub fn abort_a_chat_running_a_tool_call_test() {
+  let #(chats, terminals, context, _box, start) = setup()
+  let organisation = context.organisation
+  let assert Ok(chat) = start("test")
+  let assert Ok(Nil) =
+    assistant.send(chats, organisation, chat, "run:perform Sleep(5000)")
+  let terminal = wait_until_running(terminals, context, 100)
+  assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
+    == assistant.abort(chats, organisation, chat)
+  // The code was halted.
+  assert Ok(Some(ephemeral.Turn("perform Sleep(5000)", Some(Error("halted")))))
+    == ephemeral.wait(terminals, organisation, terminal, 1000)
+  // The llm is told the outcome of the call is unknown, and the chat replies to the next message.
+  let assert Ok([
+    _,
+    _,
+    chat.ToolResultMessage(text: "Interrupted; outcome unknown", ..),
+  ]) = assistant.messages(chats, organisation, chat, 0)
+  assert Ok("again #2") == reply(chats, context, chat, "again")
+}
+
+pub fn abort_a_chat_streaming_a_reply_test() {
+  let #(chats, _terminals, context, _box, start) = setup()
+  let organisation = context.organisation
+  let assert Ok(chat) = start("test")
+  let assert Ok(Nil) = assistant.send(chats, organisation, chat, "hold:so far")
+  streamed(chats, organisation, chat, "so far", 100)
+  assert Ok(assistant.Status(replying: False, streaming: None, failure: None))
+    == assistant.abort(chats, organisation, chat)
+  // What was streamed is not added.
+  let assert Ok([chat.UserMessage(..)]) =
+    assistant.messages(chats, organisation, chat, 0)
+  assert Ok("again #2") == reply(chats, context, chat, "again")
+}
+
+pub fn retry_a_reply_that_failed_test() {
+  let #(chats, _terminals, context, _box, start) = setup()
+  let assert Ok(origin) = origin.from_string("http://localhost:1")
+  let missing = provider.Ollama(ollama.Config(origin:, api_key: None))
+  let assert Ok(Nil) =
+    assistance.set_provider(context, providers.Provider("flaky", missing))
+  let assert Ok(chat) = start("flaky")
+  let assert Error(_) = reply(chats, context, chat, "hello")
+  // The provider is read again for the retry.
+  let assert Ok(Nil) =
+    assistance.set_provider(context, providers.Provider("flaky", llm.start()))
+  let assert Ok(assistant.Status(replying: True, failure: None, ..)) =
+    assistant.retry(chats, context.organisation, chat)
+  assert Ok("hello #1") == wait(chats, context.organisation, chat)
+}
+
+// The terminal running a tool call of the chat.
 fn wait_until_running(terminals, context: storage.Context, attempts) {
   let organisation = context.organisation
   let running =
-    list.any(reki.to_list(terminals), fn(entry) {
+    list.find_map(reki.to_list(terminals), fn(entry) {
       let #(#(org, _, id), _) = entry
-      org == organisation
-      && case ephemeral.status(terminals, organisation, id) {
-        Ok(terminal.Status(working: True, ..)) -> True
-        _ -> False
+      case org == organisation, ephemeral.status(terminals, organisation, id) {
+        True, Ok(terminal.Status(working: True, ..)) -> Ok(id)
+        _, _ -> Error(Nil)
       }
     })
   case running {
-    True -> Nil
-    False if attempts > 0 -> {
+    Ok(terminal) -> terminal
+    Error(Nil) if attempts > 0 -> {
       process.sleep(20)
       wait_until_running(terminals, context, attempts - 1)
     }
-    False -> panic as "the tool call did not run"
+    Error(Nil) -> panic as "the tool call did not run"
   }
 }

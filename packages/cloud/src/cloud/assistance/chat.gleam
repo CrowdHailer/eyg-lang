@@ -8,6 +8,9 @@
 ////
 //// A message sent while the chat is replying steers it,
 //// the llm is given the message with the results of the tool calls it is waiting for.
+////
+//// Aborting a reply stops the processes performing it and halts the terminals of its tool calls,
+//// a reply that failed can be retried.
 
 import cloud/access/policy
 import cloud/assistance
@@ -18,7 +21,8 @@ import cloud/compute/terminal
 import cloud/overlay
 import cloud/storage
 import eyg/analysis/type_/binding/debug
-import gleam/erlang/process.{type Subject}
+import gleam/dict.{type Dict}
+import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
@@ -46,6 +50,10 @@ pub type Message {
   Send(reply: Subject(Result(Nil, terminal.Error)), message: String)
   GetStatus(reply: Subject(Status))
   GetMessages(reply: Subject(List(llm.Message(tool.Call))), offset: Int)
+  Abort(reply: Subject(Status))
+  Retry(reply: Subject(Status))
+  /// The code of the tool call with the ref runs in the terminal.
+  Attached(ref: Int, terminal: String)
   /// The completion asked for with the ref, as far as it has arrived.
   Streamed(ref: Int, completion: llm.Completion(tool.Call))
   Thought(ref: Int, result: Result(llm.Completion(tool.Call), String))
@@ -92,6 +100,8 @@ pub fn start(
             chat: conversation.new(llm, overlay.box_context(hub)),
             counter: 0,
             streaming: None,
+            tasks: dict.new(),
+            running: dict.new(),
           )
         Ok(actor.initialised(state) |> actor.returning(self))
       })
@@ -136,6 +146,17 @@ pub fn messages(registry, organisation, chat_id, offset) {
   call(registry, organisation, chat_id, GetMessages(_, offset), 5000)
 }
 
+/// Stop the chat replying, the code of its tool calls is halted.
+/// The llm is told the outcome of calls that had not returned is unknown.
+pub fn abort(registry, organisation, chat_id) {
+  call(registry, organisation, chat_id, Abort, 5000)
+}
+
+/// Make the request that failed again.
+pub fn retry(registry, organisation, chat_id) {
+  call(registry, organisation, chat_id, Retry, 5000)
+}
+
 fn call(registry: Registry, organisation, chat_id, message, timeout) {
   use worker <- result.try(
     list.find_map(reki.to_list(registry), fn(entry) {
@@ -170,6 +191,10 @@ pub type Worker {
     counter: Int,
     // The text of the completion streamed so far.
     streaming: Option(String),
+    // The processes performing the chat's actions, by ref.
+    tasks: Dict(Int, Pid),
+    // The terminals running the code of tool calls, by ref.
+    running: Dict(Int, String),
   )
 }
 
@@ -198,23 +223,60 @@ pub fn handle(state: Worker, message: Message) {
       |> process.send(reply, _)
       actor.continue(state)
     }
-    Streamed(ref: _, completion:) ->
-      case state.chat.status {
-        conversation.Running(..) ->
+    Abort(reply:) -> {
+      dict.each(state.tasks, fn(_ref, pid) {
+        process.unlink(pid)
+        process.kill(pid)
+      })
+      dict.each(state.running, fn(_ref, terminal) { halt(state, terminal) })
+      let chat = conversation.abort(state.chat)
+      let state =
+        Worker(
+          ..state,
+          chat:,
+          streaming: None,
+          tasks: dict.new(),
+          running: dict.new(),
+        )
+      process.send(reply, status_of(state))
+      actor.continue(state)
+    }
+    Retry(reply:) -> {
+      let #(chat, counter, actions) =
+        conversation.retry(state.chat, state.counter)
+      let state = perform(Worker(..state, chat:, counter:), actions)
+      process.send(reply, status_of(state))
+      actor.continue(state)
+    }
+    Attached(ref:, terminal:) ->
+      case dict.has_key(state.tasks, ref) {
+        True ->
+          actor.continue(
+            Worker(..state, running: dict.insert(state.running, ref, terminal)),
+          )
+        // The call was aborted before its terminal was known.
+        False -> {
+          halt(state, terminal)
+          actor.continue(state)
+        }
+      }
+    Streamed(ref:, completion:) ->
+      case dict.has_key(state.tasks, ref) {
+        True ->
           actor.continue(Worker(..state, streaming: Some(completion.content)))
-        conversation.Ready | conversation.Failed(..) -> actor.continue(state)
+        False -> actor.continue(state)
       }
     Thought(ref:, result:) -> {
       let #(chat, counter, actions) =
         conversation.from_llm(state.chat, #(ref, result), state.counter)
-      Worker(..state, chat:, counter:, streaming: None)
+      Worker(..done(state, ref), chat:, counter:, streaming: None)
       |> perform(actions)
       |> actor.continue
     }
     Processed(ref:, text:) -> {
       let #(chat, counter, actions) =
         conversation.from_evaluation(state.chat, ref, text, state.counter)
-      Worker(..state, chat:, counter:)
+      Worker(..done(state, ref), chat:, counter:)
       |> perform(actions)
       |> actor.continue
     }
@@ -232,15 +294,33 @@ fn status_of(state: Worker) {
 
 // Perform each action from a process of the worker, its result is sent back to the worker.
 fn perform(state: Worker, actions) {
-  list.each(actions, fn(action) {
-    case action {
-      agent.CompleteAfter(ref:, thread:) ->
-        process.spawn(fn() { complete(state, ref, thread) })
-      agent.ProcessToolCall(ref:, source:, ..) ->
-        process.spawn(fn() { process_code(state, ref, source) })
+  list.fold(actions, state, fn(state, action) {
+    let #(ref, pid) = case action {
+      agent.CompleteAfter(ref:, thread:) -> #(
+        ref,
+        process.spawn(fn() { complete(state, ref, thread) }),
+      )
+      agent.ProcessToolCall(ref:, source:, ..) -> #(
+        ref,
+        process.spawn(fn() { process_code(state, ref, source) }),
+      )
     }
+    Worker(..state, tasks: dict.insert(state.tasks, ref, pid))
   })
-  state
+}
+
+// The action with the ref has been performed.
+fn done(state: Worker, ref) {
+  Worker(
+    ..state,
+    tasks: dict.delete(state.tasks, ref),
+    running: dict.delete(state.running, ref),
+  )
+}
+
+fn halt(state: Worker, terminal) {
+  let _ = ephemeral.halt(state.terminals, state.context.organisation, terminal)
+  Nil
 }
 
 fn complete(state: Worker, ref, thread) {
@@ -269,6 +349,7 @@ fn process_code(state: Worker, ref, code) {
       hub,
       policy,
     ))
+    process.send(state.self, Attached(ref, terminal))
     use _ <- result.try(ephemeral.submit_code(
       terminals,
       organisation,
