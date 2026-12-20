@@ -1,7 +1,11 @@
-//// A chat with an llm about a box, it lives in memory until its worker or the service stops.
+//// A chat with an llm about a box, its events are recorded, see `cloud/storage/data/chats`.
 ////
 //// The chat is Overlay's `overlay/chat`, the worker is the container that performs the actions it asks for,
 //// one at a time as the CLI's agent does, see `eyg/cli/tui/agent`.
+//// The events are what was given to Overlay's chat,
+//// the worker is the only writer of them and is started from them when the chat is used.
+//// A reply that had not finished when the service stopped is continued,
+//// the llm is told the code of a tool call that had not returned was stopped, it is not run again.
 //// Each completion is streamed and what has arrived of it is in the chat's status.
 //// The code of each tool call runs in a new ephemeral terminal of the box,
 //// with the box's policy the chat was started with, as the policy is when the call is made.
@@ -23,6 +27,7 @@ import cloud/compute/ephemeral
 import cloud/compute/terminal
 import cloud/overlay
 import cloud/storage
+import cloud/storage/data/chats
 import eyg/analysis/type_/binding/debug
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
@@ -38,9 +43,9 @@ import overlay/llm/tool
 import reki
 import youid/uuid
 
-/// Workers are registered under the organisation and box they can access.
+/// Workers are registered under the organisation they belong to.
 pub type Registry =
-  reki.Registry(#(String, String, String), Message)
+  reki.Registry(#(String, String), Message)
 
 /// Whether the chat is replying, the text of the completion streamed so far,
 /// why the reply failed, if it did, the messages waiting to steer it and to follow up,
@@ -83,138 +88,181 @@ const action_time = 120_000
 /// Start a chat about the box with the model of the organisation's llm provider named `provider`.
 /// The code of the llm's tool calls runs with the box's policy named `policy`.
 pub fn start(
-  registry: Registry,
-  terminals: ephemeral.Registry,
   box_id: String,
   provider: String,
   model: String,
   policy: String,
   context: storage.Context,
-  hub: origin.Origin,
 ) -> Result(String, terminal.Error) {
   use _ <- result.try(
     policy.load_policy(context, box_id, policy)
     |> result.map_error(terminal.BoxError),
   )
-  use llm <- result.try(
+  use _ <- result.try(
     assistance.llm(context, provider, model)
     |> result.map_error(fn(reason) { terminal.BoxError(box.Invalid([reason])) }),
   )
   let chat_id = uuid.v4_string()
-  reki.lookup_or_start(
-    registry,
-    #(context.organisation, box_id, chat_id),
-    fn(_) {
-      actor.new_with_initialiser(2000, fn(self) {
-        let state =
-          Worker(
-            self:,
-            provider:,
-            model:,
-            policy:,
-            context:,
-            hub:,
-            box_id:,
-            terminals:,
-            chat: conversation.Chat(
-              ..conversation.new(llm),
-              tool_result_limit: output_chars,
-            ),
-            counter: 0,
-            queue: [],
-            performing: None,
-            task: None,
-            terminal: None,
-            streaming: None,
-            failures: [],
-            notice: None,
-          )
-        Ok(actor.initialised(state) |> actor.returning(self))
-      })
-      |> actor.on_message(handle)
-      |> actor.start
-    },
-  )
-  |> result.map_error(terminal.WorkerNotStarted)
+  let started = chats.Started(box_id:, provider:, model:, policy:)
+  storage.append_chat_event(context, started, chat_id, None)
+  |> result.map_error(terminal.DatabaseError)
   |> result.replace(chat_id)
 }
 
-pub fn list(registry: Registry, organisation, box_id) {
-  list.filter_map(reki.to_list(registry), fn(entry) {
-    let #(#(org, box, id), _) = entry
-    case org == organisation && box == box_id {
-      True -> Ok(id)
-      False -> Error(Nil)
-    }
-  })
+/// The chats started in the box, the most recently started first.
+pub fn list(context, box_id) {
+  storage.box_chats(context, box_id) |> result.map_error(terminal.DatabaseError)
+}
+
+/// The workers of chats and what a worker needs to start, it is started when its chat is used.
+pub type Chats {
+  Chats(workers: Registry, terminals: ephemeral.Registry, hub: origin.Origin)
 }
 
 /// Send a message, the chat replies to it from processes of its own.
 /// A message sent while the chat is replying steers the reply.
-pub fn send(registry, organisation, chat_id, message) {
-  use result <- result.try(call(
-    registry,
-    organisation,
-    chat_id,
-    Send(_, message),
-    5000,
-  ))
+pub fn send(chats, context, chat_id, message) {
+  use result <- result.try(call(chats, context, chat_id, Send(_, message)))
   result
 }
 
 /// Send a message once the chat would otherwise stop, at once if it is not replying.
-pub fn follow_up(registry, organisation, chat_id, message) {
-  use result <- result.try(call(
-    registry,
-    organisation,
-    chat_id,
-    FollowUp(_, message),
-    5000,
-  ))
+pub fn follow_up(chats, context, chat_id, message) {
+  use result <- result.try(call(chats, context, chat_id, FollowUp(_, message)))
   result
 }
 
-pub fn status(registry, organisation, chat_id) {
-  call(registry, organisation, chat_id, GetStatus, 5000)
+pub fn status(chats, context, chat_id) {
+  call(chats, context, chat_id, GetStatus)
 }
 
 /// The messages of the chat, oldest first, skipping the first `offset`.
 /// The results of tool calls are added once every call of the completion has returned.
-pub fn messages(registry, organisation, chat_id, offset) {
-  call(registry, organisation, chat_id, GetMessages(_, offset), 5000)
+pub fn messages(chats, context, chat_id, offset) {
+  call(chats, context, chat_id, GetMessages(_, offset))
 }
 
 /// Stop the chat replying, the code of its tool call is halted.
 /// The llm is told the outcome of calls that had not returned is unknown.
-pub fn stop(registry, organisation, chat_id) {
-  call(registry, organisation, chat_id, Stop, 5000)
+pub fn stop(chats, context, chat_id) {
+  call(chats, context, chat_id, Stop)
 }
 
 /// Make the request that failed again.
-pub fn retry(registry, organisation, chat_id) {
-  call(registry, organisation, chat_id, Retry, 5000)
+pub fn retry(chats, context, chat_id) {
+  call(chats, context, chat_id, Retry)
 }
 
-fn call(registry: Registry, organisation, chat_id, message, timeout) {
-  use worker <- result.try(
-    list.find_map(reki.to_list(registry), fn(entry) {
-      let #(#(org, _, id), worker) = entry
-      case org == organisation && id == chat_id {
-        True -> Ok(worker)
-        False -> Error(Nil)
-      }
-    })
-    |> result.replace_error(terminal.WorkerMissing),
-  )
+fn call(chats, context, chat_id, message) {
+  use worker <- result.try(worker(chats, context, chat_id))
   let reply = process.new_subject()
   process.send(worker, message(reply))
-  process.receive(reply, timeout)
+  process.receive(reply, 5000)
   |> result.replace_error(terminal.WorkerTimeout)
+}
+
+// The running worker of the chat, or one started from the chat's events.
+fn worker(chats: Chats, context: storage.Context, chat_id: String) {
+  let Chats(workers:, terminals:, hub:) = chats
+  let key = #(context.organisation, chat_id)
+  case reki.lookup(workers, key) {
+    Some(worker) -> Ok(worker)
+    None -> {
+      use events <- result.try(
+        storage.chat_history(context, chat_id)
+        |> result.map_error(terminal.DatabaseError),
+      )
+      case events {
+        [
+          #(sequence, chats.Started(box_id:, provider:, model:, policy:)),
+          ..rest
+        ] ->
+          reki.lookup_or_start(workers, key, fn(_) {
+            actor.new_with_initialiser(2000, fn(self) {
+              use llm <- result.try(assistance.llm(context, provider, model))
+              let state =
+                Worker(
+                  self:,
+                  id: chat_id,
+                  sequence:,
+                  provider:,
+                  model:,
+                  policy:,
+                  context:,
+                  hub:,
+                  box_id:,
+                  terminals:,
+                  chat: conversation.Chat(
+                    ..conversation.new(llm),
+                    tool_result_limit: output_chars,
+                  ),
+                  counter: 0,
+                  queue: [],
+                  performing: None,
+                  task: None,
+                  terminal: None,
+                  streaming: None,
+                  failures: [],
+                  notice: None,
+                )
+              // The actions were performed when the events were recorded.
+              let state =
+                list.fold(rest, state, fn(state, entry) {
+                  let #(sequence, event) = entry
+                  apply(Worker(..state, sequence:), event).0
+                })
+              case resume(state) {
+                Ok(state) ->
+                  Ok(actor.initialised(state) |> actor.returning(self))
+                Error(reason) -> Error(string.inspect(reason))
+              }
+            })
+            |> actor.on_message(handle)
+            |> actor.start
+          })
+          |> result.map_error(terminal.WorkerNotStarted)
+        _ -> Error(terminal.WorkerMissing)
+      }
+    }
+  }
+}
+
+// A reply that had not finished is continued.
+// The completion that was asked for is asked for again,
+// the llm is told the code of tool calls that had not returned was stopped.
+fn resume(state: Worker) {
+  case state.chat.status {
+    conversation.Running(run:, ..) ->
+      case run.turn.status {
+        agent.Thinking(ref:) -> {
+          let thread = list.reverse(agent.run_messages(run))
+          Ok(queue(state, [agent.CompleteAfter(ref:, thread:)]))
+        }
+        agent.Working(calls:, ..) ->
+          list.try_fold(calls, state, fn(state, call) {
+            case call.execution {
+              agent.Processing(ref:) -> {
+                let text = "the service stopped before the call returned"
+                use #(state, actions) <- result.map(record(
+                  state,
+                  chats.Processed(ref:, text:),
+                ))
+                queue(state, actions)
+              }
+              agent.Finished(_) -> Ok(state)
+            }
+          })
+      }
+    conversation.Ready | conversation.Failed(..) -> Ok(state)
+  }
 }
 
 pub type Worker {
   Worker(
     self: Subject(Message),
+    id: String,
+    // The sequence of the chat's last event.
+    sequence: Int,
     // The name of the organisation's provider, its key is read for each completion.
     provider: String,
     model: String,
@@ -243,11 +291,11 @@ pub type Worker {
 }
 
 pub fn handle(state: Worker, message: Message) {
-  let Worker(chat:, counter:, performing:, ..) = state
+  let Worker(chat:, performing:, ..) = state
   case message {
-    Send(reply:, message:) -> submit(state, reply, conversation.prompt, message)
+    Send(reply:, message:) -> submit(state, reply, chats.Prompted(message))
     FollowUp(reply:, message:) ->
-      submit(state, reply, conversation.follow_up, message)
+      submit(state, reply, chats.FollowedUp(message))
     GetStatus(reply:) -> {
       process.send(reply, status_of(state))
       actor.continue(state)
@@ -259,20 +307,23 @@ pub fn handle(state: Worker, message: Message) {
       |> process.send(reply, _)
       actor.continue(state)
     }
-    Stop(reply:) -> {
-      let state = case chat.status {
-        conversation.Ready -> state
-        conversation.Running(..) | conversation.Failed(..) ->
-          stop_reply(state, "stopped")
+    Stop(reply:) ->
+      case chat.status {
+        conversation.Ready -> replied_with_status(state, reply)
+        conversation.Running(..) | conversation.Failed(..) -> {
+          use state <- stop_reply(state, "stopped")
+          replied_with_status(state, reply)
+        }
       }
-      process.send(reply, status_of(state))
-      actor.continue(state)
-    }
-    Retry(reply:) -> {
-      let state = conversation.retry(chat, counter) |> submitted(state)
-      process.send(reply, status_of(state))
-      actor.continue(state)
-    }
+    Retry(reply:) ->
+      case chat.status {
+        conversation.Failed(..) -> {
+          use state <- recorded(state, chats.Retried)
+          replied_with_status(state, reply)
+        }
+        conversation.Ready | conversation.Running(..) ->
+          replied_with_status(state, reply)
+      }
     Attached(ref:, terminal:) if performing == Some(ref) ->
       actor.continue(Worker(..state, terminal: Some(terminal)))
     // The call was stopped before its terminal was known.
@@ -280,15 +331,16 @@ pub fn handle(state: Worker, message: Message) {
       halt(state, terminal)
       actor.continue(state)
     }
-    TimeLimit(ref:) if performing == Some(ref) ->
-      actor.continue(stop_reply(state, "Action time limit reached"))
-    TimeLimit(..) -> actor.continue(state)
+    TimeLimit(ref:) if performing == Some(ref) -> {
+      use state <- stop_reply(state, "Action time limit reached")
+      actor.continue(state)
+    }
     Streamed(ref:, completion:) if performing == Some(ref) ->
       actor.continue(Worker(..state, streaming: Some(completion.content)))
-    Thought(ref:, result:) if performing == Some(ref) ->
-      conversation.from_llm(chat, #(ref, result), counter)
-      |> replied(state)
-      |> actor.continue
+    Thought(ref:, result:) if performing == Some(ref) -> {
+      use state <- recorded(performed(state), chats.Thought(ref:, result:))
+      actor.continue(state)
+    }
     Processed(ref:, result:) if performing == Some(ref) -> {
       let text = case result {
         Ok(text) | Error(text) -> text
@@ -297,33 +349,99 @@ pub fn handle(state: Worker, message: Message) {
         Error(_) -> [text, ..list.take(state.failures, 2)]
         Ok(_) -> []
       }
-      conversation.from_evaluation(chat, ref, text, counter)
-      |> replied(Worker(..state, failures:))
-      |> actor.continue
+      let state = Worker(..performed(state), failures:)
+      let event = chats.Processed(ref:, text:)
+      case failures {
+        // The reply stops instead of performing what the chat asks for next.
+        [a, b, c] if a == b && b == c ->
+          case record(state, event) {
+            Ok(#(state, _actions)) -> {
+              use state <- stop_reply(state, "Same error three times")
+              actor.continue(state)
+            }
+            Error(reason) -> actor.stop_abnormal(string.inspect(reason))
+          }
+        _ -> {
+          use state <- recorded(state, event)
+          actor.continue(state)
+        }
+      }
     }
-    // Late results of actions that are no longer performed.
-    Streamed(..) | Thought(..) | Processed(..) -> actor.continue(state)
+    // Late messages of actions that are no longer performed.
+    TimeLimit(..) | Streamed(..) | Thought(..) | Processed(..) ->
+      actor.continue(state)
   }
 }
 
-fn submit(state: Worker, reply, submit, message) {
-  let failures = case state.chat.status {
-    conversation.Running(..) -> state.failures
-    conversation.Ready | conversation.Failed(..) -> []
-  }
-  case submit(state.chat, message, state.counter) {
-    Ok(return) -> {
-      process.send(reply, Ok(Nil))
-      Worker(..state, failures:, notice: None)
-      |> submitted(return, _)
-      |> actor.continue
-    }
-    Error(Nil) -> {
+fn submit(state: Worker, reply, event) {
+  case event {
+    chats.Prompted(message: "") | chats.FollowedUp(message: "") -> {
       let reason = box.Invalid(["A message has text"])
       process.send(reply, Error(terminal.BoxError(reason)))
       actor.continue(state)
     }
+    _ -> {
+      let failures = case state.chat.status {
+        conversation.Running(..) -> state.failures
+        conversation.Ready | conversation.Failed(..) -> []
+      }
+      use state <- recorded(Worker(..state, failures:), event)
+      process.send(reply, Ok(Nil))
+      actor.continue(state)
+    }
   }
+}
+
+fn replied_with_status(state, reply) {
+  process.send(reply, status_of(state))
+  actor.continue(state)
+}
+
+// Record the event and queue the actions the chat asks for once it is given the event.
+fn record(state: Worker, event) {
+  use row <- result.map(storage.append_chat_event(
+    state.context,
+    event,
+    state.id,
+    Some(state.sequence),
+  ))
+  apply(Worker(..state, sequence: row.seq), event)
+}
+
+// The worker stops if the event cannot be recorded, it is started again from those that were.
+fn recorded(state, event, then) {
+  case record(state, event) {
+    Ok(#(state, actions)) -> then(queue(state, actions))
+    Error(reason) -> actor.stop_abnormal(string.inspect(reason))
+  }
+}
+
+// Give the event to Overlay's chat, the actions it asks for are returned.
+fn apply(state: Worker, event) {
+  let Worker(chat:, counter:, notice:, ..) = state
+  let #(chat, counter, actions) = case event {
+    // A chat starts once.
+    chats.Started(..) -> #(chat, counter, [])
+    chats.Prompted(message:) ->
+      conversation.prompt(chat, message, counter)
+      |> result.unwrap(#(chat, counter, []))
+    chats.FollowedUp(message:) ->
+      conversation.follow_up(chat, message, counter)
+      |> result.unwrap(#(chat, counter, []))
+    chats.Thought(ref:, result:) ->
+      conversation.from_llm(chat, #(ref, result), counter)
+    chats.Processed(ref:, text:) ->
+      conversation.from_evaluation(chat, ref, text, counter)
+    chats.Stopped(..) -> #(conversation.abort(chat), counter, [])
+    chats.Retried -> conversation.retry(chat, counter)
+  }
+  // The reason a reply stopped is kept until the next message.
+  let notice = case event {
+    chats.Prompted(..) | chats.FollowedUp(..) -> None
+    chats.Stopped(reason:) -> Some(reason)
+    _ -> notice
+  }
+  #(Worker(..state, chat:, counter:, notice:), actions)
 }
 
 fn status_of(state: Worker) {
@@ -343,14 +461,9 @@ fn status_of(state: Worker) {
   )
 }
 
-fn submitted(return, state: Worker) {
-  let #(chat, counter, actions) = return
-  queue(Worker(..state, chat:, counter:), actions)
-}
-
-fn replied(return, state: Worker) {
+// The action being performed has finished.
+fn performed(state: Worker) {
   Worker(..state, performing: None, task: None, terminal: None, streaming: None)
-  |> submitted(return, _)
 }
 
 fn queue(state: Worker, actions) {
@@ -360,8 +473,6 @@ fn queue(state: Worker, actions) {
 // Perform the next action from a process of the worker, its result is sent back to the worker.
 fn next(state: Worker) {
   case state {
-    Worker(performing: None, failures: [a, b, c], ..) if a == b && b == c ->
-      stop_reply(state, "Same error three times")
     Worker(performing: None, queue: [action, ..queue], ..) -> {
       let #(ref, task) = case action {
         agent.CompleteAfter(ref:, thread:) -> #(
@@ -380,27 +491,15 @@ fn next(state: Worker) {
   }
 }
 
-// Stop the action being performed and the chat's reply, the queued actions are dropped.
-fn stop_reply(state: Worker, reason) {
-  case state.task {
-    Some(task) -> {
-      process.unlink(task)
-      process.kill(task)
-    }
-    None -> Nil
-  }
+// Stop the action being performed and record why the reply stopped, the queued actions are dropped.
+fn stop_reply(state: Worker, reason, then) {
+  option.map(state.task, fn(task) {
+    process.unlink(task)
+    process.kill(task)
+  })
   option.map(state.terminal, halt(state, _))
-  Worker(
-    ..state,
-    chat: conversation.abort(state.chat),
-    queue: [],
-    performing: None,
-    task: None,
-    terminal: None,
-    streaming: None,
-    failures: [],
-    notice: Some(reason),
-  )
+  let state = Worker(..performed(state), queue: [], failures: [])
+  recorded(state, chats.Stopped(reason:), then)
 }
 
 fn halt(state: Worker, terminal) {

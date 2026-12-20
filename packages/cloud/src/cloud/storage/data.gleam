@@ -1,6 +1,7 @@
 import cloud/storage/data/artifacts
 import cloud/storage/data/auth_sessions
 import cloud/storage/data/box
+import cloud/storage/data/chats
 import cloud/storage/data/members
 import cloud/storage/data/organisations
 import cloud/storage/data/providers
@@ -119,6 +120,30 @@ pub fn box_terminals(conn, organisation, box_id) {
   terminals.for_box(organisation, box_id)
   |> pog.execute(conn)
   |> result.map(fn(returned) { returned.rows })
+}
+
+/// The chats started in a box, the most recently started first.
+pub fn box_chats(conn, organisation, box_id) {
+  chats.for_box(organisation, box_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+/// The events of a chat, oldest first, each with its sequence.
+pub fn chat_history(conn, organisation, chat_id) {
+  chats.history(organisation, chat_id)
+  |> pog.execute(conn)
+  |> result.map(fn(returned) { returned.rows })
+}
+
+pub fn append_chat_event(conn, organisation, event, chat_id, previous) {
+  organisations.EntityEvent(
+    entity_type: "chat",
+    entity_id: chat_id,
+    kind: chats.event_kind(event),
+    payload: chats.event_to_json(event),
+  )
+  |> append_event(conn, organisation, _, previous)
 }
 
 pub fn terminal_history(conn, organisation, terminal_id) {

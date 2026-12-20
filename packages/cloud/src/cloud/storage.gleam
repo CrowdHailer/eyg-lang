@@ -59,6 +59,24 @@ pub fn update_filesystem(context: Context, box_id, previous, root) {
   )
 }
 
+pub fn box_chats(context: Context, box_id) {
+  data.box_chats(context.conn, context.organisation, box_id)
+}
+
+pub fn chat_history(context: Context, chat_id) {
+  data.chat_history(context.conn, context.organisation, chat_id)
+}
+
+pub fn append_chat_event(context: Context, event, chat_id, previous) {
+  data.append_chat_event(
+    context.conn,
+    context.organisation,
+    event,
+    chat_id,
+    previous,
+  )
+}
+
 pub fn terminal_history(context: Context, terminal_id) {
   data.terminal_history(context.conn, context.organisation, terminal_id)
 }
