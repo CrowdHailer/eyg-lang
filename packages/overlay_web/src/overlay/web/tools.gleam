@@ -13,13 +13,11 @@ import eyg/ir/utils.{push_new} as _
 import eyg/parser
 import eyg/parser/debug
 import eyg/parser/parser.{type Reason} as _
-import gleam/dynamic/decode
 import gleam/list
+import gleam/result
 import gleam/string
 import multiformats/cid/v1
 import overlay/agent
-import overlay/llm/chat
-import overlay/llm/tool
 import overlay/tools/run
 import pal/platform/browser
 import pal/system
@@ -40,8 +38,6 @@ pub type Meta =
 
 /// The running state of a given tool call
 pub type Call {
-  UnknownTool(name: String)
-  BadArguments(List(decode.DecodeError))
   InvalidCode(Reason)
   Pulling(ir.Node(Meta))
   Fetching(cids: List(v1.Cid), source: ir.Node(Meta))
@@ -53,32 +49,24 @@ pub type Call {
 }
 
 /// A tool call state and any output printed.
+/// The reference is from the chat that requested the call.
 /// Output is held most recent first.
 pub type Progress {
-  Progress(id: String, output: List(String), call: Call)
+  Progress(ref: Int, output: List(String), call: Call)
 }
 
 pub type Calls =
   List(Progress)
 
+/// Run each piece of code with the chat's reference for it.
 pub fn execute_all(
   context: Context,
-  tool_calls: List(tool.Call),
+  code: List(#(Int, String)),
 ) -> #(Context, Calls) {
-  list.map_fold(tool_calls, context, execute_single)
+  list.map_fold(code, context, fn(ctx, code) { run_code(ctx, code.0, code.1) })
 }
 
-fn execute_single(ctx: Context, call: tool.Call) -> #(Context, Progress) {
-  let tool.Call(id:, function:) = call
-  let tool.FunctionCall(name:, arguments:) = function
-  case agent.cast_tool_call(name, arguments) {
-    Ok(agent.EvaluateStringCode(code)) -> run_code(ctx, id, code)
-    Error(agent.DecodeError(reason)) -> #(ctx, failed(id, BadArguments(reason)))
-    Error(agent.UnknownTool) -> #(ctx, failed(id, UnknownTool(name)))
-  }
-}
-
-fn run_code(ctx: Context, id: String, code: String) -> #(Context, Progress) {
+fn run_code(ctx: Context, ref: Int, code: String) -> #(Context, Progress) {
   case parser.all_from_string(code) {
     Ok(source) -> {
       let source = ir.map_annotation(source, fn(_) { [] })
@@ -88,7 +76,7 @@ fn run_code(ctx: Context, id: String, code: String) -> #(Context, Progress) {
             source
             |> execute(ctx.context)
             |> loop(ctx, [])
-          #(ctx, Progress(id:, output:, call:))
+          #(ctx, Progress(ref:, output:, call:))
         }
         errors -> {
           let references = missing_references(errors)
@@ -96,15 +84,15 @@ fn run_code(ctx: Context, id: String, code: String) -> #(Context, Progress) {
             True -> {
               let cache = cache.pull(ctx.cache)
               let ctx = Context(..ctx, cache:)
-              #(ctx, failed(id, Pulling(source)))
+              #(ctx, failed(ref, Pulling(source)))
             }
             False -> {
               case to_fetch(references, ctx.cache, []) {
-                [] -> #(ctx, failed(id, Errored(errors)))
+                [] -> #(ctx, failed(ref, Errored(errors)))
                 needed -> {
                   let cache = cache.fetch_all(ctx.cache, needed)
                   let ctx = Context(..ctx, cache:)
-                  #(ctx, failed(id, Fetching(needed, source)))
+                  #(ctx, failed(ref, Fetching(needed, source)))
                 }
               }
             }
@@ -112,7 +100,7 @@ fn run_code(ctx: Context, id: String, code: String) -> #(Context, Progress) {
         }
       }
     }
-    Error(reason) -> #(ctx, failed(id, InvalidCode(reason)))
+    Error(reason) -> #(ctx, failed(ref, InvalidCode(reason)))
   }
 }
 
@@ -208,8 +196,8 @@ pub fn to_fetch(
   }
 }
 
-fn failed(id, call) {
-  Progress(id:, output: [], call:)
+fn failed(ref, call) {
+  Progress(ref:, output: [], call:)
 }
 
 // context can include tasks
@@ -277,9 +265,7 @@ fn loop(
 
 fn is_running(call: Call) {
   case call {
-    UnknownTool(..)
-    | BadArguments(..)
-    | InvalidCode(..)
+    InvalidCode(..)
     | Successful(..)
     | Errored(..)
     | Exception(..)
@@ -292,49 +278,26 @@ pub fn any_running(tool_calls: Calls) {
   list.any(tool_calls, fn(progress: Progress) { is_running(progress.call) })
 }
 
-pub fn all_returns(calls) {
-  do_all_returns(calls, [])
-}
-
-fn do_all_returns(
-  calls: Calls,
-  acc: List(chat.Message(a)),
-) -> Result(List(chat.Message(a)), Nil) {
-  case calls {
-    [] -> Ok(list.reverse(acc))
-    [Progress(id:, output:, call:), ..calls] -> {
-      let message = case call {
-        UnknownTool(name:) -> Ok("unknown tool: " <> name)
-        BadArguments(reasons) -> Ok(string.inspect(reasons))
-        InvalidCode(reason) -> Ok(debug.describe(reason))
-        Successful(value) -> Ok(agent.inspect_result(value))
-        Errored(errors) -> {
-          list.map(errors, fn(error) { analysis_debug.reason(error.1) })
-          |> string.join("\n")
-          |> Ok()
-        }
-        Exception(reason) -> Ok(simple_debug.describe(reason))
-        Aborted(reason) -> Ok(reason)
-        Handling(..) | Pulling(..) | Fetching(..) -> Error(Nil)
-      }
-      case message {
-        Ok(text) -> {
-          let message =
-            chat.ToolResultMessage(
-              tool_call_id: id,
-              text: agent.tool_result_text(run.report(output, text)),
-              images: [],
-            )
-          do_all_returns(calls, [message, ..acc])
-        }
-        Error(Nil) -> Error(Nil)
-      }
+/// The text returned to the chat once the call has finished.
+pub fn result(progress: Progress) -> Result(String, Nil) {
+  let Progress(output:, call:, ..) = progress
+  let text = case call {
+    InvalidCode(reason) -> Ok(debug.describe(reason))
+    Successful(value) -> Ok(agent.inspect_result(value))
+    Errored(errors) -> {
+      list.map(errors, fn(error) { analysis_debug.reason(error.1) })
+      |> string.join("\n")
+      |> Ok()
     }
+    Exception(reason) -> Ok(simple_debug.describe(reason))
+    Aborted(reason) -> Ok(reason)
+    Handling(..) | Pulling(..) | Fetching(..) -> Error(Nil)
   }
+  result.map(text, run.report(output, _))
 }
 
 pub fn pulled(ctx: Context, progress: Progress) -> #(Context, Progress) {
-  let Progress(id:, output:, call:) = progress
+  let Progress(ref:, output:, call:) = progress
 
   case call {
     Pulling(source) -> {
@@ -347,17 +310,17 @@ pub fn pulled(ctx: Context, progress: Progress) -> #(Context, Progress) {
             // output should always be empty going into this loop.
             // Maybe output should move into a running state of call
             |> loop(ctx, output)
-          #(ctx, Progress(id:, output:, call:))
+          #(ctx, Progress(ref:, output:, call:))
         }
         errors -> {
           // Don't check for needs pull here as we've aready done that.
           let references = missing_references(errors)
           case to_fetch(references, ctx.cache, []) {
-            [] -> #(ctx, failed(id, Errored(errors)))
+            [] -> #(ctx, failed(ref, Errored(errors)))
             needed -> {
               let cache = cache.fetch_all(ctx.cache, needed)
               let ctx = Context(..ctx, cache:)
-              #(ctx, failed(id, Fetching(needed, source)))
+              #(ctx, failed(ref, Fetching(needed, source)))
             }
           }
         }
@@ -375,7 +338,7 @@ pub fn check_fetching(
   ctx: Context,
   progress: Progress,
 ) -> #(Context, Progress) {
-  let Progress(id:, output:, call:) = progress
+  let Progress(ref:, output:, call:) = progress
   case call {
     Fetching(cids:, source:) -> {
       let cids = list.filter(cids, still_fetching(_, ctx.cache))
@@ -389,11 +352,11 @@ pub fn check_fetching(
                 // output should always be empty going into this loop.
                 // Maybe output should move into a running state of call
                 |> loop(ctx, output)
-              #(ctx, Progress(id:, output:, call:))
+              #(ctx, Progress(ref:, output:, call:))
             }
-            errors -> #(ctx, failed(id, Errored(errors)))
+            errors -> #(ctx, failed(ref, Errored(errors)))
           }
-        _ -> #(ctx, failed(id, Fetching(cids, source)))
+        _ -> #(ctx, failed(ref, Fetching(cids, source)))
       }
     }
     _ -> #(ctx, progress)
@@ -429,12 +392,12 @@ fn apply_effect(
   finished_id: Int,
   value: state.Value(Meta),
 ) {
-  let Progress(id:, output:, call:) = progress
+  let Progress(ref:, output:, call:) = progress
   case call {
     Handling(task_id:, env:, k:) if task_id == finished_id -> {
       let #(ctx, output, call) =
         loop(expression.resume(value, env, k), ctx, output)
-      #(ctx, Progress(id:, output:, call:))
+      #(ctx, Progress(ref:, output:, call:))
     }
     _ -> #(ctx, progress)
   }

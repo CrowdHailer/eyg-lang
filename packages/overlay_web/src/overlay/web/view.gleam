@@ -6,7 +6,8 @@ import gleam/dict
 import gleam/list
 import gleam/option
 import gleam/string
-import overlay/llm/chat
+import overlay/chat
+import overlay/llm/chat as llm
 import overlay/web/context
 import overlay/web/state.{type State, State}
 
@@ -29,17 +30,16 @@ pub fn context(state: State) -> Context {
   }
 }
 
+/// Messages newest first, numbered from the oldest.
+/// A completion that is streaming is shown until it is passed to the chat.
 pub fn messages(state: State) {
-  let State(status:, history:, ..) = state
-  let messages = case status {
-    state.Waiting -> history
-    state.Asking(messages:) -> list.append(messages, state.history)
-    state.Streaming(reader: _, completion:, remaining: _) -> {
-      let chat.Completion(thinking:, content:, tool_calls:) = completion
-      let message = chat.AssistantMessage(thinking:, text: content, tool_calls:)
-      [message, ..history]
-    }
-    state.Executing(_calls) -> history
+  let messages = chat.messages(state.chat)
+  let messages = case state.status {
+    state.Streaming(completion:, ..) -> [
+      llm.from_completion(completion),
+      ..messages
+    ]
+    state.Waiting | state.Asking(..) | state.Executing(..) -> messages
   }
   let length = list.length(messages)
   list.index_map(messages, fn(message, i) { #(length - i, message) })
