@@ -220,26 +220,13 @@ pub fn handle(state: Worker, message: Message) {
           False -> Ok(Nil)
           True -> Error(terminal.Busy)
         })
-        let Context(storage: storage, box_id:, ..) = state.context
-        use source <- result.try(terminal.parse_source(code))
-        use #(_, _, root) <- result.try(
-          box.head(storage, box_id)
-          |> result.map_error(terminal.BoxError),
-        )
-        let inference =
-          analysis.repl_context(state.scope, source.1)
-          |> infer.with_effects(
-            interface.types(policy.interfaces(state.context.policy)),
-          )
-        use cached <- result.try(terminal.check_block(
-          source,
-          inference,
-          root,
-          storage,
-        ))
-        let segment = Segment(code:, source:, cached:, effects: [])
+        use segment <- result.try(check(state.context, state.scope, code))
         let state =
-          loop(block.execute(source, state.scope), state.context, segment)
+          loop(
+            block.execute(segment.source, state.scope),
+            state.context,
+            segment,
+          )
           |> advance(state, segment)
         Ok(#(0, state))
       }
@@ -335,7 +322,7 @@ fn describe(outcome) {
 
 /// Public for creating policies
 /// Should be extracted to a version of evaluate on the box
-fn loop(return, context: Context, segment: Segment) -> Step {
+pub fn loop(return, context: Context, segment: Segment) -> Step {
   case return {
     Ok(#(value, scope)) -> Done(value, scope)
     Error(#(reason, meta, env, k) as debug) -> {
@@ -417,8 +404,27 @@ fn finish(outcome, state: Worker, segment: Segment) {
   Worker(..state, history:, finished:, waiting: [], idle_timer:)
 }
 
+pub fn check(context: Context, scope, code) {
+  let Context(storage: storage, box_id:, ..) = context
+  use source <- result.try(terminal.parse_source(code))
+  use #(_, _, root) <- result.try(
+    box.head(storage, box_id)
+    |> result.map_error(terminal.BoxError),
+  )
+  let inference =
+    analysis.repl_context(scope, source.1)
+    |> infer.with_effects(interface.types(policy.interfaces(context.policy)))
+  use cached <- result.try(terminal.check_block(
+    source,
+    inference,
+    root,
+    storage,
+  ))
+  Ok(Segment(code:, source:, cached:, effects: []))
+}
+
 /// Evaluation stops when it finishes or waits on an action.
-type Step {
+pub type Step {
   Done(
     value: Option(state.Value(source.Location)),
     scope: List(#(String, state.Value(source.Location))),
