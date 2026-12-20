@@ -93,11 +93,8 @@ pub fn start(
       Worker(
         self:,
         id:,
-        box_id:,
         task: None,
-        context:,
-        hub:,
-        policy:,
+        context: Context(storage: context, hub:, box_id:, policy:),
         scope: [],
         history: [],
         finished: 0,
@@ -171,15 +168,21 @@ fn call_within(
   |> result.replace_error(terminal.WorkerTimeout)
 }
 
+pub type Context {
+  Context(
+    storage: storage.Context,
+    hub: origin.Origin,
+    box_id: String,
+    policy: execute.Policy,
+  )
+}
+
 pub type Worker {
   Worker(
     self: process.Subject(Message),
     id: String,
-    box_id: String,
     task: Option(#(terminal.Task, Segment)),
-    context: storage.Context,
-    hub: origin.Origin,
-    policy: execute.Policy,
+    context: Context,
     scope: List(#(String, state.Value(source.Location))),
     history: List(Entry),
     finished: Int,
@@ -217,22 +220,22 @@ pub fn handle(state: Worker, message: Message) {
           False -> Ok(Nil)
           True -> Error(terminal.Busy)
         })
-        let Worker(context:, ..) = state
+        let Context(storage: storage, box_id:, ..) = state.context
         use source <- result.try(terminal.parse_source(code))
         use #(_, _, root) <- result.try(
-          box.head(context, state.box_id)
+          box.head(storage, box_id)
           |> result.map_error(terminal.BoxError),
         )
         let inference =
           analysis.repl_context(state.scope, source.1)
           |> infer.with_effects(
-            interface.types(policy.interfaces(state.policy)),
+            interface.types(policy.interfaces(state.context.policy)),
           )
         use cached <- result.try(terminal.check_block(
           source,
           inference,
           root,
-          context,
+          storage,
         ))
         let segment = Segment(code:, source:, cached:, effects: [])
         let state = loop(block.execute(source, state.scope), state, segment)
@@ -340,7 +343,8 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
       let source.Location(origin, _) = meta
       case reason {
         break.UnhandledEffect(label, input) -> {
-          let effect = platform.prepare_effect(state.policy, label, input, meta)
+          let effect =
+            platform.prepare_effect(state.context.policy, label, input, meta)
           case effect {
             Ok(effect) -> {
               case effect {
@@ -349,8 +353,8 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                   |> block.resume(env, k)
                   |> loop(state, segment)
                 platform.Mutate(action) -> {
-                  let Worker(context:, hub:, box_id:, ..) = state
-                  case box.edit_file_latest(context, hub, box_id, action) {
+                  let Context(storage:, hub:, box_id:, ..) = state.context
+                  case box.edit_file_latest(storage, hub, box_id, action) {
                     Ok(_revision) -> v.ok(v.unit())
                     Error(reason) -> v.error(v.String(box.describe(reason)))
                   }
@@ -358,7 +362,7 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                   |> loop(state, segment)
                 }
                 platform.FileSystem(query) -> {
-                  let Worker(context:, box_id:, ..) = state
+                  let Context(storage: context, box_id:, ..) = state.context
 
                   case box.head(context, box_id) {
                     Ok(#(_, _, root)) -> {
@@ -385,7 +389,7 @@ fn loop(return, state: Worker, segment: Segment) -> Worker {
                   Worker(..state, task: Some(#(task, segment)))
                 }
                 platform.Secret(name) -> {
-                  platform.secret(name, state.context)
+                  platform.secret(name, state.context.storage)
                   |> result.unwrap(v.none())
                   |> block.resume(env, k)
                   |> loop(state, segment)
