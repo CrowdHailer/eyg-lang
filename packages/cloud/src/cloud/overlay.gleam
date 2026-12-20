@@ -1,4 +1,6 @@
 //// The cloud adapter for Overlay's sequential completion/tool loop.
+////
+//// `box_prompt` is what a chat's llm is told about the box, see `cloud/assistance/chat`.
 
 import cloud/compute/execute
 import cloud/system
@@ -32,6 +34,12 @@ pub fn setup(llm: provider.Llm) -> Session {
 fn system_prompt(hub, policy: execute.Policy) {
   agent.system_prompt(hub, policy.interfaces(policy))
   <> "\n\nThe working directory is /. Files belong to this conversation and are shared with direct code execution. Relative imports are unavailable; use ReadFile to inspect files. Env reads configured workspace secrets and returns Some(value) or None({}) when missing. Respond using the chat platform's Markdown formatting."
+}
+
+/// What a chat's llm is told, the code of each tool call runs in a terminal of the box with the policy.
+pub fn box_prompt(hub, policy: execute.Policy) {
+  agent.system_prompt(hub, policy.interfaces(policy))
+  <> "\n\nThe working directory is / of a box, a file system that other chats and terminals in the box also change. Changes to .eyg files are only kept if every module in the box type checks. Relative imports load modules from these files. Env reads the organisation's secrets and returns Some(value) or None({}) when missing. Each tool call runs in a new terminal, with the access the box's policy for the chat gives at the time."
 }
 
 /// History is newest-first, matching the CLI loop. Keep completed tool results
