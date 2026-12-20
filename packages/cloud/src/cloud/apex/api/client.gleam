@@ -266,6 +266,77 @@ pub fn halt_terminal_response(response) {
   expect_status(response, 204)
 }
 
+// chats
+
+/// Start a chat in the box with the model of the organisation's llm provider named `provider`,
+/// the llm's code runs with the box's policy named `policy`.
+pub fn start_chat_operation(token, box, provider, model, policy) {
+  operation.post("/boxes/" <> box <> "/chats")
+  |> authenticate(token)
+  |> set_json(
+    schema.start_chat_to_json(schema.StartChat(provider:, model:, policy:)),
+  )
+}
+
+pub fn start_chat_response(response) {
+  expect(response, 201, schema.chat_decoder())
+}
+
+pub fn list_chats_operation(token, box) {
+  operation.get("/boxes/" <> box <> "/chats") |> authenticate(token)
+}
+
+pub fn list_chats_response(response) {
+  expect(response, 200, schema.chats_decoder())
+}
+
+pub fn get_chat_operation(token, id) {
+  operation.get("/chats/" <> id) |> authenticate(token)
+}
+
+pub fn get_chat_response(response) {
+  expect(response, 200, schema.chat_status_decoder())
+}
+
+pub fn get_messages_operation(token, id, offset) {
+  operation.get("/chats/" <> id <> "/messages")
+  |> operation.set_query([#("offset", int.to_string(offset))])
+  |> authenticate(token)
+}
+
+pub fn get_messages_response(response) {
+  expect(response, 200, schema.messages_decoder())
+}
+
+/// Send a message to the chat, read its messages for the reply.
+pub fn send_message_operation(token, id, message) {
+  operation.post("/chats/" <> id <> "/messages")
+  |> authenticate(token)
+  |> set_json(schema.send_message_to_json(schema.SendMessage(message:)))
+}
+
+pub fn send_message_response(response) {
+  expect_status(response, 202)
+}
+
+/// Stop the chat replying.
+pub fn abort_chat_operation(token, id) {
+  operation.post("/chats/" <> id <> "/abort") |> authenticate(token)
+}
+
+pub fn abort_chat_response(response) {
+  expect(response, 200, schema.chat_status_decoder())
+}
+
+/// Make the request of a reply that failed again.
+pub fn retry_chat_operation(token, id) {
+  operation.post("/chats/" <> id <> "/retry") |> authenticate(token)
+}
+
+pub fn retry_chat_response(response) {
+  expect(response, 200, schema.chat_status_decoder())
+}
+
 fn expect_status(response: response.Response(BitArray), status) {
   case response.status == status {
     True -> Ok(Nil)

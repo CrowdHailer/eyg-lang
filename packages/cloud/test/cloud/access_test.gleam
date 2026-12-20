@@ -4,6 +4,15 @@ import cloud/identity
 import cloud/storage/data/members
 import pog
 
+pub fn use_a_policy_of_a_box_test() {
+  let root = access.Root("org", members.Owner)
+  assert access.can_use_policy(root, "box", "any")
+  let client = access.WithPolicy("org", "box", "read_only")
+  assert access.can_use_policy(client, "box", "read_only")
+  assert !access.can_use_policy(client, "box", "any")
+  assert !access.can_use_policy(client, "other", "read_only")
+}
+
 pub fn an_organisation_starts_with_its_owner_test() {
   let context = helpers.context()
   let identity.Session(owner, _) = helpers.user(context.conn)

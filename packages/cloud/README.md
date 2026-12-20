@@ -43,6 +43,26 @@ A chat gets a single policy and can not run as root.
 A user has many policies and owner has all.
 Starting a chat picks a specific policy
 
+## Chats
+
+A chat is about a box, with a model of one of the organisation's llm providers and one of the box's policies.
+Chats live in memory until their worker or the service stops.
+The llm's reply is streamed, the text so far is in the chat's status.
+Each tool call runs in a new ephemeral terminal of the box, with the chat's policy as it is when the call is made.
+A client with a policy can only start a chat with its own policy.
+Tool calls of one completion run at the same time.
+A message sent while the chat is replying steers it, the llm is given it with the results of the tool calls it is waiting for.
+
+| Request | Response |
+| --- | --- |
+| `POST /boxes/:id/chats` with `{provider, model, policy}` | `201` with `{id, box}`, `422` if the provider or policy is not there |
+| `GET /boxes/:id/chats` | `200` with `{ids}` for this organisation and box |
+| `GET /chats/:id` | `200` with `{replying, streaming, failure}` |
+| `GET /chats/:id/messages?offset=N` | `200` with `{messages: [...]}`, oldest first, in the shape OpenAI uses |
+| `POST /chats/:id/messages` with `{message}` | `202` when the chat starts replying, or is steered |
+| `POST /chats/:id/abort` | `200` with the status, the reply stops and the code of its tool calls is halted |
+| `POST /chats/:id/retry` | `200` with the status, the request of a reply that failed is made again |
+
 ## Connections
 
 Data sources that are cached/pulled

@@ -1,4 +1,5 @@
 import cloud/app/config
+import cloud/assistance/chat
 import cloud/compute/ephemeral
 import cloud/storage
 import cloud/storage/vault
@@ -12,12 +13,13 @@ pub type Context {
     bucket: config.S3Bucket,
     hub: origin.Origin,
     terminals: ephemeral.Registry,
+    chats: chat.Registry,
   )
 }
 
-pub fn from_config(config, conn, terminals) {
+pub fn from_config(config, conn, terminals, chats) {
   let config.Config(secret_key_base:, bucket:, hub:, ..) = config
-  Context(secret_key_base:, conn:, bucket:, hub:, terminals:)
+  Context(secret_key_base:, conn:, bucket:, hub:, terminals:, chats:)
 }
 
 /// The events and blocks of one organisation.

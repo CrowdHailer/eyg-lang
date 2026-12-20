@@ -10,9 +10,11 @@ pub fn start(config: config.Config) {
   let pool_name = process.new_name("db_pool")
   let conn = pog.named_connection(pool_name)
   let terminals = reki.new()
+  let chats = reki.new()
   supervisor.new(supervisor.OneForOne)
   |> supervisor.add(pool.supervised(pool_name, config.postgres))
   |> supervisor.add(reki.supervised(terminals))
-  |> supervisor.add(server.supervised(config, conn, terminals))
+  |> supervisor.add(reki.supervised(chats))
+  |> supervisor.add(server.supervised(config, conn, terminals, chats))
   |> supervisor.start
 }
