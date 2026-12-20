@@ -3,13 +3,15 @@ import gleam/int
 import gleam/string
 import overlay/agent
 import overlay/chat
+import overlay/llm/provider
+import overlay/llm/provider/ollama
 import overlay/llm/tool
 
 // TODO move llm/chat -> llm and keep chat as an interaction patten
 import overlay/llm/chat as completion
 
 pub fn prompt_in_turn_test() {
-  let state = chat.new()
+  let state = new_chat()
   let counter = int.random(1000)
   let assert Ok(#(state, counter, actions)) =
     chat.prompt(state, "Say Penguin", counter)
@@ -38,7 +40,7 @@ pub fn prompt_in_turn_test() {
 }
 
 pub fn talk_and_steer_test() {
-  let state = chat.new()
+  let state = new_chat()
   let counter = int.random(1000)
   let assert Ok(#(state, counter, actions)) =
     chat.prompt(state, "Say hi", counter)
@@ -62,7 +64,7 @@ pub fn talk_and_steer_test() {
 }
 
 pub fn tool_call_test() {
-  let state = chat.new()
+  let state = new_chat()
   let counter = int.random(1000)
   let assert Ok(#(state, counter, actions)) =
     chat.prompt(state, "What is the time", counter)
@@ -81,7 +83,7 @@ pub fn tool_call_test() {
 }
 
 pub fn parallel_tool_calls_test() {
-  let state = chat.new()
+  let state = new_chat()
   let counter = int.random(1000)
   let assert Ok(#(state, counter, actions)) =
     chat.prompt(state, "Add and subtract", counter)
@@ -114,7 +116,7 @@ pub fn parallel_tool_calls_test() {
 }
 
 pub fn invalid_and_valid_tool_calls_test() {
-  let state = chat.new()
+  let state = new_chat()
   let counter = int.random(1000)
   let assert Ok(#(state, counter, actions)) =
     chat.prompt(state, "Search and add", counter)
@@ -135,4 +137,11 @@ pub fn invalid_and_valid_tool_calls_test() {
     completion.ToolResultMessage("add", "3", []),
   ] = thread
   assert string.contains(err, "Failed")
+}
+
+fn new_chat() {
+  chat.new(
+    provider.Llm(provider.Ollama(ollama.local()), ""),
+    provider.Context("", []),
+  )
 }

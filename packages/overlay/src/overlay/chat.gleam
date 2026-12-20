@@ -1,17 +1,23 @@
 import gleam/list
 import overlay/agent
 import overlay/llm/chat
+import overlay/llm/provider
 
+/// The state of a multi turn chat between agent and user.
 pub type Chat {
-  Chat(history: chat.History, status: ChatStatus)
+  Chat(
+    llm: provider.Llm,
+    context: provider.Context,
+    history: chat.History,
+    status: ChatStatus,
+  )
 }
 
-pub fn new() {
-  Chat(history: [], status: Ready)
+/// Create a new chat with the initial llm (model and provider)
+/// and context (system prompt and tools).
+pub fn new(llm, context) {
+  Chat(llm:, context:, history: [], status: Ready)
 }
-
-// add agent context
-// potentially parameterised by stream or fetch for 
 
 pub type ChatStatus {
   Ready
@@ -83,8 +89,9 @@ pub fn retry(chat: Chat, counter) -> #(Chat, Int, List(agent.TurnAction)) {
 pub fn abort(chat: Chat) -> Chat {
   case chat.status {
     Ready -> chat
-    Running(run:, ..) -> Chat(history: agent.run_abort(run), status: Ready)
-    Failed(run:, ..) -> Chat(history: run.prior, status: Ready)
+    Running(run:, ..) ->
+      Chat(..chat, history: agent.run_abort(run), status: Ready)
+    Failed(run:, ..) -> Chat(..chat, history: run.prior, status: Ready)
   }
 }
 
@@ -97,7 +104,7 @@ pub fn from_llm(
     Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
       agent.run_handle(run, agent.Thought(return.0, return.1), counter)
-      |> after_handle(follow_up, chat.history, counter)
+      |> after_handle(follow_up, chat, counter)
   }
 }
 
@@ -106,30 +113,32 @@ pub fn from_evaluation(chat: Chat, id: Int, result: String, counter) {
     Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
       agent.run_handle(run, agent.Processed(id, result), counter)
-      |> after_handle(follow_up, chat.history, counter)
+      |> after_handle(follow_up, chat, counter)
   }
 }
 
-fn after_handle(result, follow_up, history, counter) {
+fn after_handle(result, follow_up, chat, counter) {
   case result {
     agent.RunContinue(run, counter, actions) -> {
       let status = Running(run:, follow_up:)
-      #(Chat(history:, status:), counter, actions)
+      #(Chat(..chat, status:), counter, actions)
     }
     agent.RunEnd(messages:) -> {
       // let history = list.append(messages, chat.history)
       // NOTE that a run has all messages.
       let history = messages
       case follow_up {
-        [] -> #(Chat(history:, status: Ready), counter, [])
+        [] -> #(Chat(..chat, history:, status: Ready), counter, [])
         [message, ..follow_up] -> {
           let #(run, counter, action) = agent.new_run(message, history, counter)
-          #(Chat(history:, status: Running(run:, follow_up:)), counter, [action])
+          #(Chat(..chat, history:, status: Running(run:, follow_up:)), counter, [
+            action,
+          ])
         }
       }
     }
     agent.RunFailed(run:, reason:) -> #(
-      Chat(history:, status: Failed(run:, reason:, follow_up:)),
+      Chat(..chat, status: Failed(run:, reason:, follow_up:)),
       counter,
       [],
     )
