@@ -12,6 +12,7 @@ pub type Args {
   Parse(input: source.Input)
   Share(input: source.Input)
   Fetch(cid: String)
+  WasmAdd(file: String)
   SignatoryInitial(name: String)
   SignatoryList
   SignatoryShow(alias: String)
@@ -80,6 +81,8 @@ pub fn parse(args) {
     ["share", "-"] | ["share", "--stdin"] -> Share(source.Stdin)
     ["share", file] -> Share(source.File(file))
     ["fetch", cid] -> Fetch(cid:)
+    ["wasm", "add", file] -> WasmAdd(file:)
+    ["wasm", ..] -> InvalidArguments("usage: eyg wasm add <file>")
     ["publish", package, file] -> Publish(package:, file:)
     ["signatory", "initial", name] -> SignatoryInitial(name:)
     ["signatory", "list"] -> SignatoryList
@@ -152,6 +155,7 @@ commands:
   share -, --stdin       share EYG source read from stdin
   share -c, --code <code>share inline EYG source
   fetch <cid>            fetch a module by content id
+  wasm add <file>        keep a WebAssembly module for RunWasm and print its CID
   publish <pkg> <file>   publish a module under a package name
   signatory initial <n>  create a signatory principal called <n>
   signatory list         list local signatory metadata and current hub status

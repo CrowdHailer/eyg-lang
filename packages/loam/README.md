@@ -10,6 +10,9 @@ Run the resulting effect with `system.run` or `sandbox.run`.
 `pure_loop` resolves imports but rejects unhandled program effects.
 `loam/source.normalize_input` resolves file inputs against an explicit working directory.
 
+`loam/wasm` runs WebAssembly (WASI) commands for the `RunWasm` effect, see its module documentation.
+`system.run` runs them in a Worker with a timeout, `sandbox.run` runs them in the same thread with no time limit.
+
 ## Development
 
 ```sh

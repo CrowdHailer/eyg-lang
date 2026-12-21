@@ -174,3 +174,25 @@ eyg publish package-name path/to/file.eyg
 
 The package name must first be granted to your signatory by a hub administrator.
 Use `eyg signatory list` to inspect your local identity and its status on the hub.
+
+### Run WebAssembly
+
+```sh
+eyg wasm add path/to/module.wasm
+```
+
+Keeps a WASI module in `<data dir>/eyg/wasm/` and prints its CID.
+Programs run it with the `RunWasm` effect, which names the module by that CID:
+
+```eyg
+perform RunWasm({
+  module: "bafkrei...",
+  arguments: ["compile", "javascript"],
+  directory: "./project",
+  stdin: !string_to_binary("")
+})
+```
+
+The directory is mounted as `/` and the module's changes are written back if it exits.
+The module sees nothing else of the computer: clocks read zero and random bytes are always the same.
+A run is stopped after 60 seconds.
