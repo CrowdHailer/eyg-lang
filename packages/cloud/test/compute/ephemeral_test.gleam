@@ -1,14 +1,22 @@
 import cloud/compute
+import cloud/compute/box
 import cloud/compute/ephemeral
+import cloud/compute/execute
 import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
 import cloud/storage/vault
+import eyg/hub/cache
+import gleam/dict
 import gleam/erlang/process
 import gleam/option.{None, Some}
 import gleam/otp/actor
+import multiformats/cid/v1
+import simplifile
 import touch_grass/harness/computer
 import touch_grass/policy
+import touch_grass/source
+import unixfs/mfs
 
 fn start_terminal(box_id, context) {
   ephemeral.start(
@@ -105,4 +113,73 @@ pub fn only_the_current_idle_timeout_stops_the_terminal_test() {
   process.send(worker, ephemeral.IdleTimeout(1))
   assert process.selector_receive(selector, 1000)
     == Ok(process.ProcessDown(monitor, pid, process.Normal))
+}
+
+// Files a module writes are checked by the same policy as EYG code.
+pub fn run_wasm_is_checked_by_policy_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let assert Ok(module) = simplifile.read_bits("test/fixtures/echo.wat")
+  let assert Ok(bin) = mfs.path("/bin/echo.wat")
+  let assert Ok(skills) = mfs.path("/skills")
+  let assert Ok(stored) =
+    storage.run(context, {
+      let dir = mfs.Directory([])
+      use dir <- mfs.then(mfs.make_directory_all(dir, skills))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(mfs.make_directory_all(dir, mfs.parent(bin)))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(mfs.write(dir, bin, module))
+      let assert Ok(dir) = dir
+      mfs.put(dir)
+    })
+  let assert Ok(row) = compute.create_unnamed_box(context, hub, stored.cid)
+
+  let assert Ok(code) = simplifile.read("policy.eyg")
+  let state =
+    execute.State(
+      origin: hub,
+      cache: cache.ready(),
+      secrets: dict.new(),
+      blobs: context.blobs,
+    )
+  let #(policy, _state) =
+    execute.load_policy(
+      code,
+      source.Host("policy.eyg"),
+      state,
+      computer.policy_spec(),
+    )
+  let assert Ok(policy) = policy
+  let assert Ok(actor.Started(data: worker, ..)) =
+    ephemeral.start("terminal", row.entity_id, context, hub, policy)
+
+  let cid = v1.to_string(mfs.identify(mfs.File(module)).cid)
+  let run = fn(directory) {
+    let code = "match perform RunWasm({
+  module: \"" <> cid <> "\",
+  arguments: [],
+  directory: \"" <> directory <> "\",
+  stdin: !string_to_binary(\"\")
+}) {
+  Ok(output) -> { \"ran\" }
+  Error(reason) -> { reason }
+}"
+    let assert Ok(_) =
+      process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
+    let assert Some(ephemeral.Turn(outcome: Some(outcome), ..)) =
+      process.call(worker, 5000, ephemeral.Wait)
+    outcome
+  }
+  let out = fn(directory) {
+    let assert Ok(path) = mfs.path(directory <> "/out.txt")
+    let assert Ok(#(_, _, root)) = box.head(context, row.entity_id)
+    let assert Ok(result) = storage.run(context, mfs.read(root, path))
+    result
+  }
+
+  assert Ok("Writing to /skills is denied by policy") == run("/skills")
+  assert Error(simplifile.Enoent) == out("/skills")
+  assert Ok("ran") == run("/")
+  assert Ok(<<"written by wasm">>) == out("")
 }

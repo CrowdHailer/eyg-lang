@@ -24,6 +24,8 @@ let pass = (input) -> { Pass(input) }
   random: pass,
   read_directory: pass,
   read_file: pass,
+  // Files a module reads and writes are checked by the gates above.
+  run_wasm: pass,
   sleep: pass,
   standard_in: pass,
   standard_error: pass,

@@ -4,6 +4,7 @@
 import cloud/compute/platform
 import cloud/storage/blobs
 import cloud/system
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/binding/error
@@ -45,6 +46,7 @@ import touch_grass/interface
 import touch_grass/now
 import touch_grass/policy
 import touch_grass/random
+import touch_grass/run_wasm
 import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
@@ -125,8 +127,8 @@ pub fn run(
             |> evaluation.map(result.map_error(_, describe_debug)),
           state,
           root,
-          fn(effect, label, state, root) {
-            perform_effect(effect, label, state, root, emit)
+          fn(effect, label, meta, state, root) {
+            perform_effect(effect, label, meta, policy, state, root, emit)
           },
           [],
         )
@@ -166,8 +168,8 @@ pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
         |> evaluation.map(result.map_error(_, describe_debug)),
       state,
       root,
-      fn(effect, label, state, root) {
-        perform_effect(effect, label, state, root, emit)
+      fn(effect, label, meta, state, root) {
+        perform_effect(effect, label, meta, policy, state, root, emit)
       },
       [],
     )
@@ -184,14 +186,14 @@ pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
 fn outer_loop(returned, state: State, context, perform, output) {
   case returned {
     evaluation.Done(outcome) -> #(outcome, state, context, output)
-    evaluation.Conclude(#(reason, _, env, k) as debug, resume) -> {
+    evaluation.Conclude(#(reason, meta, env, k) as debug, resume) -> {
       let #(outcome, state, context, output) = case reason {
         break.UnhandledEffect(label, input) -> {
           // In Loam there is a separate platform/computer module that implements computer.execute
           // That separation doesn't exist here so we can track output and state etc.
           let effect = computer.cast(label, input)
           let #(outcome, context) = case effect {
-            Ok(effect) -> perform(effect, label, state, context)
+            Ok(effect) -> perform(effect, label, meta, state, context)
             Error(break) -> #(Error(describe_reason(break)), context)
           }
           let output = case label, input, outcome {
@@ -233,7 +235,7 @@ pub fn pure(returned, state: State) {
       returned,
       state,
       Nil,
-      fn(_effect, label, _, _) {
+      fn(_effect, label, _, _, _) {
         #(Error(describe_reason(break.UnhandledEffect(label, v.unit()))), Nil)
       },
       [],
@@ -241,8 +243,15 @@ pub fn pure(returned, state: State) {
   #(outcome, state)
 }
 
-fn perform_effect(effect, label, state: State, root, emit) {
+fn perform_effect(effect, label, meta, policy, state: State, root, emit) {
   case effect {
+    computer.RunWasm(input) -> {
+      let check = check_file(policy, state, meta)
+      case wasm.run(state.blobs, root, input, wasm.default_limits, check) {
+        Ok(#(outcome, root)) -> #(Ok(run_wasm.encode(outcome)), root)
+        Error(reason) -> #(Error(reason), root)
+      }
+    }
     computer.StandardOut(text) -> {
       emit(StandardOut(text))
       #(Ok(standard_out.encode(Nil)), root)
@@ -290,6 +299,23 @@ fn perform_effect(effect, label, state: State, root, emit) {
     | computer.Sign(_)
     | computer.StandardIn -> #(Error("Unhandled effect: " <> label), root)
   }
+}
+
+/// Check a file effect of a WebAssembly module with the gate EYG code performing it would pass.
+pub fn check_file(
+  policy: Policy,
+  state: State,
+  meta: source.Location,
+) -> wasm.Check {
+  wasm.decide(_, fn(label, input) {
+    let decide = policy.decide(policy, label, input, meta)
+    let #(action, _state) = pure(evaluation.map(decide, Ok), state)
+    use action <- result.try(action)
+    case action {
+      policy.Failed(debug) -> Error(describe_debug(debug))
+      action -> Ok(action)
+    }
+  })
 }
 
 fn at_path(path, operation) {

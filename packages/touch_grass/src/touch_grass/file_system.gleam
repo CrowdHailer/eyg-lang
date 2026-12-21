@@ -26,7 +26,7 @@ pub fn resolve_input(
         }
         _ -> Ok(input)
       }
-    "Exec", v.Record(fields) ->
+    "Exec", v.Record(fields) | "RunWasm", v.Record(fields) ->
       case dict.get(fields, "directory") {
         Ok(v.String(path)) -> {
           use path <- result.map(resolve_path(base, path))

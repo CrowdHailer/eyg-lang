@@ -1,7 +1,9 @@
 import cloud/storage
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
+import eyg/interpreter/simple_debug
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import gleam/crypto
@@ -27,6 +29,7 @@ import touch_grass/harness/computer
 import touch_grass/now
 import touch_grass/policy
 import touch_grass/random
+import touch_grass/run_wasm
 import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_in
@@ -44,6 +47,8 @@ pub type Effect {
   Wait(terminals.Action)
   // Read the organisation's secret, see `secret`.
   Secret(name: String)
+  // Run a WebAssembly module against the box file system, see `cloud/wasm`.
+  RunWasm(run_wasm.Input)
   Unimplemented
 }
 
@@ -69,6 +74,22 @@ pub fn prepare_effect(
   }
 }
 
+/// Check a file effect of a WebAssembly module with the gate EYG code performing it would pass.
+/// Gates that perform effects fail, as they do in `prepare_effect`.
+pub fn check_file(
+  policy: policy.Policy(computer.Effect, source.Location),
+  location: source.Location,
+) -> wasm.Check {
+  wasm.decide(_, fn(label, input) {
+    case policy.decide(policy, label, input, location) {
+      evaluation.Done(policy.Failed(#(reason, _, _, _)))
+      | evaluation.Conclude(#(reason, _, _, _), _) ->
+        Error(simple_debug.describe(reason))
+      evaluation.Done(action) -> Ok(action)
+    }
+  })
+}
+
 // TODO add in history inline effects
 pub fn perform(effect: computer.Effect, from) {
   case effect {
@@ -92,6 +113,7 @@ pub fn perform(effect: computer.Effect, from) {
     computer.Random(input) -> random(input)
     computer.ReadDirectory(path:) -> read_directory(path, from)
     computer.ReadFile(input) -> read_file(input, from)
+    computer.RunWasm(input) -> RunWasm(input)
     computer.Sign(_) -> Resume(sign.encode(Error("sign is unavaliable")))
     computer.Sleep(milliseconds) ->
       Wait(terminals.Sleep(int.max(0, milliseconds)))

@@ -9,6 +9,7 @@ import cloud/compute/platform
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/error
 import eyg/hub/cache
@@ -36,6 +37,7 @@ import touch_grass/fetch
 import touch_grass/file_system/append_file
 import touch_grass/harness/computer
 import touch_grass/interface
+import touch_grass/run_wasm
 import touch_grass/sleep
 import touch_grass/source
 import unixfs/mfs
@@ -217,7 +219,7 @@ pub type RunSegmentResult {
 fn run_loop(
   return,
   root: mfs.Entry,
-  context,
+  context: storage.Context,
   cached,
 ) -> #(RunSegmentResult, mfs.Entry) {
   case return {
@@ -243,6 +245,23 @@ fn run_loop(
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
+                // A terminal is the owner's, so the module may use every file.
+                platform.RunWasm(input) -> {
+                  let #(value, root) = case
+                    wasm.run(
+                      context.blobs,
+                      root,
+                      input,
+                      wasm.default_limits,
+                      wasm.allow_all,
+                    )
+                  {
+                    Ok(#(outcome, root)) -> #(run_wasm.encode(outcome), root)
+                    Error(reason) -> #(run_wasm.encode(Error(reason)), root)
+                  }
+                  block.resume(value, env, k)
+                  |> run_loop(root, context, cached)
+                }
                 platform.Secret(name) ->
                   platform.secret(name, context)
                   |> result.unwrap(v.none())

@@ -21,6 +21,18 @@ not reset it.
 Publicly available access to the contents of a box directory.
 HTML is served in isolated context.
 
+### WebAssembly
+
+Programs in a box can run WASI commands with the `RunWasm` effect.
+A module is referenced by the CID of its bytes; writing the module to any path in a box stores it and makes that CID usable.
+The module sees one box directory as `/`, if it exits the directory it leaves behind replaces the original.
+The runner implements WASI directly over the box's blocks, fetching only what the module reads, so nothing touches the host's disk.
+A run depends only on its inputs, so running a module is like reading a file and is run again on replay.
+Files a module reads and writes pass the same policy gates as EYG code: reads are checked as they happen,
+and the changes it leaves are checked as `WriteFile`, `DeleteFile` and `MakeDirectory` before they are kept.
+The host needs [`eyg-wasi-run`](../wasi_runner/) on the `PATH`, or set `EYG_WASI_RUN`.
+See [wasm_gleam_compiler](../wasm_gleam_compiler/) for the Gleam compiler built this way.
+
 ### Secrets
 
 Sensitive values that should not be saved on the file system.

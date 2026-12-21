@@ -9,6 +9,7 @@ import cloud/compute/platform
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/hub/cache
 import eyg/interpreter/block
@@ -31,6 +32,7 @@ import reki
 import simplifile
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/run_wasm
 import touch_grass/source
 import unixfs
 import youid/uuid
@@ -366,6 +368,36 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
                   |> loop(context, segment)
                 }
                 platform.Wait(action) -> Waiting(action, env, k)
+                platform.RunWasm(input) -> {
+                  let Context(storage:, hub:, box_id:, ..) = context
+                  case box.head(storage, box_id) {
+                    Ok(#(_, _, root) as base) -> {
+                      let check = platform.check_file(context.policy, meta)
+                      let limits = wasm.default_limits
+                      case wasm.run(storage.blobs, root, input, limits, check) {
+                        Ok(#(Ok(output), updated)) ->
+                          case
+                            box.publish_root(
+                              storage,
+                              hub,
+                              box_id,
+                              base,
+                              updated,
+                            )
+                          {
+                            Ok(_revision) -> run_wasm.encode(Ok(output))
+                            Error(reason) ->
+                              v.error(v.String(box.describe(reason)))
+                          }
+                        Ok(#(Error(reason), _)) | Error(reason) ->
+                          run_wasm.encode(Error(reason))
+                      }
+                    }
+                    Error(reason) -> v.error(v.String(box.describe(reason)))
+                  }
+                  |> block.resume(env, k)
+                  |> loop(context, segment)
+                }
                 platform.Secret(name) -> {
                   platform.secret(name, context.storage)
                   |> result.unwrap(v.none())

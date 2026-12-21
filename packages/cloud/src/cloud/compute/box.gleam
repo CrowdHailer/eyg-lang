@@ -98,6 +98,18 @@ pub fn edit_file_latest(
   do_edit_file(context, hub, box_id, base, action)
 }
 
+/// Publish a root computed from a base read with `head`,
+/// merging any revisions published since the base was read.
+pub fn publish_root(
+  context: storage.Context,
+  hub: origin.Origin,
+  box_id: String,
+  base: #(Option(Int), Option(v1.Cid), mfs.Entry),
+  root: mfs.Entry,
+) -> Result(_, BoxError) {
+  do_edit_file(context, hub, box_id, base, fn(_) { mfs.Done(Ok(root)) })
+}
+
 fn do_edit_file(
   context: storage.Context,
   hub: origin.Origin,

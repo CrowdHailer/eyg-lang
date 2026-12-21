@@ -14,7 +14,9 @@ import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/string
 import mist
+import multiformats/cid/v1
 import reki
+import simplifile
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -351,4 +353,54 @@ fn attached_terminal(context) {
   let assert Ok(box.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, id)
   head
+}
+
+// A terminal is the owner's, its modules may write anywhere in the box.
+pub fn run_wasm_writes_to_the_box_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let assert Ok(module) = simplifile.read_bits("test/fixtures/echo.wat")
+  let assert Ok(bin) = mfs.path("/bin/echo.wat")
+  let assert Ok(project) = mfs.path("/project")
+  let assert Ok(stored) =
+    storage.run(context, {
+      let dir = mfs.Directory([])
+      use dir <- mfs.then(mfs.make_directory_all(dir, project))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(mfs.make_directory_all(dir, mfs.parent(bin)))
+      let assert Ok(dir) = dir
+      use dir <- mfs.then(mfs.write(dir, bin, module))
+      let assert Ok(dir) = dir
+      mfs.put(dir)
+    })
+  let assert Ok(box) = compute.create_unnamed_box(context, hub, stored.cid)
+  let assert Ok(Pointer(id: terminal_id, sequence: Some(sequence))) =
+    compute.attach_terminal(context, box.entity_id)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+
+  let cid = v1.to_string(mfs.identify(mfs.File(module)).cid)
+  let code = "match perform RunWasm({
+  module: \"" <> cid <> "\",
+  arguments: [],
+  directory: \"/project\",
+  stdin: !string_to_binary(\"hi\")
+}) {
+  Ok(output) -> { output.exit }
+  Error(reason) -> { 0 }
+}"
+  let assert Ok(_seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let _status = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([_, _, #(_, commit)]) =
+    storage.terminal_history(context, terminal_id)
+  let assert terminals.CheckpointCommitted(root: Some(root), next:, ..) = commit
+  assert terminals.Concluded(Ok("3")) == next
+  let assert Ok(out) = mfs.path("/project/out.txt")
+  let assert Ok(Ok(contents)) =
+    storage.run(context, {
+      use root <- mfs.then(mfs.get(root))
+      mfs.read(root, out)
+    })
+  assert contents == <<"written by wasm">>
 }

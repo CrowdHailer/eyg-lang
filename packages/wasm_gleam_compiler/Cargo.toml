@@ -1,0 +1,28 @@
+[package]
+name = "gleam-wasi"
+version = "1.19.2"
+edition = "2024"
+license = "Apache-2.0"
+description = "The Gleam compiler and formatter as a WASI command, for running inside EYG cloud boxes."
+publish = false
+
+[[bin]]
+name = "gleam"
+path = "src/main.rs"
+
+[dependencies]
+# Pin the exact compiler release, the built module is referenced by its hash.
+gleam-core = { git = "https://github.com/gleam-lang/gleam", tag = "v1.19.2" }
+gleam-format = { git = "https://github.com/gleam-lang/gleam", tag = "v1.19.2" }
+hexpm = { git = "https://github.com/gleam-lang/gleam", tag = "v1.19.2" }
+camino = "1"
+ecow = "0"
+imbl = "7"
+tracing = "0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
