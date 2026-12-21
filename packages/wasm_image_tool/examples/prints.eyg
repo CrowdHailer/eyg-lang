@@ -1,0 +1,56 @@
+// Make prints of every photo in ./photos with the image tool built for WASI, then a contact sheet.
+// The tool is referenced by the hash of its bytes, so this script always runs exactly that build.
+let tool = "bafkreig6z6vcbf3onu64mpgndp7ov4hnzpkewa5p6ahmqxicikl74mzska"
+let filters = ["sepia", "edges", "pop"]
+
+let print = (text) -> { perform StandardOut(text) }
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(_) -> { "<binary>" }
+  }
+}
+let join = (a, b) -> { !string_append(a, b) }
+let reverse = (items) -> { !list_fold(items, [], (item, acc) -> { [item, ..acc] }) }
+
+// Run the tool with the current directory as its root.
+let image_tool = (arguments) -> {
+  let result = perform RunWasm({
+    module: tool,
+    arguments: arguments,
+    directory: ".",
+    stdin: !string_to_binary("")
+  })
+  match result {
+    Ok(output) -> {
+      let _ = print(text(output.stdout))
+      let _ = print(text(output.stderr))
+      output.exit
+    }
+    Error(reason) -> {
+      let _ = print(join(reason, "\n"))
+      1
+    }
+  }
+}
+
+let photos = match perform ReadDirectory("photos") {
+  Ok(entries) -> { entries }
+  Error(reason) -> {
+    let _ = print(join(reason, "\n"))
+    []
+  }
+}
+let _ = perform MakeDirectory("out")
+
+// Every filter of every photo, newest first.
+let prints = !list_fold(photos, [], (photo, prints) -> {
+  let {head: name, tail: _} = !string_split(photo.name, ".")
+  !list_fold(filters, prints, (filter, prints) -> {
+    let out = join("out/", join(name, join("-", join(filter, ".png"))))
+    let _ = image_tool(["filter", filter, join("photos/", photo.name), out])
+    [out, ..prints]
+  })
+})
+
+image_tool(["contact", "out/contact.png", "3", "240", ..reverse(prints)])
