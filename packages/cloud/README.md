@@ -1,53 +1,47 @@
 # EYG Cloud
 
-A place to run EYG code away from your local machine
+Fully functional, type safe, durable sandboxed environments.
 
-## Local development
+## Compute
 
-Run PostgreSQL and S3-compatible storage locally with Docker Compose, while
-running Gleam on the host. See [CONTRIBUTING.md](./CONTRIBUTING.md) for setup,
-storage checks, and resetting local data.
+### Box
 
-## Sessions
+The root of a single distributed durable type safe file system. 
+A box is a single timeline of changes to a file system.
+Terminals are scoped to a single box.
 
-A session is a shell session and/or agent session with persistent state and file system.
-External messages get routed to sessions to keep isolation.
-We do not yet solve inter session communication.
-
-Each session ID retains its own MFS root and agent history in memory. Slack
-sessions are scoped to a workspace/channel and Discord sessions to a guild/channel.
-
-The sessions process loads `policy.eyg` from the working directory at startup.
-Direct code, agent tools, and triggers use this policy.
-
-## Secrets
-
-Secrets are per organisation, code in any of its boxes reads them with the `Env` effect.
-Values are sealed with a key derived from `SECRET_KEY_BASE` before they are stored, changing it means setting the secrets again.
-`PUT /secrets/:name` stores the sealed value in the `secrets` table and records its name and ID in the organisation event log.
-Replacing a secret or calling `DELETE /secrets/:name` clears the previous sealed value from that table.
-
-## Providers
-
-An organisation's llm providers are set with `PUT /providers/:name`, listed with `GET /providers` and removed with `DELETE /providers/:name`.
-A provider is an Ollama server or Mistral, with a model, its key is the organisation's secret that it names.
-
-## Terminals
+### Terminals
 
 API terminals live in memory and close after 30 minutes idle. The idle period
 starts when a terminal opens or a code run ends. Status and history polling do
 not reset it.
 
-| Request | Response |
-| --- | --- |
-| `POST /boxes/:id/terminals` | `201` with `{id, box, cursor}` |
-| `GET /boxes/:id/terminals` | `200` with `{ids}` for this organisation and box |
-| `GET /terminals/:id` | `200` with `{working, cursor}` |
-| `GET /terminals/:id/turns?offset=N` | `200` with `{turns: [...]}`, oldest first, skipping the first `N` turns (default `0`) |
-| `POST /terminals/:id/submissions` with `{cursor, code}` | `202` when accepted |
-| `POST /terminals/:id/halt` | `204` |
+### Artifacts
 
-Pass the returned cursor when submitting code. Ephemeral workers currently report `0` and reject new work while busy (`409`). Invalid code returns `422`. A terminal belonging to another organisation is treated as missing (`404`).
+Publicly available access to the contents of a box directory.
+HTML is served in isolated context.
+
+### Secrets
+
+Sensitive values that should not be saved on the file system.
+A secret is available in all boxes.
+
+### Policies
+
+Scriptable control to all side effects available on the platform.
+
+### Providers
+
+An organisation's llm providers are set with `PUT /providers/:name`, listed with `GET /providers` and removed with `DELETE /providers/:name`.
+A provider is an Ollama server or Mistral, with a model, its key is the organisation's secret that it names.
+
+## Assistance
+
+An LLM/Agent layer built on top of the Box and Terminal abstraction.
+A chat gets a single policy and can not run as root.
+
+A user has many policies and owner has all.
+Starting a chat picks a specific policy
 
 ## Connections
 
