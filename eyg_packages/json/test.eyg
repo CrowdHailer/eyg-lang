@@ -1,5 +1,6 @@
 let {assert} = @aok
 let json = import "./index.eyg"
+let e = json.encode
 
 let person_decoder = json.decode.object((parsed) -> {
   let name = json.decode.field("name", json.decode.string)(parsed)
@@ -15,6 +16,14 @@ let nested_score_decoder = json.decode.object(
 )
 
 [
+  {name: "json encodes fields and array items in order without a package lookup",
+   test: (_) -> {
+     let _ = assert.equal(e.object([]), "{}")
+     let _ = assert.equal(e.array([]), "[]")
+     let items = e.array([e.string("a"), e.integer(2)])
+     let fields = [e.field("items", items), e.field("ok", e.boolean(True({})))]
+     assert.equal(e.object(fields), "{\"items\":[\"a\",2],\"ok\":true}")
+   }},
   {name: "json decodes true",
    test: (_) -> {
      let _ = assert.equal(json.parse("true", json.decode.boolean), Ok(True({})))

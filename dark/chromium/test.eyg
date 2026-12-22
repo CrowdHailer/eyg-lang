@@ -1,0 +1,51 @@
+let chromium = import "./index.eyg"
+let json = import "../../eyg_packages/json/index.eyg"
+let expect = (actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort("CDP assertion failed")) }
+  }
+}
+let event = "{\"method\":\"Page.loadEventFired\",\"params\":{}}"
+let reply = "{\"id\":1,\"result\":{\"value\":42},\"sessionId\":\"abc\"}"
+let error = "{\"id\":1,\"error\":{\"code\":-1,\"message\":\"Failed\"}}"
+let mock = (responses, limit) -> {
+  let driver = chromium.connect("child", 10000, limit).session("abc")
+  let read = (input, resume, pending) -> {
+    let _ = expect(input.fd, 4)
+    let _ = expect(input.until, 0)
+    let _ = expect(input.process, "child")
+    match !list_pop(pending) {
+      Ok({head, tail}) -> { resume(Ok(!string_to_binary(head)))(tail) }
+      Error(_) -> { !never(perform Abort("Unexpected read")) }
+    }
+  }
+  handle ProcessWrite((input, resume) -> {
+    let _ = expect(input.fd, 3)
+    let request = "{\"id\":1,\"method\":\"Test.run\",\"params\":{},\"sessionId\":\"abc\"}"
+    let _ = expect(input.content, !binary_concat(!string_to_binary(request), !binary_from_integers([0])))
+    resume(Ok({}))
+  }, (_) -> {
+    handle ProcessRead(read, (_) -> {
+      let result = driver.exchange("Test.run", "{}")
+      let finish = (_) -> { result }
+      finish
+    })(responses)
+  })
+}
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let _ = expect(mock([event, reply], 1000), Ok({raw: reply, events: [event]}))
+  let reordered = "{ \"result\": {}, \"id\": 1 }"
+  let _ = expect(mock([reordered], 1000), Ok({raw: reordered, events: []}))
+  let _ = expect(mock([error], 1000), Error("Failed"))
+  let d = json.decode
+  let _ = expect(chromium.decode(reply, d.object(d.field("value", d.integer))), Ok(42))
+  let _ = handle ProcessStop((child, _) -> { expect(child, "child") }, (_) -> {
+    let _ = mock([event, event], 50)
+    !never(perform Abort("Oversized event stream did not stop the child"))
+  })
+  perform StandardOut("Chromium pipe tests passed\n")
+})

@@ -13,8 +13,6 @@
 // required. Round-trips through `decode` are tested in
 // ../json/test.eyg.
 
-let string_helpers = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja.string
-
 // Escape characters that aren't legal between JSON double-quotes.
 // Order matters: replace backslash first so the escapes we add next
 // aren't themselves escaped.
@@ -44,11 +42,11 @@ let boolean = (value) -> {
 
 let null = (_) -> { "null" }
 
-let join = (items, separator) -> {
+let join = (items, render) -> {
   match !list_pop(items) {
     Ok({head, tail}) -> {
-      !list_fold(tail, head, (item, acc) -> {
-        !string_append(acc, !string_append(separator, item))
+      !list_fold(tail, render(head), (item, acc) -> {
+        !string_append(acc, !string_append(",", render(item)))
       })
     }
     Error(_) -> { "" }
@@ -58,17 +56,17 @@ let join = (items, separator) -> {
 // Array of already-encoded strings. Each entry must itself be valid
 // JSON (typically produced by the other encoders in this module).
 let array = (items) -> {
-  !string_append("[", !string_append(join(items, ","), "]"))
+  !string_append("[", !string_append(join(items, (item) -> { item }), "]"))
 }
 
 // {key, value} entry for object/.
 let field = (key, value) -> { {key, value} }
 
 let object = (fields) -> {
-  let pairs = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja.list.map(fields, ({key, value}) -> {
+  let pairs = join(fields, ({key, value}) -> {
     !string_append(quote(key), !string_append(":", value))
   })
-  !string_append("{", !string_append(join(pairs, ","), "}"))
+  !string_append("{", !string_append(pairs, "}"))
 }
 
 {

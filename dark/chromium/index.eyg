@@ -1,0 +1,125 @@
+// Chromium DevTools Protocol over --remote-debugging-pipe. Chromium reads
+// descriptor 3 and writes descriptor 4. Messages are NUL-delimited UTF-8.
+let json = import "../../eyg_packages/json/index.eyg"
+let d = json.decode
+let e = json.encode
+let launch = ({program, arguments, directory, environment, inherit_environment}) -> {
+  perform Spawn({
+    program, arguments: ["--remote-debugging-pipe", ..arguments],
+    directory, environment, inherit_environment,
+    pipes: [{fd: 3, read: False({})}, {fd: 4, read: True({})}]
+  })
+}
+let decode = (raw, decoder) -> { json.parse(raw, d.object(d.field("result", decoder))) }
+let send = (process, message) -> {
+  let content = !binary_concat(!string_to_binary(message), !binary_from_integers([0]))
+  perform ProcessWrite({process, fd: 3, content})
+}
+let receive = (process, timeout, limit) -> {
+  match perform ProcessRead({process, fd: 4, until: 0, timeout, limit}) {
+    Error(reason) -> { Error(reason) }
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(raw) -> { Ok(raw) }
+        Error(_) -> { Error("Invalid UTF-8 from Chromium") }
+      }
+    }
+  }
+}
+let protocol_error = d.object(d.field("error", d.object(d.field("message", d.string))))
+// Fast paths avoid decoding a large AX tree twice. Use the JSON decoder
+// when Chromium changes field order or includes extra whitespace.
+let classify = (raw) -> {
+  match !string_starts_with(raw, "{\"id\":1,\"result\":") {
+    True(_) -> { Reply({}) }
+    False(_) -> {
+      match !string_starts_with(raw, "{\"method\":") {
+        True(_) -> { Event({}) }
+        False(_) -> {
+          match json.parse(raw, d.object(d.field("id", d.integer))) {
+            Error(_) -> {
+              match json.parse(raw, d.object(d.field("method", d.string))) {
+                Ok(_) -> { Event({}) }
+                Error(_) -> { Invalid({}) }
+              }
+            }
+            Ok(id) -> {
+              match !equal(id, 1) {
+                False(_) -> { Invalid({}) }
+                True(_) -> {
+                  match json.parse(raw, protocol_error) {
+                    Ok(reason) -> { Failed(reason) }
+                    Error(_) -> { Reply({}) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+// Allow one outstanding request. A failed read closes the pipe, so a late
+// response can never satisfy the next command. Use send/receive for multiplexing.
+let connect = (process, timeout, limit) -> {
+  let stop = (_) -> { perform ProcessStop(process) }
+  let broken = (reason) -> { let _ = stop({}) Error(reason) }
+  let read = (deadline) -> {
+    let remaining = !int_subtract(deadline, perform Now({}))
+    match !int_compare(remaining, 0) {
+      Gt(_) -> { receive(process, remaining, limit) }
+      | (_) -> { Error("Chromium timed out") }
+    }
+  }
+  let session = (id) -> {
+    let target = match !equal(id, "") {
+      True(_) -> { [] }
+      False(_) -> { [e.field("sessionId", e.string(id))] }
+    }
+    let request = (method, params, collect) -> {
+      let deadline = !int_add(perform Now({}), timeout)
+      let message = e.object([
+        e.field("id", "1"), e.field("method", e.string(method)), e.field("params", params), ..target
+      ])
+      let next = !fix((again, events, remaining) -> {
+        match read(deadline) {
+          Error(reason) -> { broken(reason) }
+          Ok(raw) -> {
+            match classify(raw) {
+              Event(_) -> {
+                // Drain unsolicited events even when the caller only needs
+                // a reply. Bound all retained frames together for exchange.
+                let left = !int_subtract(remaining, !binary_size(!string_to_binary(raw)))
+                match !int_compare(left, 0) {
+                  Lt(_) -> { broken("CDP event limit exceeded") }
+                  | (_) -> {
+                    let events = match collect { True(_) -> { [raw, ..events] } False(_) -> { events } }
+                    again(events, left)
+                  }
+                }
+              }
+              Failed(reason) -> { Error(reason) }
+              Invalid(_) -> { broken("Unexpected CDP response") }
+              Reply(_) -> { Ok({raw, events}) }
+            }
+          }
+        }
+      })
+      match send(process, message) {
+        Error(reason) -> { broken(reason) }
+        Ok(_) -> { next([], limit) }
+      }
+    }
+    let exchange = (method, params) -> { request(method, params, True({})) }
+    let command = (method, params) -> {
+      match request(method, params, False({})) {
+        Ok({raw}) -> { Ok(raw) }
+        Error(reason) -> { Error(reason) }
+      }
+    }
+    {command, exchange, read}
+  }
+  {command: session("").command, session, stop}
+}
+{launch, connect, send, receive, decode}
