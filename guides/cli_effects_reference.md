@@ -222,6 +222,38 @@ match perform Env("HOME") {
 
 Argument is `String` (the variable name). Returns `Option(String)`.
 
+## Programs
+
+### `Exec`
+
+Run a program on the host and wait for it to finish.
+The arguments are given to the program directly, there is no shell.
+
+```eyg
+let path = match perform Env("PATH") {
+  Some(path) -> { path }
+  None({}) -> { "" }
+}
+match perform Exec({
+  program: "gleam",
+  arguments: ["test"],
+  directory: ".",
+  environment: [{key: "PATH", value: path}]
+}) {
+  Ok({exit, output}) -> { exit }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+- `directory` is resolved like a file system path.
+- The program sees only `environment`, nothing is inherited from the CLI.
+- A `program` without a `/` is looked up on the `PATH` in `environment`, a path is relative to `directory`.
+- Standard output and standard error are captured together in `output`, standard input is the terminal's.
+- There is no time limit.
+
+Returns `Result({exit: Int, output: String}, String)`.
+A program that runs returns `Ok` whatever its exit status, `Error` means it could not be started.
+
 ## Network
 
 ### `Fetch`

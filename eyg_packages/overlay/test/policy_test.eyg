@@ -38,6 +38,14 @@ let test_process_effects = (_) -> {
   })
 }
 
+let test_exec_is_refused = (_) -> {
+  let command = {program: "gleam", arguments: ["test"], directory: "/project", environment: []}
+  !list_fold([policy.deny_all, policy.allow_all, policy.read_only(["/"]), policy.read_write(["/"])], {}, (p, _) -> {
+    let _ = assert.equal_string("exec denied by policy", assert.error(expect_mock(p.exec(command))))
+    {}
+  })
+}
+
 let test_is_under = (_) -> {
   let _ = assert.true(policy.is_under("/project", "/project"))
   let _ = assert.true(policy.is_under("/project", "/project/a.txt"))
@@ -125,6 +133,7 @@ let test_fetch = (_) -> {
 [
   {name: "policy pass and deny", test: test_pass_and_deny},
   {name: "policy defaults pass process effects", test: test_process_effects},
+  {name: "policy defaults refuse exec", test: test_exec_is_refused},
   {name: "policy is under", test: test_is_under},
   {name: "policy read only", test: test_read_only},
   {name: "policy read write", test: test_read_write},
