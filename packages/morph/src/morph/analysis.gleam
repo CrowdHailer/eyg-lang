@@ -75,28 +75,32 @@ pub fn with_index(context, index) {
   Context(..context, index: index)
 }
 
-// use capture because we want efficient ability to get to continuations
+/// Infer a runtime binding like a `let`: use fresh variables while building
+/// the value, then generalise once at the enclosing REPL level.
 pub fn value_to_type(value, bindings, meta: t) {
+  let #(type_, bindings) = value_instance(value, bindings, meta, 1)
+  #(infer.generalise(type_, 0, bindings), bindings)
+}
+
+fn value_instance(value, bindings, meta, level) {
   case value {
     v.Closure(_, _, _) -> {
-      let icontext = infer.Context(..infer.pure(), level: 0, bindings:)
-      // let #(#(_, #(_, type_, _, _)), bindings) 
-      let infer.Analysis(bindings:, tree:, original: _) =
+      let context = infer.Context(..infer.pure(), level:, bindings:)
+      let analysis =
         capture.capture(value, meta)
-        |> infer.check_with_references(icontext, dict.new(), _)
-      let #(_, type_, _, _) = tree.1
-      #(binding.gen(type_, -1, bindings), bindings)
+        |> infer.check_with_references(context, dict.new(), _)
+      let scheme = infer.poly_type(analysis)
+      infer.instantiate_open(scheme, level, analysis.bindings)
     }
     v.Binary(_) -> #(t.Binary, bindings)
     v.Integer(_) -> #(t.Integer, bindings)
     v.String(_) -> #(t.String, bindings)
     v.LinkedList([]) -> {
-      let level = 0
-      let #(var, bindings) = binding.poly(level, bindings)
+      let #(var, bindings) = binding.mono(level, bindings)
       #(t.List(var), bindings)
     }
     v.LinkedList([item, ..]) -> {
-      let #(item_type, bindings) = value_to_type(item, bindings, meta)
+      let #(item_type, bindings) = value_instance(item, bindings, meta, level)
       #(t.List(item_type), bindings)
     }
     v.Record(fields) -> {
@@ -104,7 +108,7 @@ pub fn value_to_type(value, bindings, meta: t) {
       let #(bindings, fields) =
         list.map_fold(fields, bindings, fn(bindings, field) {
           let #(label, value) = field
-          let #(type_, bindings) = value_to_type(value, bindings, meta)
+          let #(type_, bindings) = value_instance(value, bindings, meta, level)
           #(bindings, #(label, type_))
         })
       let rows =
@@ -115,48 +119,51 @@ pub fn value_to_type(value, bindings, meta: t) {
       #(t.Record(rows), bindings)
     }
     v.Tagged(label, value) -> {
-      let #(type_, bindings) = value_to_type(value, bindings, meta)
-      let level = 0
-      let #(var, bindings) = binding.poly(level, bindings)
+      let #(type_, bindings) = value_instance(value, bindings, meta, level)
+      let #(var, bindings) = binding.mono(level, bindings)
 
       #(t.Union(t.RowExtend(label, type_, var)), bindings)
     }
-    v.Partial(v.Builtin(id), args) -> {
-      case list.key_find(infer.builtins(), id) {
-        Ok(func) -> {
-          let #(func, bindings) = binding.instantiate(func, 1, bindings)
-          let #(func, bindings) =
-            list.fold(args, #(func, bindings), fn(acc, arg) {
-              let level = 1
-              let #(func, bindings) = acc
-              let #(t_arg, bindings) = value_to_type(arg, bindings, meta)
-              let #(t_arg, bindings) = binding.instantiate(t_arg, 1, bindings)
-
-              let #(ty_ret, bindings) = binding.mono(level, bindings)
-              let #(test_eff, bindings) = binding.mono(level, bindings)
-
-              let bindings = case
-                unify.unify_with_bindings(
-                  t.Fun(t_arg, test_eff, ty_ret),
-                  func,
-                  level,
-                  bindings,
-                )
-              {
-                Ok(bindings) -> bindings
-                Error(#(_reason, bindings)) -> bindings
-              }
-              #(ty_ret, bindings)
-            })
-          #(binding.gen(func, 1, bindings), bindings)
+    v.Partial(switch, args) ->
+      case switch_poly(switch) {
+        Ok(scheme) -> {
+          let initial = infer.instantiate_open(scheme, level, bindings)
+          list.fold(args, initial, fn(acc, arg) {
+            let #(func, bindings) = acc
+            let #(arg, bindings) = value_instance(arg, bindings, meta, level)
+            let #(ret, bindings) = binding.mono(level, bindings)
+            let #(eff, bindings) = binding.mono(level, bindings)
+            let applied = t.Fun(arg, eff, ret)
+            let bindings = case
+              unify.unify_with_bindings(applied, func, level, bindings)
+            {
+              Ok(bindings) -> bindings
+              Error(#(_reason, bindings)) -> bindings
+            }
+            #(ret, bindings)
+          })
         }
         Error(Nil) -> panic as "where did this builtin come from"
       }
-    }
-    v.Partial(_node, _args) -> {
-      io.println(string.inspect(value))
+  }
+}
+
+fn switch_poly(switch: v.Switch(_)) {
+  case switch {
+    v.Cons -> Ok(infer.cons())
+    v.Extend(label:) -> Ok(infer.extend(label))
+    v.Overwrite(label:) -> Ok(infer.overwrite(label))
+    v.Select(label:) -> Ok(infer.select(label))
+    v.Tag(label:) -> Ok(infer.tag(label))
+    v.Match(label:) -> Ok(infer.case_(label))
+    v.NoCases -> Ok(infer.nocases())
+    v.Perform(label:) -> Ok(infer.perform(label))
+    v.Handle(label:) -> Ok(infer.handle(label))
+    v.Resume(_) -> {
+      io.println(string.inspect(switch))
       panic as "These value cannot be cast to a type, they should not occur in the standard editable programs"
     }
+    v.Builtin(identifier:) -> list.key_find(infer.builtins(), identifier)
   }
 }
 
