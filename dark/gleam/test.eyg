@@ -1,0 +1,178 @@
+// Run with `eyg script dark/gleam/test.eyg` from the repository root.
+// aok is imported from the repository as its expect.exec is not yet published.
+let aok = import "../../eyg_packages/aok/source/index.eyg"
+let {assert, expect} = aok
+let gleam = import "./index.eyg"
+
+let config = gleam.config("/project", [{key: "PATH", value: "/usr/bin"}])
+
+// Expect one gleam command with these arguments and reply with an exit status and output.
+let exits = (arguments, exit, output) -> {
+  expect.exec((command) -> {
+    let _ = assert.equal_string("gleam", command.program)
+    let _ = assert.equal_string("/project", command.directory)
+    let _ = assert.equal(arguments, command.arguments)
+    Ok({exit, output})
+  })
+}
+
+let tests = [
+  {
+    name: "from_env passes only PATH and HOME on",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.check(gleam.from_env("project")) }, [
+        expect.cwd((_) -> { Ok("/") }),
+        expect.env((key) -> {
+          let _ = assert.equal_string("PATH", key)
+          Some("/usr/bin")
+        }),
+        expect.env((key) -> {
+          let _ = assert.equal_string("HOME", key)
+          Some("/home/me")
+        }),
+        expect.env((_) -> { None({}) }),
+        expect.env((_) -> { None({}) }),
+        expect.exec((command) -> {
+          let _ = assert.equal_string("/project", command.directory)
+          let _ = assert.equal(["check"], command.arguments)
+          let _ = assert.equal(
+            [{key: "PATH", value: "/usr/bin"}, {key: "HOME", value: "/home/me"}],
+            command.environment
+          )
+          Ok({exit: 0, output: "Compiled"})
+        })
+      ])
+      let _ = assert.equal(Ok("Compiled"), returned)
+      {}
+    }
+  },
+  {
+    name: "a non zero exit is a failure",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.test(config, Erlang({})) }, [
+        exits(["test", "--target", "erlang"], 1, "1 failure")
+      ])
+      let _ = assert.equal(Error(Failed({exit: 1, output: "1 failure"})), returned)
+      let _ = assert.equal_string(
+        "gleam exited with 1\n1 failure",
+        gleam.describe_error(Failed({exit: 1, output: "1 failure"}))
+      )
+      {}
+    }
+  },
+  {
+    name: "gleam that cannot run is not started",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.build(config, JavaScript({})) }, [
+        expect.exec((_) -> { Error("program not found: gleam") })
+      ])
+      let _ = assert.equal(Error(NotStarted("program not found: gleam")), returned)
+      let _ = assert.equal_string(
+        "gleam could not be run: program not found: gleam",
+        gleam.describe_error(NotStarted("program not found: gleam"))
+      )
+      {}
+    }
+  },
+  {
+    name: "version is read from the output",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.version(config) }, [
+        exits(["--version"], 0, "gleam 1.19.2\n")
+      ])
+      let _ = assert.equal(Ok("1.19.2"), returned)
+      {}
+    }
+  },
+  {
+    name: "targets and runtimes become flags",
+    test: (_) -> {
+      let _ = expect.run((_) -> { gleam.test(config, Bun({})) }, [
+        exits(["test", "--target", "javascript", "--runtime", "bun"], 0, "")
+      ])
+      let _ = expect.run((_) -> { gleam.build(config, Node({})) }, [
+        exits(["build", "--target", "javascript", "--runtime", "nodejs"], 0, "")
+      ])
+      let _ = expect.run((_) -> { gleam.build(config, Deno({})) }, [
+        exits(["build", "--target", "javascript", "--runtime", "deno"], 0, "")
+      ])
+      {}
+    }
+  },
+  {
+    name: "run gives arguments after the target",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.run(config, Erlang({}), ["a", "b"]) }, [
+        exits(["run", "--target", "erlang", "a", "b"], 0, "ran")
+      ])
+      let _ = assert.equal(Ok("ran"), returned)
+      {}
+    }
+  },
+  {
+    name: "project commands",
+    test: (_) -> {
+      let _ = expect.run((_) -> {
+        let _ = gleam.new(config, "app")
+        let _ = gleam.add(config, ["gleam_json", "lustre"])
+        let _ = gleam.add_dev(config, ["gleeunit"])
+        let _ = gleam.remove(config, ["lustre"])
+        let _ = gleam.format(config, ["src", "test"])
+        let _ = gleam.format_check(config, ["src"])
+        let _ = gleam.clean(config)
+        let _ = gleam.download_dependencies(config)
+        let _ = gleam.list_dependencies(config)
+        let _ = gleam.update(config)
+        let _ = gleam.fix(config)
+        let _ = gleam.build_documentation(config)
+        let _ = gleam.export_erlang_shipment(config)
+        gleam.export_package_interface(config, "interface.json")
+      }, [
+        exits(["new", "app"], 0, ""),
+        exits(["add", "gleam_json", "lustre"], 0, ""),
+        exits(["add", "--dev", "gleeunit"], 0, ""),
+        exits(["remove", "lustre"], 0, ""),
+        exits(["format", "src", "test"], 0, ""),
+        exits(["format", "--check", "src"], 0, ""),
+        exits(["clean"], 0, ""),
+        exits(["deps", "download"], 0, ""),
+        exits(["deps", "list"], 0, ""),
+        exits(["update"], 0, ""),
+        exits(["fix"], 0, ""),
+        exits(["docs", "build"], 0, ""),
+        exits(["export", "erlang-shipment"], 0, ""),
+        exits(["export", "package-interface", "--out", "interface.json"], 0, "")
+      ])
+      {}
+    }
+  },
+  {
+    name: "program and directory can be changed",
+    test: (_) -> {
+      let config = gleam.with_program(config, "/opt/gleam/bin/gleam")
+      let directory = (config) -> {
+        expect.run((_) -> { gleam.check(config) }, [
+          expect.exec((command) -> {
+            let _ = assert.equal_string("/opt/gleam/bin/gleam", command.program)
+            Ok({exit: 0, output: command.directory})
+          })
+        ])
+      }
+      let _ = assert.equal(Ok("/other"), directory(gleam.in_directory(config, "/other")))
+      let _ = assert.equal(Ok("/project/app"), directory(gleam.in_directory(config, "app")))
+      let at_root = gleam.with_program(gleam.config("/", []), "/opt/gleam/bin/gleam")
+      let _ = assert.equal(Ok("/app"), directory(gleam.in_directory(at_root, "app")))
+      {}
+    }
+  }
+]
+
+{
+  tests,
+  script: (_) -> {
+    match !equal(aok.all(tests).failed, 0) {
+      True(_) -> { 0 }
+      False(_) -> { 1 }
+    }
+  }
+}

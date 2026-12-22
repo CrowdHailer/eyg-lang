@@ -1,0 +1,209 @@
+// Bindings to the gleam build tool, run on the host with the Exec effect.
+// Only the CLI implements Exec.
+
+let reverse = (items) -> {
+  !list_fold(items, [], (item, acc) -> { [item, ..acc] })
+}
+
+// Prepend items to a list, keeping their order.
+let prepend = (items, rest) -> {
+  !list_fold(reverse(items), rest, (item, acc) -> { [item, ..acc] })
+}
+
+// A path relative to an absolute directory, an absolute path is kept.
+let within = (directory, path) -> {
+  match !string_starts_with(path, "/") {
+    True(_) -> { path }
+    False(_) -> {
+      match !string_ends_with(directory, "/") {
+        True(_) -> { !string_append(directory, path) }
+        False(_) -> { !string_append(directory, !string_append("/", path)) }
+      }
+    }
+  }
+}
+
+// Where gleam runs and the only environment it can see.
+// The directory should be absolute, a relative path would be resolved from this module's directory.
+let config = (directory, environment) -> {
+  {program: "gleam", directory, environment}
+}
+
+// The CLI's variables that gleam and Erlang need.
+// PATH finds gleam, erl and git, Erlang refuses to start without HOME.
+let variables = ["PATH", "HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"]
+
+// Run gleam with the CLI's PATH and HOME, when they are set.
+// A relative directory is relative to the CLI's working directory.
+let from_env = (directory) -> {
+  let directory = match perform CWD({}) {
+    Ok(cwd) -> { within(cwd, directory) }
+    Error(_) -> { directory }
+  }
+  let environment = !list_fold(variables, [], (key, environment) -> {
+    match perform Env(key) {
+      Some(value) -> { [{key, value}, ..environment] }
+      None(_) -> { environment }
+    }
+  })
+  config(directory, reverse(environment))
+}
+
+// Run a gleam executable at a path instead of the one found on PATH.
+let with_program = (config, program) -> {
+  {program, ..config}
+}
+
+// Run in another directory, a relative one is relative to the current directory.
+let in_directory = (config, directory) -> {
+  {directory: within(config.directory, directory), ..config}
+}
+
+// Run gleam with any arguments.
+// Returns the output when gleam exits with 0.
+// The error is `Failed({exit, output})` when it exits with another status,
+// or `NotStarted(reason)` when gleam cannot be run.
+let command = (config, arguments) -> {
+  let {program, directory, environment} = config
+  match perform Exec({program, arguments, directory, environment}) {
+    Ok({exit, output}) -> {
+      match !equal(exit, 0) {
+        True(_) -> { Ok(output) }
+        False(_) -> { Error(Failed({exit, output})) }
+      }
+    }
+    Error(reason) -> { Error(NotStarted(reason)) }
+  }
+}
+
+let describe_error = match {
+  Failed({exit, output}) -> {
+    !string_append("gleam exited with ", !string_append(!int_to_string(exit), !string_append("\n", output)))
+  }
+  NotStarted(reason) -> { !string_append("gleam could not be run: ", reason) }
+}
+
+// The flags for a target: Erlang({}), JavaScript({}), or the JavaScript runtimes Node({}), Deno({}) and Bun({}).
+let target_flags = match {
+  Erlang(_) -> { ["--target", "erlang"] }
+  JavaScript(_) -> { ["--target", "javascript"] }
+  Node(_) -> { ["--target", "javascript", "--runtime", "nodejs"] }
+  Deno(_) -> { ["--target", "javascript", "--runtime", "deno"] }
+  Bun(_) -> { ["--target", "javascript", "--runtime", "bun"] }
+}
+
+// The version of gleam, i.e. "1.19.2".
+let version = (config) -> {
+  match command(config, ["--version"]) {
+    Ok(output) -> {
+      let output = !string_replace(output, "\n", "")
+      Ok(!string_replace(output, "gleam ", ""))
+    }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+// Create a project called `name` in the configured directory.
+let new = (config, name) -> {
+  command(config, ["new", name])
+}
+
+let add = (config, packages) -> {
+  command(config, ["add", ..packages])
+}
+
+let add_dev = (config, packages) -> {
+  command(config, ["add", "--dev", ..packages])
+}
+
+let remove = (config, packages) -> {
+  command(config, ["remove", ..packages])
+}
+
+let build = (config, target) -> {
+  command(config, ["build", ..target_flags(target)])
+}
+
+let check = (config) -> {
+  command(config, ["check"])
+}
+
+let test = (config, target) -> {
+  command(config, ["test", ..target_flags(target)])
+}
+
+// Run the project's main function, the arguments are given to the program.
+let run = (config, target, arguments) -> {
+  command(config, ["run", ..prepend(target_flags(target), arguments)])
+}
+
+// Format files and directories, i.e. ["src", "test"].
+let format = (config, files) -> {
+  command(config, ["format", ..files])
+}
+
+// Fails with exit 1 when any file is not formatted.
+let format_check = (config, files) -> {
+  command(config, ["format", "--check", ..files])
+}
+
+let clean = (config) -> {
+  command(config, ["clean"])
+}
+
+let download_dependencies = (config) -> {
+  command(config, ["deps", "download"])
+}
+
+let list_dependencies = (config) -> {
+  command(config, ["deps", "list"])
+}
+
+let update = (config) -> {
+  command(config, ["update"])
+}
+
+let fix = (config) -> {
+  command(config, ["fix"])
+}
+
+let build_documentation = (config) -> {
+  command(config, ["docs", "build"])
+}
+
+let export_erlang_shipment = (config) -> {
+  command(config, ["export", "erlang-shipment"])
+}
+
+// The package's modules, functions and types as JSON, written to `output`.
+let export_package_interface = (config, output) -> {
+  command(config, ["export", "package-interface", "--out", output])
+}
+
+{
+  config,
+  from_env,
+  with_program,
+  in_directory,
+  command,
+  describe_error,
+  version,
+  new,
+  add,
+  add_dev,
+  remove,
+  build,
+  check,
+  test,
+  run,
+  format,
+  format_check,
+  clean,
+  download_dependencies,
+  list_dependencies,
+  update,
+  fix,
+  build_documentation,
+  export_erlang_shipment,
+  export_package_interface
+}
