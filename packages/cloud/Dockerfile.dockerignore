@@ -1,4 +1,11 @@
 .git
 **/build
+**/dist
 **/node_modules
 **/.env*
+dark/browser/example.eyg
+dark/browser/test.eyg
+dark/browser/*_test.eyg
+packages/cloud/*.md
+packages/cloud/test
+packages/egress/integration

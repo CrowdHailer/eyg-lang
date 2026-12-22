@@ -1,6 +1,8 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
+import cloud/beam/browser_port
+import cloud/compute/effects
 import cloud/compute/platform
 import cloud/storage/blobs
 import cloud/system
@@ -66,14 +68,14 @@ pub type State {
 }
 
 pub type Policy =
-  policy.Policy(computer.Effect, source.Location)
+  policy.Policy(effects.Effect, source.Location)
 
 pub fn load_policy(
   code: String,
   origin: source.Origin,
   state: State,
   template: List(
-    #(interface.Interface(computer.Effect, source.Location), policy.Rule),
+    #(interface.Interface(effects.Effect, source.Location), policy.Rule),
   ),
 ) -> #(Result(Policy, String), State) {
   case source.parse(code, origin) {
@@ -111,35 +113,29 @@ pub fn run(
   root: mfs.Entry,
   emit: fn(Output) -> Nil,
 ) -> #(Result(String, String), State, mfs.Entry, List(String)) {
-  let scope = []
+  use send <- browser_port.with_session
+  let #(outcome, state, root, output) =
+    evaluate(code, [], state, policy, root, emit, send)
+  #(
+    result.map(outcome, fn(value) {
+      value |> option.map(agent.inspect_result) |> option.unwrap("")
+    }),
+    state,
+    root,
+    output,
+  )
+}
+
+/// Fresh EYG scope per tool call, with one browser shared for the agent turn.
+pub fn run_tool(code, state, policy, root, emit, send) {
+  evaluate(code, [#("context", v.unit())], state, policy, root, emit, send)
+}
+
+fn evaluate(code, scope, state, policy, root, emit, send) {
   case source.parse(code, source.Inline) {
     Error(reason) -> #(Error(reason), state, root, [])
-    Ok(source) -> {
-      let #(outcome, state, root, output) =
-        outer_loop(
-          policy.apply_policy(
-            evaluation.await(block.execute(source, scope)),
-            policy,
-            "/",
-          )
-            |> evaluation.map(result.map_error(_, describe_debug)),
-          state,
-          root,
-          fn(effect, label, state, root) {
-            perform_effect(effect, label, state, root, emit)
-          },
-          [],
-        )
-      #(
-        result.map(outcome, fn(value) {
-          let #(value, _scope) = value
-          value |> option.map(agent.inspect_result) |> option.unwrap("")
-        }),
-        state,
-        root,
-        output,
-      )
-    }
+    Ok(source) ->
+      drive(block.execute(source, scope), state, policy, root, emit, send)
   }
 }
 
@@ -152,32 +148,33 @@ pub fn call(function, input, state: State, policy: Policy, root, emit) {
 
 /// Preserve the result of a trigger while applying the normal effect policy.
 pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
-  let #(outcome, state, root, _) =
-    outer_loop(
-      policy.apply_policy(
-        evaluation.await(block.call(
-          function,
-          [#(input, source.Location(source.Inline, source.Json))],
-          builtin.default([]),
-        )),
-        policy,
-        "/",
-      )
-        |> evaluation.map(result.map_error(_, describe_debug)),
-      state,
-      root,
-      fn(effect, label, state, root) {
-        perform_effect(effect, label, state, root, emit)
-      },
-      [],
+  use send <- browser_port.with_session
+  let returned =
+    block.call(
+      function,
+      [#(input, source.Location(source.Inline, source.Json))],
+      builtin.default([]),
     )
-  #(
-    result.map(outcome, fn(value) {
-      let #(value, _scope) = value
-      option.unwrap(value, v.unit())
-    }),
+  let #(outcome, state, root, _) =
+    drive(returned, state, policy, root, emit, send)
+  #(result.map(outcome, option.unwrap(_, v.unit())), state, root)
+}
+
+fn drive(returned, state, policy, root, emit, send) {
+  outer_loop(
+    policy.apply_policy(evaluation.await(returned), policy, "/")
+      |> evaluation.map(result.map_error(_, describe_debug))
+      |> evaluation.map(result.map(_, fn(pair) { pair.0 })),
     state,
     root,
+    fn(effect, label, state, root) {
+      case effect {
+        effects.Computer(effect) ->
+          perform_effect(effect, label, state, root, emit)
+        effects.Browser(command) -> #(Ok(effects.browse(command, send)), root)
+      }
+    },
+    [],
   )
 }
 
@@ -187,9 +184,7 @@ fn outer_loop(returned, state: State, context, perform, output) {
     evaluation.Conclude(#(reason, _, env, k) as debug, resume) -> {
       let #(outcome, state, context, output) = case reason {
         break.UnhandledEffect(label, input) -> {
-          // In Loam there is a separate platform/computer module that implements computer.execute
-          // That separation doesn't exist here so we can track output and state etc.
-          let effect = computer.cast(label, input)
+          let effect = effects.cast(label, input)
           let #(outcome, context) = case effect {
             Ok(effect) -> perform(effect, label, state, context)
             Error(break) -> #(Error(describe_reason(break)), context)

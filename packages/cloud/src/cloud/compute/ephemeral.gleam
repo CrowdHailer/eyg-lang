@@ -4,6 +4,7 @@
 //// What do we do to show the break 
 
 import cloud/compute/box
+import cloud/compute/browsing
 import cloud/compute/execute
 import cloud/compute/platform
 import cloud/compute/terminal
@@ -94,7 +95,13 @@ pub fn start(
         self:,
         id:,
         task: None,
-        context: Context(storage: context, hub:, box_id:, policy:),
+        context: Context(
+          storage: context,
+          hub:,
+          box_id:,
+          policy:,
+          browser: browsing.new(context, hub),
+        ),
         scope: [],
         history: [],
         finished: 0,
@@ -174,6 +181,7 @@ pub type Context {
     hub: origin.Origin,
     box_id: String,
     policy: execute.Policy,
+    browser: browsing.Scope,
   )
 }
 
@@ -330,7 +338,13 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
       case reason {
         break.UnhandledEffect(label, input) -> {
           let effect =
-            platform.prepare_effect(context.policy, label, input, meta)
+            platform.prepare_effect(
+              context.policy,
+              label,
+              input,
+              meta,
+              browsing.dispatch(context.browser, label, _, meta),
+            )
           case effect {
             Ok(effect) -> {
               case effect {
@@ -401,7 +415,9 @@ fn finish(outcome, state: Worker, segment: Segment) {
   let _ = process.cancel_timer(state.idle_timer)
   let finished = state.finished + 1
   let idle_timer = schedule_idle_timeout(state.self, finished)
-  Worker(..state, history:, finished:, waiting: [], idle_timer:)
+  let context =
+    Context(..state.context, browser: browsing.close(state.context.browser))
+  Worker(..state, context:, history:, finished:, waiting: [], idle_timer:)
 }
 
 pub fn check(context: Context, scope, code) {
@@ -446,12 +462,16 @@ fn advance(step, state: Worker, segment: Segment) -> Worker {
     }
     Failed(debug) -> history.Exception(debug) |> finish(state, segment)
     Waiting(action, env, k) -> {
-      let pid =
-        process.spawn(fn() {
-          terminal.run_action(action, state.self, Completed)
-        })
+      let #(pid, browser) =
+        terminal.run_action(
+          action,
+          state.context.browser,
+          state.self,
+          Completed,
+        )
+      let context = Context(..state.context, browser:)
       let task = terminal.Task(pid:, env:, k:, cached: segment.cached)
-      Worker(..state, task: Some(#(task, segment)))
+      Worker(..state, context:, task: Some(#(task, segment)))
     }
   }
 }

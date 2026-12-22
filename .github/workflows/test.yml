@@ -128,18 +128,49 @@ jobs:
       - *download-gleam-deps
       - run: gleam build --warnings-as-errors
         working-directory: packages/${{matrix.package}}  
+      - uses: actions/setup-go@v6
+        if: matrix.package == 'cloud'
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build the private browser proxy and test gateway
+        if: matrix.package == 'cloud'
+        working-directory: packages/egress
+        run: |
+          google-chrome --version
+          echo "EYG_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/eyg-egress" .
+          echo "EYG_EGRESS=$RUNNER_TEMP/eyg-egress" >> "$GITHUB_ENV"
+          go build -o "$RUNNER_TEMP/eyg-fixture" ./integration
       - run: gleam dev migrate
         working-directory: packages/${{matrix.package}}  
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
           SECRET_KEY_BASE: ${{ env.SECRET_KEY_BASE }}
-      - run: gleam test
-        working-directory: packages/${{matrix.package}}  
+      - name: Run package tests
+        run: |
+          if [ "${{matrix.package}}" = cloud ]; then
+            "$RUNNER_TEMP/eyg-fixture" gleam test
+          else
+            gleam test
+          fi
+        working-directory: packages/${{matrix.package}}
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
           SECRET_KEY_BASE: ${{ env.SECRET_KEY_BASE }}
+      - name: Verify sandboxed rendering in the Cloud release image
+        if: matrix.package == 'cloud'
+        run: |
+          docker build -f packages/cloud/Dockerfile -t eyg-cloud:test .
+          # The pinned Docker profile allows Chromium to create its sandbox.
+          profile="$RUNNER_TEMP/browser-seccomp.json"
+          curl -fsSL -o "$profile" https://raw.githubusercontent.com/microsoft/playwright/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json
+          echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $profile" | sha256sum --check
+          docker run --rm --init --network none --security-opt "seccomp=$profile" \
+            --entrypoint sh eyg-cloud:test -c 'exec erl -noshell -pa /app/*/ebin \
+              -eval "{ok, _} = application:ensure_all_started(cloud), cloud@beam@browser_port:check(), halt()."'
   test-bun:
     runs-on: ubuntu-latest
     strategy:

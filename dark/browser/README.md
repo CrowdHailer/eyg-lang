@@ -1,7 +1,9 @@
 # Browser in the EYG CLI
 
 Run related `perform Browser(...)` calls inside one `browser.run` callback.
-The commands share a temporary Chromium profile. The lower-level
+The commands share a temporary Chromium profile.
+In a [Cloud box](../../packages/cloud/browser.md), submit the callback
+body directly. The box installs the handler. The lower-level
 [Chromium package](../chromium/README.md) exposes DevTools directly.
 
 ## Try it

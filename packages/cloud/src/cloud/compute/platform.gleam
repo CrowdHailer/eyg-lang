@@ -50,17 +50,15 @@ pub type Effect {
 /// Apply a policy before preparing a terminal effect. Read-only roots name
 /// entries at the top of the box filesystem.
 pub fn prepare_effect(
-  policy: policy.Policy(computer.Effect, source.Location),
+  policy: policy.Policy(a, source.Location),
   label: String,
   input: state.Value(source.Location),
   location: source.Location,
+  dispatch: fn(state.Value(source.Location)) ->
+    Result(Effect, state.Reason(source.Location)),
 ) -> Result(Effect, state.Reason(source.Location)) {
-  let source.Location(origin, _) = location
   case policy.decide_host(policy, label, input, location, "/") {
-    evaluation.Done(policy.Perform(interface, input)) -> {
-      use effect <- result.map(interface.decode(input))
-      perform(effect, origin)
-    }
+    evaluation.Done(policy.Perform(_, input)) -> dispatch(input)
     evaluation.Done(policy.Resume(value)) -> Ok(Resume(value))
     evaluation.Done(policy.Unavailable) ->
       Error(break.UnhandledEffect(label, input))

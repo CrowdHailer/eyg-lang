@@ -1,4 +1,5 @@
 import cloud/compute
+import cloud/compute/effects
 import cloud/compute/ephemeral
 import cloud/compute/terminal
 import cloud/helpers
@@ -7,7 +8,6 @@ import cloud/storage/vault
 import gleam/erlang/process
 import gleam/option.{None, Some}
 import gleam/otp/actor
-import touch_grass/harness/computer
 import touch_grass/policy
 
 fn start_terminal(box_id, context) {
@@ -16,7 +16,7 @@ fn start_terminal(box_id, context) {
     box_id,
     context,
     helpers.hub(),
-    policy.unrestricted(computer.effects()),
+    policy.unrestricted(effects.all()),
   )
 }
 

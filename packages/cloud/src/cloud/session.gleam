@@ -1,5 +1,6 @@
 //// A single actor executes queued code and agent turns in each session.
 
+import cloud/compute/effects
 import cloud/compute/execute
 import cloud/overlay
 import cloud/storage/blobs
@@ -15,7 +16,6 @@ import ogre/origin
 import overlay/llm/chat
 import overlay/llm/provider
 import simplifile
-import touch_grass/harness/computer
 import touch_grass/source
 import unixfs/mfs
 
@@ -67,7 +67,7 @@ pub fn start_with_session(
       code,
       source.Host("policy.eyg"),
       execute.State(origin: hub, cache: cache.ready(), secrets:, blobs:),
-      computer.policy_spec(),
+      effects.policy_spec(),
     )
   let assert Ok(policy) = policy
   actor.new(State(

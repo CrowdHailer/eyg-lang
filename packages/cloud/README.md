@@ -43,6 +43,16 @@ A chat gets a single policy and can not run as root.
 A user has many policies and owner has all.
 Starting a chat picks a specific policy
 
+### Browser effect
+
+A terminal submission can use [`perform Browser(...)`](./browser.md) to
+navigate a rendered page, click controls, read its accessibility tree,
+evaluate JavaScript and save files. A submission shares one temporary
+Chromium profile across its commands. Halt ends that browser. Later
+submissions can read saved box files and start a fresh browser.
+See [local setup](./CONTRIBUTING.md#browser-and-tests) and
+[deployment](./browser.md#host-setup).
+
 ## Connections
 
 Data sources that are cached/pulled

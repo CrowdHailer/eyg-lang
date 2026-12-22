@@ -5,6 +5,7 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/data/box
 import cloud/storage/data/terminals
+import envoy
 import gleam/bytes_tree
 import gleam/erlang/atom
 import gleam/erlang/process
@@ -351,4 +352,56 @@ fn attached_terminal(context) {
   let assert Ok(box.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, id)
   head
+}
+
+// Checkpoints identify browser work but contain no request, page or file data.
+pub fn browser_checkpoints_record_only_markers_test() {
+  case envoy.get("EYG_CHROMIUM") {
+    Error(_) -> Nil
+    Ok(_) -> {
+      let context = helpers.context()
+      let assert Pointer(id:, sequence: Some(sequence)) =
+        attached_terminal(context)
+      let assert Ok(actor.Started(data: worker, ..)) =
+        terminal.start_worker(terminal.InitArgs(id), context, helpers.hub())
+      let code =
+        "match perform Browser(PageInfo({})) {
+          Ok(page) -> { page.tab }
+          Error(_) -> { 0 }
+        }"
+      let assert Ok(_) =
+        process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+      let status = await_idle(worker, 1800)
+      let assert Ok(
+        [
+          _attach,
+          _submitted,
+          #(
+            _,
+            terminals.CheckpointCommitted(
+              _,
+              _,
+              terminals.Pending(terminals.Browse(None)),
+            ),
+          ),
+          #(
+            _,
+            terminals.Completed(
+              None,
+              terminals.Browsed(Error("Browser session closed")),
+            ),
+          ),
+          #(
+            head,
+            terminals.CheckpointCommitted(_, _, terminals.Concluded(Ok("1"))),
+          ),
+        ] as history,
+      ) = storage.terminal_history(context, id)
+      assert status == terminal.Status(False, head)
+      let assert Ok(#(_, #(last, working))) = terminal.replay(history)
+      assert last == head
+      assert !working
+      Nil
+    }
+  }
 }

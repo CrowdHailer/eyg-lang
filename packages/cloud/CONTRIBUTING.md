@@ -1,22 +1,55 @@
-# Contributing to Cloud.
+# Contributing to Cloud
 
 ## Local setup
 
-Create `.env.prod` for connecting to prod services, based on `.env.local`.
+Run the following in Bash from `packages/cloud`. CI uses Gleam 1.19.2,
+Erlang/OTP 28 and rebar3. Install a C toolchain for Argon2 and Docker Compose. Compose provides
+PostgreSQL on 5433 and SeaweedFS on 8333. Gleam, the egress proxy and Chromium
+run on the host.
 
 ```sh
+source .env.local
 docker compose --env-file .env.local up -d --wait
-docker compose --env-file .env.local down --volumes
+gleam deps download
+gleam dev migrate
 ```
 
-Use `--env-file .env.local` for subsequent Compose commands too. Compose uses
-this file for variable substitution; exported shell variables take precedence.
-To run Gleam with the same configuration:
+Use the checked-in local settings for development. Shell variables override
+Compose substitutions. Keep production credentials in a separate, ignored
+`.env.prod` file. Never run the test suite against production.
+
+### Browser and tests
+
+Install Go 1.22+ and sandbox-capable Chromium. Debian packages are
+`chromium` and `chromium-sandbox`. Use an ordinary user. On macOS set
+`EYG_CHROMIUM` to the Chrome executable inside the application bundle.
+From `packages/cloud`, build the network proxy and local test gateway.
 
 ```sh
-(set -a; source .env.local; set +a; gleam run)
-(set -a; source .env.local; set +a; gleam test)
+export EYG_CHROMIUM="$(command -v chromium)"
+test -x "$EYG_CHROMIUM"
+mkdir -p build/bin
+(cd ../egress && CGO_ENABLED=0 go build -o ../cloud/build/bin/eyg-egress .)
+(cd ../egress && go build -o ../cloud/build/bin/eyg-fixture ./integration)
+export EYG_EGRESS="$PWD/build/bin/eyg-egress"
+gleam build --target erlang --warnings-as-errors
+build/bin/eyg-fixture gleam test --target erlang
+gleam run
 ```
+
+The API listens on port 8080 by default. Use `PORT=3000 gleam run` to
+change it. The wrapper runs tests with a local upstream browser proxy,
+checks that private resources were blocked and exits. The tests cover
+the EYG session, file transfers, terminal cancellation and a PNG stored
+in the box. For unrelated work leave `EYG_CHROMIUM` unset and run
+`gleam test` directly. Set `EYG_BROWSER_ROOT` to the repository root if
+launching outside `packages/cloud`.
+
+See the [Browser guide](./browser.md) for deployment and the
+[CLI setup](../../dark/browser/README.md) for the independent local runner.
+
+Stop the services with `docker compose --env-file .env.local down`.
+Adding `--volumes` deletes the local database and all local bucket contents.
 
 ### Database
 

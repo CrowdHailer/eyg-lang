@@ -1,6 +1,7 @@
 //// UTC cron triggers. Execute a function, then send its result as a session message.
 
 import clockwork
+import cloud/compute/effects
 import cloud/compute/execute
 import cloud/schedule/message
 import cloud/session
@@ -16,7 +17,6 @@ import gleam/result
 import gleam/time/duration
 import gleam/time/timestamp.{type Timestamp}
 import simplifile
-import touch_grass/harness/computer
 import touch_grass/source
 import unixfs/mfs
 
@@ -46,7 +46,7 @@ pub fn runtime(state: execute.State) -> Result(Runtime, String) {
     simplifile.read("policy.eyg") |> result.map_error(simplifile.describe_error),
   )
   let #(policy, state) =
-    execute.load_policy(code, source.Inline, state, computer.policy_spec())
+    execute.load_policy(code, source.Inline, state, effects.policy_spec())
   result.map(policy, fn(policy) { Runtime(state, policy) })
 }
 
