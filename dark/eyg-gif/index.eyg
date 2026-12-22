@@ -1,0 +1,238 @@
+// Each recording is an executable EYG module. The shell, not the script,
+// supplies the text and highlighting in each frame.
+let paste = (text, ms, caption, expect) -> { {input: Paste(text), ms, caption, expect} }
+let key = (name, ms, caption, expect) -> { {input: Key(name), ms, caption, expect} }
+
+let str = !int_to_string
+let cat = (parts) -> { !list_fold(parts, "", (part, acc) -> { !string_append(acc, part) }) }
+let line = (s) -> { !string_split(s, "\n").head }
+let fail = (message) -> { !never(perform Abort(message)) }
+let unwrap = match { Ok(x) -> { x } Error(message) -> { fail(message) } }
+let limit = (name, n, min, max) -> {
+  let invalid = (_) -> { fail(cat([name, " must be between ", str(min), " and ", str(max)])) }
+  match !int_compare(n, min) {
+    Lt(_) -> { invalid({}) }
+    | (_) -> { match !int_compare(n, max) { Gt(_) -> { invalid({}) } | (_) -> { n } } }
+  }
+}
+
+let options = (args, width, out) -> {
+  let initial = {
+    out, width, eyg: "eyg", pending: Flag({}),
+    preview: False({}), trace: False({}), captions: False({})
+  }
+  let parsed = !list_fold(args, initial, (arg, opts) -> {
+    let done = {pending: Flag({}), ..opts}
+    match opts.pending {
+      Out(_) -> { {out: arg, ..done} }
+      Eyg(_) -> { {eyg: arg, ..done} }
+      Width(_) -> {
+        match !int_parse(arg) {
+          Ok(n) -> { {width: n, ..done} }
+          Error(_) -> { fail("--width needs a pixel count") }
+        }
+      }
+      Flag(_) -> {
+        let flags = [
+          {name: "--preview", value: {preview: True({}), ..opts}},
+          {name: "--trace", value: {trace: True({}), ..opts}},
+          {name: "--captions", value: {captions: True({}), ..opts}},
+          {name: "--width", value: {pending: Width({}), ..opts}},
+          {name: "--out", value: {pending: Out({}), ..opts}},
+          {name: "--eyg", value: {pending: Eyg({}), ..opts}},
+        ]
+        unwrap(!list_fold(flags, Error(cat(["Unknown option: ", arg])), ({name, value}, result) -> {
+          match !equal(name, arg) { True(_) -> { Ok(value) } False(_) -> { result } }
+        }))
+      }
+    }
+  })
+  match parsed.pending { Flag(_) -> { parsed } | (_) -> { fail("Missing option value") } }
+}
+
+let exec = (directory, environment, program, arguments) -> {
+  unwrap(perform Exec({directory, environment, program, arguments}))
+}
+let run = (directory, environment, program, arguments) -> {
+  let {exit, output} = exec(directory, environment, program, arguments)
+  match !equal(exit, 0) {
+    True(_) -> { output }
+    False(_) -> { fail(cat([program, " exited ", str(exit), ": ", output])) }
+  }
+}
+
+let session = (work, opts, columns, rows) -> {
+  let socket = cat([work, "/tmux.sock"])
+  let env = [{key: "HOME", value: work}, {key: "LC_ALL", value: "C.UTF-8"}]
+  let tmux = (args) -> { run(work, env, "tmux", ["-S", socket, ..args]) }
+
+  // Exec waits for its child. A detached tmux session keeps the private X
+  // display alive; the tmux client inside XTerm owns the actual shell PTY.
+  let start = (_) -> {
+    let height = match opts.captions { True(_) -> { !int_add(rows, 1) } False(_) -> { rows } }
+    let geometry = cat([str(columns), "x", str(height), "+0+0"])
+    let _ = tmux([
+      "-f", "/dev/null", "new-session", "-d", "-s", "viewer",
+      "env", "-u", "TMUX", "xvfb-run", "-a", "-s", "-screen 0 4096x3072x24",
+      "xterm", "-T", "eyg-gif", "-geometry", geometry, "-b", "24",
+      "-fa", "DejaVu Sans Mono", "-fs", "44", "-bg", "#1e1e1e", "-fg", "#eeeeee",
+      "-xrm", "XTerm*color1: #ff6868", "-xrm", "XTerm*color2: #81d78a",
+      "-xrm", "XTerm*color3: #ffd75f", "-xrm", "XTerm*color5: #d79bff",
+      "-xrm", "XTerm*color6: #71d6ef", "-xrm", "XTerm*color12: #82acff",
+      "-e", "tmux", "-S", socket, "new-session", "-s", "shell", opts.eyg, "tui"
+    ])
+    match opts.captions {
+      True(_) -> {
+        let _ = tmux(["set", "-g", "status-position", "top"])
+        tmux(["set", "-g", "status-style", "bg=colour237,fg=white"])
+      }
+      False(_) -> { tmux(["set", "-g", "status", "off"]) }
+    }
+  }
+
+  let wait = (number, expect) -> {
+    let deadline = !int_add(perform Now({}), 8000)
+    let poll = !fix((again, _) -> {
+      let _ = perform Sleep(70)
+      let {exit, output} = exec(work, env, "tmux", ["-S", socket, "capture-pane", "-p", "-t", "shell:"])
+      let ready = match !equal(expect, "") {
+        True(_) -> { !equal(exit, 0) }
+        False(_) -> { match !string_split_once(output, expect) { Ok(_) -> { !equal(exit, 0) } Error(_) -> { False({}) } } }
+      }
+      match ready {
+        True(_) -> { output }
+        False(_) -> {
+          match !int_compare(perform Now({}), deadline) {
+            Lt(_) -> { again({}) }
+            | (_) -> {
+              let hint = match !equal(number, 0) {
+                True(_) -> { "Check that xvfb-run, xauth, xterm and an eyg with tui are on PATH.\n" }
+                False(_) -> { "" }
+              }
+              fail(cat(["Step ", str(number), ": timed out waiting for ", expect, "\n", hint, output]))
+            }
+          }
+        }
+      }
+    })
+    poll({})
+  }
+
+  let display = (key) -> {
+    let entry = line(tmux(["show-environment", "-t", "shell", key]))
+    match !string_split_once(entry, "=") {
+      Ok({post}) -> { {key, value: post} }
+      Error(_) -> { fail(cat(["No ", key, " on the private display"])) }
+    }
+  }
+  let send = ({input, caption}) -> {
+    let label = match input {
+      Paste(text) -> {
+        let _ = unwrap(perform WriteFile({path: cat([work, "/paste"]), contents: !string_to_binary(text)}))
+        let _ = tmux(["load-buffer", cat([work, "/paste"])])
+        let _ = tmux(["paste-buffer", "-p", "-d", "-t", "shell:"])
+        "Paste"
+      }
+      Key(name) -> {
+        let _ = tmux(["send-keys", "-t", "shell:", "--", name])
+        name
+      }
+    }
+    match opts.captions {
+      True(_) -> {
+        let escape = (text) -> { !string_replace(text, "#", "##") }
+        let status = cat([" ", escape(caption), "#[align=right,bold] ", escape(label), " "])
+        tmux(["set", "-t", "shell", "status-format[0]", status])
+      }
+      False(_) -> { "" }
+    }
+  }
+  let stop = (_) -> {
+    // Closing the client lets xterm exit and xvfb-run clean up its display.
+    perform Exec({directory: work, environment: env, program: "tmux", arguments: ["-S", socket, "kill-session", "-t", "shell"]})
+  }
+  {start, wait, display, send, stop}
+}
+
+let shoot = (work, terminal, steps, opts) -> {
+  let _ = terminal.start({})
+  let _ = terminal.wait(0, "Write EYG")
+  let display = [terminal.display("DISPLAY"), terminal.display("XAUTHORITY")]
+  let initial = {number: 0, frames: []}
+  !list_fold(steps, initial, (step, state) -> {
+    let number = !int_add(state.number, 1)
+    let _ = terminal.send(step)
+    let screen = terminal.wait(number, step.expect)
+    let _ = match opts.trace {
+      True(_) -> { perform StandardOut(cat(["--- ", str(number), " ", step.caption, "\n", screen])) }
+      False(_) -> { {} }
+    }
+    match !equal(step.ms, 0) {
+      True(_) -> { {number, ..state} }
+      False(_) -> {
+        let ms = limit("Frame duration (ms)", step.ms, 10, 655350)
+        let delay = match !int_divide(ms, 10) { Ok(n) -> { n } Error(_) -> { fail("Invalid delay") } }
+        let _ = match !equal(!int_multiply(delay, 10), step.ms) {
+          True(_) -> { {} }
+          False(_) -> { fail("GIF delays must be multiples of 10 ms") }
+        }
+        let file = cat([str(number), ".png"])
+        let _ = run(work, display, "import", ["-silent", "-window", "eyg-gif", file])
+        {number, frames: [{file, delay: str(delay)}, ..state.frames]}
+      }
+    }
+  })
+}
+
+let encode = (work, output, opts, frames) -> {
+  let _ = match !list_pop(frames) {
+    Error(_) -> { fail("Give at least one step a nonzero duration") }
+    Ok(_) -> { {} }
+  }
+  let _ = match opts.preview {
+    True(_) -> {
+      let preview = ["-resize", "720x>", "-append", cat([output, ".png"])]
+      run(work, [], "convert", !list_fold(frames, preview, (frame, args) -> { [frame.file, ..args] }))
+    }
+    False(_) -> { "" }
+  }
+  let gif = cat([output, ".gif"])
+  // Frames were prepended during capture, so this restores playback order.
+  let settings = ["-resize", str(opts.width), "+dither", "-loop", "0", "-layers", "OptimizeFrame", gif]
+  let args = !list_fold(frames, settings, ({file, delay}, args) -> { ["-delay", delay, file, ..args] })
+  let _ = run(work, [], "convert", args)
+  perform StandardOut(cat([gif, "\n"]))
+}
+
+let record_in = (directory, {name, columns, rows, width, steps}) -> {
+  let script = (args) -> {
+    let opts = options(args, width, directory)
+    // Keep the entire XTerm window inside the virtual display.
+    let _ = limit("columns", columns, 16, 100)
+    let _ = limit("rows", rows, 3, 38)
+    let _ = limit("width", opts.width, 1, 4096)
+    let cwd = unwrap(perform CWD({}))
+    let out = match !string_starts_with(opts.out, "/") {
+      True(_) -> { opts.out }
+      False(_) -> { cat([cwd, "/", opts.out]) }
+    }
+    let _ = unwrap(perform MakeDirectory(out))
+    let work = line(run(cwd, [], "mktemp", ["-d", "/tmp/eyg-gif.XXXXXXXXXX"]))
+    let terminal = session(work, opts, columns, rows)
+    let result = handle Abort(
+      (message, _) -> { Error(message) },
+      (_) -> {
+        let {frames} = shoot(work, terminal, steps, opts)
+        Ok(encode(work, cat([out, "/", name]), opts, frames))
+      }
+    )
+    let _ = terminal.stop({})
+    let _ = run(cwd, [], "rm", ["-rf", "--", work])
+    let _ = unwrap(result)
+    0
+  }
+  {script}
+}
+
+let in_directory = (directory) -> { {record: record_in(directory), paste, key} }
+{record: record_in("."), paste, key, in_directory}
