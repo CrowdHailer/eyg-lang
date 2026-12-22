@@ -247,7 +247,20 @@ pub fn poly_type(inference) {
   binding.gen(mono, 0, bindings)
 }
 
-// --- old direct code
+/// Instantiate a scheme for use in an expression. Open function effects so
+/// the caller can provide more effects than the function requires.
+pub fn instantiate_open(scheme: binding.Poly, level: Int, bindings) {
+  let #(opened, _, bindings) =
+    instantiate_with_annotation(scheme, level, bindings)
+  #(opened, bindings)
+}
+
+// Primitive nodes display the declared type, before opening its effect rows.
+fn instantiate_with_annotation(scheme, level, bindings) {
+  let #(type_, bindings) = binding.instantiate(scheme, level, bindings)
+  let #(opened, bindings) = open(type_, level, bindings)
+  #(opened, type_, bindings)
+}
 
 fn open_effect(eff, level, bindings) {
   case eff {
@@ -286,6 +299,11 @@ pub fn ftv(type_) {
     t.Never -> set.new()
     t.Promise(inner) -> ftv(inner)
   }
+}
+
+/// Generalise a let-bound value at the level of its enclosing scope.
+pub fn generalise(type_: binding.Mono, level: Int, bindings) {
+  binding.gen(close(type_, level, bindings), level, bindings)
 }
 
 fn close(type_, level, bindings) {
@@ -349,8 +367,7 @@ pub fn do_infer(source, env, eff, level, bindings) -> Step(_) {
     ir.Variable(x) ->
       case list.key_find(env, x) {
         Ok(scheme) -> {
-          let #(type_, bindings) = binding.instantiate(scheme, level, bindings)
-          let #(type_, bindings) = open(type_, level, bindings)
+          let #(type_, bindings) = instantiate_open(scheme, level, bindings)
           let meta = #(Ok(Nil), type_, t.Empty, env)
           Done(#(bindings, type_, eff, #(ir.Variable(x), meta)))
         }
@@ -460,8 +477,7 @@ pub fn do_infer(source, env, eff, level, bindings) -> Step(_) {
         bindings,
       ))
       let level = level - 1
-      let sch_value =
-        binding.gen(close(ty_value, level, bindings), level, bindings)
+      let sch_value = generalise(ty_value, level, bindings)
 
       use #(bindings, ty_then, eff, then) <- bind(do_infer(
         then,
@@ -534,8 +550,8 @@ fn lookup_ref(reference, env, eff, level, bindings) {
 }
 
 fn prim(scheme, env, eff, level, bindings, exp) {
-  let #(type_, bindings) = binding.instantiate(scheme, level, bindings)
-  let #(t, bindings) = open(type_, level, bindings)
+  let #(t, type_, bindings) =
+    instantiate_with_annotation(scheme, level, bindings)
   let meta = #(Ok(Nil), type_, t.Empty, env)
   Done(#(bindings, t, eff, #(exp, meta)))
 }
@@ -557,15 +573,15 @@ pub fn q(i) {
   t.Var(#(True, i))
 }
 
-fn cons() {
+pub fn cons() {
   pure2(q(0), t.List(q(0)), t.List(q(0)))
 }
 
-fn extend(l) {
+pub fn extend(l) {
   pure2(q(0), t.Record(q(1)), t.Record(t.RowExtend(l, q(0), q(1))))
 }
 
-fn overwrite(l) {
+pub fn overwrite(l) {
   pure2(
     q(0),
     t.Record(t.RowExtend(l, q(1), q(2))),
@@ -573,11 +589,11 @@ fn overwrite(l) {
   )
 }
 
-fn select(l) {
+pub fn select(l) {
   pure1(t.Record(t.RowExtend(l, q(0), q(1))), q(0))
 }
 
-fn tag(l) {
+pub fn tag(l) {
   pure1(q(0), t.Union(t.RowExtend(l, q(0), q(1))))
 }
 
@@ -606,7 +622,7 @@ pub fn nocases() {
   pure1(t.Union(t.Empty), q(0))
 }
 
-fn perform(l) {
+pub fn perform(l) {
   t.Fun(q(0), t.EffectExtend(l, #(q(0), q(1)), t.Empty), q(1))
 }
 
