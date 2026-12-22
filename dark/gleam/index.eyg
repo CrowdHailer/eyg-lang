@@ -1,0 +1,134 @@
+// Exec resolves relative paths from this module, so use the shell's absolute
+// working directory at command time, not when the module is imported.
+let resolve_directory = (path) -> {
+  match !string_starts_with(path, "/") {
+    True(_) -> { Ok(path) }
+    False(_) -> {
+      match perform CWD({}) {
+        Error(_) -> { Error(NotStarted("could not determine the current working directory")) }
+        Ok(cwd) -> {
+          match !equal(path, ".") {
+            True(_) -> { Ok(cwd) }
+            False(_) -> {
+              match !string_ends_with(cwd, "/") {
+                True(_) -> { Ok(!string_append(cwd, path)) }
+                False(_) -> { Ok(!string_append(cwd, !string_append("/", path))) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let execute = ({program, directory, environment}, arguments) -> {
+  match resolve_directory(directory) {
+    Error(reason) -> { Error(reason) }
+    Ok(directory) -> {
+      match perform Exec({program, arguments, directory, environment}) {
+        Ok({exit, output}) -> {
+          match !equal(exit, 0) {
+            True(_) -> { Ok(output) }
+            False(_) -> { Error(Failed({exit, output})) }
+          }
+        }
+        Error(reason) -> { Error(NotStarted(reason)) }
+      }
+    }
+  }
+}
+
+let describe_error = match {
+  Failed({exit, output}) -> {
+    !string_append("gleam exited with ", !string_append(!int_to_string(exit), !string_append("\n", output)))
+  }
+  NotStarted(reason) -> { !string_append("gleam could not be run: ", reason) }
+}
+
+let target_name = match {
+  Erlang(_) -> { "erlang" }
+  JavaScript(_) -> { "javascript" }
+  Node(_) -> { "javascript" }
+  Deno(_) -> { "javascript" }
+  Bun(_) -> { "javascript" }
+}
+
+// Only execution commands accept --runtime.
+let execution_flags = (target, arguments) -> {
+  let rest = match target {
+    Node(_) -> { ["--runtime", "nodejs", ..arguments] }
+    Deno(_) -> { ["--runtime", "deno", ..arguments] }
+    Bun(_) -> { ["--runtime", "bun", ..arguments] }
+    | (_) -> { arguments }
+  }
+  ["--target", target_name(target), ..rest]
+}
+
+let configure = (options) -> {
+  let command = execute(options)
+  let version = (_) -> {
+    match command(["--version"]) {
+      Ok(output) -> {
+        let line = !string_split(output, "\n").head
+        Ok(!string_replace(!string_replace(line, "gleam ", ""), "\r", ""))
+      }
+      Error(reason) -> { Error(reason) }
+    }
+  }
+
+  {
+    command,
+    version,
+    help: (_) -> { command(["--help"]) },
+    new: (name) -> { command(["new", name]) },
+    add: (packages) -> { command(["add", ..packages]) },
+    add_dev: (packages) -> { command(["add", "--dev", ..packages]) },
+    remove: (packages) -> { command(["remove", ..packages]) },
+    build: (_) -> { command(["build"]) },
+    build_for: (target) -> { command(["build", "--target", target_name(target)]) },
+    check: (_) -> { command(["check"]) },
+    test: (_) -> { command(["test"]) },
+    test_for: (target) -> { command(["test", ..execution_flags(target, [])]) },
+    run: (_) -> { command(["run"]) },
+    run_with: (arguments) -> { command(["run", "--", ..arguments]) },
+    run_for: (target, arguments) -> {
+      command(["run", ..execution_flags(target, ["--", ..arguments])])
+    },
+    dev: (_) -> { command(["dev"]) },
+    format: (_) -> { command(["format"]) },
+    format_files: (files) -> { command(["format", ..files]) },
+    format_check: (files) -> { command(["format", "--check", ..files]) },
+    clean: (_) -> { command(["clean"]) },
+    update: (_) -> { command(["update"]) },
+    fix: (_) -> { command(["fix"]) },
+    deps: {
+      download: (_) -> { command(["deps", "download"]) },
+      list: (_) -> { command(["deps", "list"]) },
+      outdated: (_) -> { command(["deps", "outdated"]) },
+      tree: (_) -> { command(["deps", "tree"]) },
+      update: (_) -> { command(["deps", "update"]) }
+    },
+    docs: {build: (_) -> { command(["docs", "build"]) }},
+    export: {
+      erlang_shipment: (_) -> { command(["export", "erlang-shipment"]) },
+      package_interface: (_) -> { command(["export", "package-interface"]) },
+      package_interface_to: (output) -> { command(["export", "package-interface", "--out", output]) }
+    }
+  }
+}
+
+let defaults = {program: "gleam", directory: ".", environment: []}
+let in_directory = (directory) -> { configure({directory, ..defaults}) }
+let {
+  command, version, help, new, add, add_dev, remove, build, build_for, check,
+  test, test_for, run, run_with, run_for, dev, format, format_files, format_check,
+  clean, update, fix, deps, docs, export
+} = configure(defaults)
+
+{
+  configure, defaults, in_directory, describe_error,
+  command, version, help, new, add, add_dev, remove, build, build_for, check,
+  test, test_for, run, run_with, run_for, dev, format, format_files, format_check,
+  clean, update, fix, deps, docs, export
+}

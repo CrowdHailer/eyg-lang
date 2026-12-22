@@ -1,0 +1,160 @@
+// Run with `eyg script dark/gleam/test.eyg` from the repository root.
+// Use the local aok until expect.exec is published.
+let aok = import "../../eyg_packages/aok/source/index.eyg"
+let {assert, expect} = aok
+let gleam = import "./index.eyg"
+
+let cwd = expect.cwd((_) -> { Ok("/project") })
+let exits = (arguments, exit, output) -> {
+  expect.exec((command) -> {
+    let _ = assert.equal_string("gleam", command.program)
+    let _ = assert.equal_string("/project", command.directory)
+    let _ = assert.equal([], command.environment)
+    let _ = assert.equal(arguments, command.arguments)
+    Ok({exit, output})
+  })
+}
+
+let check_command = (arguments, run) -> {
+  let returned = expect.run(run, [cwd, exits(arguments, 0, "done")])
+  let _ = assert.equal(Ok("done"), returned)
+  {}
+}
+
+let tests = [
+  {
+    name: "version needs no configuration and returns just the version number",
+    test: (_) -> {
+      let returned = expect.run((_) -> { gleam.version({}) }, [
+        cwd, exits(["--version"], 0, "gleam 1.19.2\r\n")
+      ])
+      let _ = assert.equal(Ok("1.19.2"), returned)
+      {}
+    }
+  },
+  {
+    name: "commands use the project's default target and runtime",
+    test: (_) -> {
+      let _ = check_command(["build"], gleam.build)
+      let _ = check_command(["check"], gleam.check)
+      let _ = check_command(["test"], gleam.test)
+      let _ = check_command(["run"], gleam.run)
+      check_command(["dev"], gleam.dev)
+    }
+  },
+  {
+    name: "a missing working directory prevents execution",
+    test: (_) -> {
+      let returned = expect.run(gleam.build, [expect.cwd((_) -> { Error({}) })])
+      let _ = assert.equal(Error(NotStarted("could not determine the current working directory")), returned)
+      {}
+    }
+  },
+  {
+    name: "a relative directory is resolved from the shell when the command runs",
+    test: (_) -> {
+      let project = gleam.in_directory("app")
+      let returned = expect.run(project.check, [cwd, expect.exec((command) -> {
+        Ok({exit: 0, output: command.directory})
+      })])
+      let _ = assert.equal(Ok("/project/app"), returned)
+      {}
+    }
+  },
+  {
+    name: "an explicit directory, program and environment work without CWD",
+    test: (_) -> {
+      let environment = [{key: "MODE", value: "test"}]
+      let project = gleam.configure({program: "/opt/bin/gleam", directory: "/app", environment})
+      let _ = expect.run(project.build, [expect.exec((command) -> {
+        let _ = assert.equal_string("/opt/bin/gleam", command.program)
+        let _ = assert.equal_string("/app", command.directory)
+        let _ = assert.equal(environment, command.environment)
+        let _ = assert.equal(["build"], command.arguments)
+        Ok({exit: 0, output: ""})
+      })])
+      {}
+    }
+  },
+  {
+    name: "a nonzero exit preserves the status and output",
+    test: (_) -> {
+      let returned = expect.run(gleam.test, [cwd, exits(["test"], 1, "1 failure")])
+      let reason = assert.error(returned)
+      let _ = assert.equal(Failed({exit: 1, output: "1 failure"}), reason)
+      let _ = assert.equal_string("gleam exited with 1\n1 failure", gleam.describe_error(reason))
+      {}
+    }
+  },
+  {
+    name: "version preserves a startup failure",
+    test: (_) -> {
+      let returned = expect.run(gleam.version, [cwd, expect.exec((_) -> { Error("missing executable") })])
+      let reason = assert.error(returned)
+      let _ = assert.equal(NotStarted("missing executable"), reason)
+      let _ = assert.equal_string("gleam could not be run: missing executable", gleam.describe_error(reason))
+      {}
+    }
+  },
+  {
+    name: "explicit targets and runtimes only add supported flags",
+    test: (_) -> {
+      let _ = check_command(["test", "--target", "erlang"], (_) -> { gleam.test_for(Erlang({})) })
+      let _ = check_command(["build", "--target", "javascript"], (_) -> { gleam.build_for(Node({})) })
+      let _ = check_command(["test", "--target", "javascript", "--runtime", "bun"], (_) -> { gleam.test_for(Bun({})) })
+      check_command(["test", "--target", "javascript", "--runtime", "deno"], (_) -> { gleam.test_for(Deno({})) })
+    }
+  },
+  {
+    name: "run separates program arguments from gleam flags",
+    test: (_) -> {
+      let _ = check_command(["run", "--", "--help"], (_) -> { gleam.run_with(["--help"]) })
+      check_command(["run", "--target", "javascript", "--runtime", "nodejs", "--", "--help", "b"], (_) -> {
+        gleam.run_for(Node({}), ["--help", "b"])
+      })
+    }
+  },
+  {
+    name: "project commands accept their CLI arguments directly",
+    test: (_) -> {
+      let _ = check_command(["--help"], gleam.help)
+      let _ = check_command(["new", "app"], (_) -> { gleam.new("app") })
+      let _ = check_command(["add", "gleam_json", "lustre"], (_) -> { gleam.add(["gleam_json", "lustre"]) })
+      let _ = check_command(["add", "--dev", "gleeunit"], (_) -> { gleam.add_dev(["gleeunit"]) })
+      let _ = check_command(["remove", "lustre"], (_) -> { gleam.remove(["lustre"]) })
+      let _ = check_command(["format"], gleam.format)
+      let _ = check_command(["format", "src", "test"], (_) -> { gleam.format_files(["src", "test"]) })
+      let _ = check_command(["format", "--check", "src"], (_) -> { gleam.format_check(["src"]) })
+      let _ = check_command(["clean"], gleam.clean)
+      let _ = check_command(["update"], gleam.update)
+      let _ = check_command(["fix"], gleam.fix)
+      check_command(["build", "--warnings-as-errors"], (_) -> { gleam.command(["build", "--warnings-as-errors"]) })
+    }
+  },
+  {
+    name: "nested commands follow Gleam's subcommands",
+    test: (_) -> {
+      let _ = check_command(["deps", "download"], gleam.deps.download)
+      let _ = check_command(["deps", "list"], gleam.deps.list)
+      let _ = check_command(["deps", "outdated"], gleam.deps.outdated)
+      let _ = check_command(["deps", "tree"], gleam.deps.tree)
+      let _ = check_command(["deps", "update"], gleam.deps.update)
+      let _ = check_command(["docs", "build"], gleam.docs.build)
+      let _ = check_command(["export", "erlang-shipment"], gleam.export.erlang_shipment)
+      let _ = check_command(["export", "package-interface"], gleam.export.package_interface)
+      check_command(["export", "package-interface", "--out", "api.json"], (_) -> {
+        gleam.export.package_interface_to("api.json")
+      })
+    }
+  }
+]
+
+{
+  tests,
+  script: (_) -> {
+    match !equal(aok.all(tests).failed, 0) {
+      True(_) -> { 0 }
+      False(_) -> { 1 }
+    }
+  }
+}
