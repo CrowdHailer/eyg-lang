@@ -1,0 +1,70 @@
+// The CLI installs Browser for one callback. The runtime owns every child
+// and temporary directory as a fallback even if this continuation is lost.
+let session = import "./session.eyg"
+let files = import "./files.eyg"
+let check = match { Ok(value) -> { value } Error(reason) -> { !never(perform Abort(reason)) } }
+let env = (name, fallback) -> {
+  match perform Env(name) { Some(value) -> { value } None(_) -> { fallback } }
+}
+let setup = (dir) -> {
+  let _ = check(perform MakeDirectory(!string_append(dir, "/uploads")))
+  let _ = check(perform MakeDirectory(!string_append(dir, "/downloads")))
+  let path = env("PATH", "/usr/bin:/bin")
+  let proxy = check(perform Spawn({
+    program: env("EYG_EGRESS", "eyg-egress"), arguments: [], directory: dir,
+    inherit_environment: False({}), pipes: [],
+    environment: [{key: "PATH", value: path}, {key: "EYG_BROWSER_PROXY", value: env("EYG_BROWSER_PROXY", "")}]
+  }))
+  handle Abort((reason, _) -> {
+    let _ = perform ProcessStop(proxy)
+    !never(perform Abort(reason))
+  }, (_) -> {
+    let line = check(perform ProcessRead({process: proxy, fd: 1, until: 10, timeout: 5000, limit: 128}))
+    let endpoint = match !string_from_binary(line) {
+      Ok(text) -> { text }
+      Error(_) -> { !never(perform Abort("Invalid egress endpoint")) }
+    }
+    let state = session.start({dir, path, proxy: endpoint, program: env("EYG_CHROMIUM", "chromium")})
+    {dir, proxy, state}
+  })
+}
+let start = (_) -> {
+  match perform TemporaryDirectory({}) {
+    Error(reason) -> { Error(reason) }
+    Ok(dir) -> {
+      handle Abort((reason, _) -> {
+        let _ = perform DiscardTemporaryDirectory(dir)
+        Error(reason)
+      }, (_) -> { Ok(setup(dir)) })
+    }
+  }
+}
+let run = (computation) -> {
+  let respond = (command, resume, previous) -> {
+    let ready = match previous { Fresh(_) -> { start({}) } | (ready) -> { ready } }
+    match ready {
+      Error(reason) -> { resume(Error(reason))(Error(reason)) }
+      Ok({dir, proxy, state}) -> {
+        let result = handle BrowserFile((op, k) -> { k(files(dir, op)) }, (_) -> { session.step(state, command) })
+        resume(result.answer)(Ok({dir, proxy, state: result.state}))
+      }
+    }
+  }
+  handle Browser(respond, (_) -> {
+    let result = handle Abort((reason, _) -> { Error(reason) }, (_) -> { Ok(computation({})) })
+    let finish = (previous) -> {
+      let _ = match previous {
+        Ok({dir, proxy, state}) -> {
+          let _ = session.close(state)
+          let _ = perform ProcessStop(proxy)
+          let _ = perform DiscardTemporaryDirectory(dir)
+          {}
+        }
+        | (_) -> { {} }
+      }
+      match result { Ok(value) -> { value } Error(reason) -> { !never(perform Abort(reason)) } }
+    }
+    finish
+  })(Fresh({}))
+}
+{run}

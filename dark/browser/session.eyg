@@ -1,0 +1,260 @@
+// Shared by the CLI and Cloud. Keep state as data between commands.
+let json = import "../../eyg_packages/json/index.eyg"
+let chromium = import "../chromium/index.eyg"
+let actions = import "./actions.eyg"
+let tree = import "./tree.eyg"
+let evaluate = import "./evaluation.eyg"
+let d = json.decode
+let e = json.encode
+let fail = (reason) -> { !never(perform Abort(reason)) }
+let check = match { Ok(v) -> { v } Error(reason) -> { fail(reason) } }
+let cat = (parts) -> { !list_fold(parts, "", (s, acc) -> { !string_append(acc, s) }) }
+let decode = (raw, decoder) -> { check(chromium.decode(check(raw), decoder)) }
+let field = (key, value) -> { e.object([e.field(key, e.string(value))]) }
+let empty = {text: "", refs: [], tabs: [], file: {name: "", content: !string_to_binary("")}}
+let connect = (process) -> { chromium.connect(process, 12000, 6291456) }
+let tab = (browser, id) -> {
+  let create = browser.command("Target.createTarget", field("url", "about:blank"))
+  let target = decode(create, d.object(d.field("targetId", d.string)))
+  let params = e.object([e.field("targetId", e.string(target)), e.field("flatten", "true")])
+  let attached = browser.command("Target.attachToTarget", params)
+  let session = decode(attached, d.object(d.field("sessionId", d.string)))
+  {id, target, session, rows: [], targets: [], document: {id: "", loader: ""}}
+}
+let downloads = (driver, dir, behavior) -> {
+  let params = e.object([
+    e.field("behavior", e.string(behavior)),
+    e.field("downloadPath", e.string(dir))
+  ])
+  check(driver.command("Browser.setDownloadBehavior", params))
+}
+let start = ({dir, path, proxy, program}) -> {
+  let process = check(chromium.launch({
+    program, directory: dir, inherit_environment: False({}),
+    environment: [{key: "HOME", value: dir}, {key: "TMPDIR", value: dir}, {key: "PATH", value: path}],
+    arguments: [
+      "--headless", "--log-level=3", "--no-first-run", "--no-startup-window",
+      "--disable-dev-shm-usage", "--disable-background-networking",
+      "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+      !string_append("--proxy-server=", proxy), "--proxy-bypass-list=<-loopback>",
+      !string_append("--user-data-dir=", dir), "--window-size=1280,720"
+    ]
+  }))
+  let browser = connect(process)
+  handle Abort((reason, _) -> {
+    let _ = browser.stop({})
+    !never(perform Abort(reason))
+  }, (_) -> {
+    let _ = downloads(browser, dir, "deny")
+    {process, dir, current: 1, next: 2, tabs: [tab(browser, 1)], remaining: 200}
+  })
+}
+let close = (state) -> { perform ProcessStop(state.process) }
+let get = (state, id) -> {
+  let found = !list_fold(state.tabs, Error("Unknown browser tab"), (item, found) -> {
+    match !equal(item.id, id) { True(_) -> { Ok(item) } False(_) -> { found } }
+  })
+  check(found)
+}
+let without = (items, id) -> {
+  let reversed = !list_fold(items, [], (item, rest) -> {
+    match !equal(item.id, id) { True(_) -> { rest } False(_) -> { [item, ..rest] } }
+  })
+  !list_fold(reversed, [], (item, rest) -> { [item, ..rest] })
+}
+let target_command = (browser, method, item) -> {
+  check(browser.command(method, field("targetId", item.target)))
+}
+let switch = (browser, item) -> { target_command(browser, "Target.activateTarget", item) }
+let metadata = d.object(d.field("targetInfo", d.object((fields) -> {
+  {url: d.field("url", d.string, fields), title: d.field("title", d.string, fields)}
+})))
+let info = (browser, item) -> {
+  let raw = target_command(browser, "Target.getTargetInfo", item)
+  let _ = match !int_compare(!binary_size(!string_to_binary(raw)), 65536) {
+    Gt(_) -> { fail("Page metadata exceeds 64 KiB") }
+    | (_) -> { {} }
+  }
+  let {url, title} = check(chromium.decode(raw, metadata))
+  {tab: item.id, url, title}
+}
+let web = (url) -> {
+  let lower = !string_lowercase(url)
+  let host = match !string_split_once(lower, "://") {
+    Error(_) -> { fail("Expected an absolute HTTP or HTTPS URL") }
+    Ok({pre, post}) -> {
+      let _ = match !equal(pre, "http") {
+        True(_) -> { {} }
+        False(_) -> {
+          match !equal(pre, "https") {
+            True(_) -> { {} }
+            False(_) -> { fail("Browser requires an HTTP or HTTPS URL") }
+          }
+        }
+      }
+      !string_split(!string_split(!string_split(post, "/").head, "?").head, "#").head
+    }
+  }
+  let _ = match !string_split_once(host, "@") {
+    Ok(_) -> { fail("Browser URLs cannot contain credentials") }
+    Error(_) -> { {} }
+  }
+  let _ = !list_fold(["localhost", ".localhost", ".local", ".internal"], {}, (suffix, _) -> {
+    match !string_ends_with(host, suffix) {
+      True(_) -> { fail("Browser requires a public hostname") }
+      False(_) -> { {} }
+    }
+  })
+  url
+}
+// Wait for the main document's DOMContentLoaded event, even if it arrived
+// before Page.navigate replied. Same-document navigations have no loader.
+let loaded = (loader, event) -> {
+  let details = d.object((fields) -> {
+    {name: d.field("name", d.string, fields), loader: d.field("loaderId", d.string, fields)}
+  })
+  let method = json.parse(event, d.object(d.field("method", d.string)))
+  match !equal(method, Ok("Page.lifecycleEvent")) {
+    False(_) -> { False({}) }
+    True(_) -> {
+      let expected = Ok({name: "DOMContentLoaded", loader})
+      !equal(json.parse(event, d.object(d.field("params", details))), expected)
+    }
+  }
+}
+let navigate = (browser, item, url) -> {
+  let params = field("url", web(url))
+  let driver = browser.session(item.session)
+  let _ = check(driver.command("Page.enable", "{}"))
+  let _ = check(driver.command("Page.setLifecycleEventsEnabled", "{\"enabled\":true}"))
+  let deadline = !int_add(perform Now({}), 12000)
+  let result = handle Abort((reason, _) -> { Error(reason) }, (_) -> {
+    let {raw, events} = check(driver.exchange("Page.navigate", params))
+    let _ = match chromium.decode(raw, d.object(d.field("errorText", d.string))) {
+      Ok(reason) -> { fail(reason) }
+      Error(_) -> { {} }
+    }
+    let _ = match chromium.decode(raw, d.object(d.field("loaderId", d.string))) {
+      Error(_) -> { {} }
+      Ok(loader) -> {
+        let wait = !fix((again, pending) -> {
+          let {event, rest} = match !list_pop(pending) {
+            Ok({head, tail}) -> { {event: head, rest: tail} }
+            Error(_) -> { {event: check(driver.read(deadline)), rest: []} }
+          }
+          match loaded(loader, event) { True(_) -> { {} } False(_) -> { again(rest) } }
+        })
+        wait(events)
+      }
+    }
+    Ok({})
+  })
+  let _ = driver.command("Page.disable", "{}")
+  let _ = check(result)
+  let _ = web(info(browser, item).url)
+  {}
+}
+
+let run = (state, command) -> {
+  let browser = connect(state.process)
+  let current = get(state, state.current)
+  let driver = browser.session(current.session)
+  let done = (state, view) -> {
+    let {tab, title, url} = info(browser, get(state, state.current))
+    let {text, refs, tabs, file} = view
+    {state, answer: Ok({tab, title, url, text, refs, tabs, file})}
+  }
+  match command {
+    Navigate(url) -> { let _ = navigate(browser, current, url) done(state, empty) }
+    PageInfo(_) -> { done(state, empty) }
+    ReadTree(mode) -> {
+      let document = actions.frame(driver)
+      let previous = match !equal(current.document, document) {
+        True(_) -> { current.rows }
+        False(_) -> { [] }
+      }
+      let raw = check(driver.command("Accessibility.getFullAXTree", "{}"))
+      let prefix = cat([document.id, "-", document.loader, "-"])
+      let {rows, targets, text, refs} = tree.read(raw, mode, prefix, previous)
+      let updated = {rows, targets, document, ..current}
+      let tabs = [updated, ..without(state.tabs, state.current)]
+      done({tabs, ..state}, {text, refs, ..empty})
+    }
+    Evaluate(code) -> {
+      let _ = web(info(browser, current).url)
+      let params = e.object([e.field("expression", e.string(code)), e.field("returnByValue", "true"), e.field("awaitPromise", "true"), e.field("timeout", "12000")])
+      let text = evaluate(check(driver.command("Runtime.evaluate", params)))
+      done(state, {text, ..empty})
+    }
+    Screenshot(_) -> {
+      let encoded = decode(driver.command("Page.captureScreenshot", "{}"), d.object(d.field("data", d.string)))
+      let file = check(perform BrowserFile(Screenshot(encoded)))
+      done(state, {file, ..empty})
+    }
+    Download(target) -> {
+      // Keep delayed downloads from earlier clicks out of this command.
+      let folder = check(perform BrowserFile(PrepareDownload(state.remaining)))
+      let _ = downloads(browser, folder.name, "allow")
+      let result = handle Abort((reason, _) -> { Error(reason) }, (_) -> {
+        let _ = actions.act(driver, current, Click(target))
+        perform BrowserFile(Download(state.remaining))
+      })
+      let _ = downloads(browser, state.dir, "deny")
+      let file = check(result)
+      done(state, {file, ..empty})
+    }
+    NewTab(url) -> {
+      let _ = web(url)
+      let count = !list_fold(state.tabs, 0, (_, acc) -> { !int_add(acc, 1) })
+      let _ = match !equal(count, 8) { True(_) -> { fail("Browser tab limit reached") } False(_) -> { {} } }
+      let item = tab(browser, state.next)
+      let opened = handle Abort((reason, _) -> { Error(reason) }, (_) -> { Ok(navigate(browser, item, url)) })
+      let _ = match opened {
+        Ok(_) -> { {} }
+        Error(reason) -> {
+          let _ = target_command(browser, "Target.closeTarget", item)
+          let _ = switch(browser, current)
+          fail(reason)
+        }
+      }
+      let tabs = [item, ..state.tabs]
+      done({tabs, current: item.id, next: !int_add(item.id, 1), ..state}, empty)
+    }
+    Tabs(_) -> {
+      let tabs = !list_fold(state.tabs, [], (item, tabs) -> {
+        [info(browser, item), ..tabs]
+      })
+      done(state, {tabs, ..empty})
+    }
+    SwitchTab(id) -> {
+      let _ = switch(browser, get(state, id))
+      done({current: id, ..state}, empty)
+    }
+    CloseTab(id) -> {
+      let tabs = without(state.tabs, id)
+      let next = match !list_pop(tabs) {
+        Error(_) -> { fail("Cannot close the last tab") }
+        Ok({head}) -> { match !equal(state.current, id) { True(_) -> { head } False(_) -> { current } } }
+      }
+      let _ = target_command(browser, "Target.closeTarget", get(state, id))
+      let _ = switch(browser, next)
+      done({tabs, current: next.id, ..state}, empty)
+    }
+    | (action) -> {
+      let _ = actions.act(driver, current, action)
+      done(state, empty)
+    }
+  }
+}
+let step = (state, command) -> {
+  match !equal(state.remaining, 0) {
+    True(_) -> { {state, answer: Error("Browser action limit reached")} }
+    False(_) -> {
+      let state = {remaining: !int_subtract(state.remaining, 1), ..state}
+      handle Abort((reason, _) -> { {state, answer: Error(reason)} }, (_) -> {
+        run(state, command)
+      })
+    }
+  }
+}
+{start, step, close}

@@ -1,0 +1,199 @@
+// Chromium returns the accessibility nodes in breadth-first order. Keep that
+// order and take references only from IDs supplied by Chromium, never labels.
+let json = import "../../eyg_packages/json/index.eyg"
+let d = json.decode
+let cat = (parts) -> { !list_fold(parts, "", (part, acc) -> { !string_append(acc, part) }) }
+let reverse = (items) -> { !list_fold(items, [], (item, acc) -> { [item, ..acc] }) }
+// One pass through DecodeJSON events. A node is at depth 3 in result.nodes.
+// Ignore deeper AX metadata such as the sources used to compute a label.
+let invalid = (_) -> { !never(perform Abort("Expected accessibility nodes")) }
+let inside = (kind, events) -> {
+  match !list_pop(events) {
+    Error(_) -> { invalid({}) }
+    Ok({head, tail}) -> {
+      match !equal(head.term, kind) {
+        True(_) -> { {value: tail, rest: []} }
+        False(_) -> { invalid({}) }
+      }
+    }
+  }
+}
+let pick = (field, key, value, fallback) -> {
+  match !equal(field, key) { True(_) -> { value } False(_) -> { fallback } }
+}
+let empty = {role: "", name: "", value: "", id: 0, ignored: False({})}
+let step = (event, acc) -> {
+  match !int_compare(event.depth, 5) {
+    Gt(_) -> { acc }
+    Eq(_) -> {
+      match event.term {
+        Field(key) -> { {is_value: !equal(key, "value"), ..acc} }
+        String(s) -> {
+          match acc.is_value {
+            False(_) -> { acc }
+            True(_) -> {
+              let node = {
+                role: pick(acc.field, "role", s, acc.node.role),
+                name: pick(acc.field, "name", s, acc.node.name),
+                value: pick(acc.field, "value", s, acc.node.value),
+                ..acc.node
+              }
+              {node, ..acc}
+            }
+          }
+        }
+        | (_) -> { acc }
+      }
+    }
+    Lt(_) -> {
+      match !int_compare(event.depth, 3) {
+        Lt(_) -> { !never(perform End(acc)) }
+        Eq(_) -> { {nodes: [acc.node, ..acc.nodes], node: empty, ..acc} }
+        Gt(_) -> {
+          match event.term {
+            Field(key) -> { {field: key, ..acc} }
+            Integer(n) -> { {node: {id: pick(acc.field, "backendDOMNodeId", n, acc.node.id), ..acc.node}, ..acc} }
+            True(_) -> { {node: {ignored: pick(acc.field, "ignored", True({}), acc.node.ignored), ..acc.node}, ..acc} }
+            | (_) -> { acc }
+          }
+        }
+      }
+    }
+  }
+}
+let response = (events) -> {
+  let object = inside(Object({}))
+  let body = d.field("result", object, object(events).value)
+  let array = d.field("nodes", inside(Array({})), body)
+  let initial = {node: empty, nodes: [], field: "", is_value: False({})}
+  let state = handle End((acc, _) -> { acc }, (_) -> { !list_fold(array, initial, step) })
+  {value: reverse([state.node, ..state.nodes]), rest: []}
+}
+
+let interactive = (role) -> {
+  let roles = "|button|link|textbox|searchbox|checkbox|radio|combobox|listbox|option|menuitem|menuitemcheckbox|menuitemradio|slider|spinbutton|switch|tab|treeitem|scrollbar|"
+  match !string_split_once(roles, cat(["|", role, "|"])) {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}
+let quote = (text) -> {
+  match !equal(text, "") { True(_) -> { "" } False(_) -> { !string_append(" ", json.encode.string(text)) } }
+}
+let marker = "[Tree truncated at 64 KiB]"
+let append = (text, line) -> {
+  match !equal(text, "") { True(_) -> { line } False(_) -> { cat([text, "\n", line]) } }
+}
+// Reserve room for the marker and a newline. Count UTF-8 bytes, not characters.
+let size = (line) -> { !int_add(!binary_size(!string_to_binary(line)), 1) }
+let budget = !int_subtract(65536, size(marker))
+let any = (flags) -> {
+  !list_fold(flags, False({}), (flag, found) -> { match flag { True(_) -> { flag } False(_) -> { found } } })
+}
+let collect = (nodes, prefix) -> {
+  let initial = {rows: [], bytes: 0, truncated: False({}), missing: 2147483648}
+  !list_fold(nodes, initial, ({id, ignored, role, name, value}, acc) -> {
+    let anonymous = !equal({role, name}, {role: "generic", name: ""})
+    match any([acc.truncated, ignored, anonymous, !equal(role, "none"), !equal(role, "InlineTextBox"), !equal(role, "")]) {
+      True(_) -> { acc }
+      False(_) -> {
+        let description = cat([role, quote(name), quote(value)])
+        let key = match !equal(id, 0) { True(_) -> { acc.missing } False(_) -> { id } }
+        let ref = match !int_compare(id, 0) { Gt(_) -> { cat([prefix, !int_to_string(id)]) } | (_) -> { "" } }
+        let suffix = match !equal(ref, "") { True(_) -> { "" } False(_) -> { cat([" [ref=", ref, "]"]) } }
+        let line = !string_append(description, suffix)
+        let bytes = !int_add(acc.bytes, size(line))
+        let row = {key, line, target: {ref, role, name, description}}
+        match !int_compare(bytes, budget) {
+          Gt(_) -> { {truncated: True({}), ..acc} }
+          | (_) -> { {rows: [row, ..acc.rows], bytes, missing: !int_add(acc.missing, 1), ..acc} }
+        }
+      }
+    }
+  })
+}
+
+// Index by successive low bits of the backend DOM ID. A new prefix changes
+// the reference shown to the user, but doesn't count as a change to the page.
+let split = (key) -> {
+  let half = match !int_divide(key, 2) { Ok(n) -> { n } Error(_) -> { 0 } }
+  {half, even: !equal(key, !int_multiply(half, 2))}
+}
+let index = !fix((build, rows) -> {
+  match !list_pop(rows) {
+    Error(_) -> { (_, _) -> { False({}) } }
+    Ok({head, tail}) -> {
+      let parts = !list_fold(tail, {left: [], right: []}, (row, parts) -> {
+        let {half, even} = split(row.key)
+        let row = {key: half, ..row}
+        match even {
+          True(_) -> { {left: [row, ..parts.left], ..parts} }
+          False(_) -> { {right: [row, ..parts.right], ..parts} }
+        }
+      })
+      let left = build(parts.left)
+      let right = build(parts.right)
+      let contains = (key, description) -> {
+        match !equal(key, head.key) {
+          True(_) -> { !equal(description, head.target.description) }
+          False(_) -> {
+            let {half, even} = split(key)
+            match even { True(_) -> { left(half, description) } False(_) -> { right(half, description) } }
+          }
+        }
+      }
+      contains
+    }
+  }
+})
+
+let render = (rows, prefix, hide, initial) -> {
+  !list_fold(rows, initial, (row, acc) -> {
+    let {ref} = row.target
+    match hide(row) {
+      True(_) -> { acc }
+      False(_) -> {
+        let line = !string_append(prefix, row.line)
+        let bytes = !int_add(acc.bytes, size(line))
+        match !int_compare(bytes, budget) {
+          Gt(_) -> { {truncated: True({}), ..acc} }
+          | (_) -> {
+            let text = append(acc.text, line)
+            match any([!equal(prefix, "- "), !equal(ref, "")]) {
+              True(_) -> { {text, bytes, ..acc} }
+              False(_) -> {
+                let targets = [{ref, node: row.key}, ..acc.targets]
+                {text, bytes, refs: [row.target, ..acc.refs], targets, ..acc}
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+}
+let unchanged = (rows) -> {
+  let contains = index(rows)
+  let test = (row) -> { contains(row.key, row.target.description) }
+  test
+}
+let read = (raw, mode, prefix, previous) -> {
+  let nodes = match json.parse(raw, response) {
+    Ok(nodes) -> { nodes }
+    Error(reason) -> { !never(perform Abort(!string_append("Invalid accessibility tree: ", reason))) }
+  }
+  let snapshot = collect(nodes, prefix)
+  let rows = reverse(snapshot.rows)
+  let initial = {text: "", refs: [], targets: [], bytes: 0, truncated: snapshot.truncated}
+  let view = match mode {
+    Full(_) -> { render(rows, "", (_) -> { False({}) }, initial) }
+    Interactive(_) -> { render(rows, "", (row) -> { !equal(interactive(row.target.role), False({})) }, initial) }
+    Changes(_) -> {
+      let removed = render(previous, "- ", unchanged(rows), initial)
+      render(rows, "+ ", unchanged(previous), removed)
+    }
+  }
+  let text = match view.truncated { False(_) -> { view.text } True(_) -> { append(view.text, marker) } }
+  {text, refs: reverse(view.refs), rows, targets: reverse(view.targets)}
+}
+{read}

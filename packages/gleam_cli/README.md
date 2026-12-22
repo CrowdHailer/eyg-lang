@@ -125,6 +125,12 @@ printf 'perform StandardOut("hello")' | eyg run -
 ```
 
 
+### Automate a local browser
+
+Use the [EYG Browser handler](../../dark/browser/README.md) to keep a local
+Chromium session across commands, or use [Chromium](../../dark/chromium/README.md)
+to send DevTools commands over a private pipe.
+
 ### Compile inline source
 
 The `compile` command also accepts inline source.

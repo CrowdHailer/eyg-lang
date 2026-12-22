@@ -1,0 +1,85 @@
+// Run with the offline fixture in packages/egress/integration.
+let browser = import "./index.eyg"
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let require = (label, result) -> {
+  match result {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort(label)) }
+  }
+}
+let expect = (label, actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(label)) }
+  }
+}
+let denied = (label) -> { match {
+  Error(_) -> { {} }
+  Ok(_) -> { !never(perform Abort(!string_append("Expected browser error for ", label))) }
+}
+}
+let url = "http://1.1.1.1/"
+let evaluate = (code) -> { check(perform Browser(Evaluate(code))).text }
+let run = (_) -> {
+  let page = check(perform Browser(Navigate(url)))
+  let _ = expect("page metadata", page.title, "Order")
+  let _ = denied("Evaluate")(perform Browser(Evaluate("'x'.repeat(70000)")))
+  let _ = expect("evaluation recovered", evaluate("document.title = 'Order', 0"), "0")
+  let _ = check(perform Browser(WaitFor(Css("#customer"))))
+  let _ = check(perform Browser(ReadTree(Full({}))))
+  let tree = check(perform Browser(ReadTree(Interactive({}))))
+  let button = require("missing button", !list_pop(tree.refs)).head
+  let _ = expect("button name", button.name, "Order")
+  let _ = expect("button role", button.role, "button")
+  let _ = check(perform Browser(Fill({target: Css("#customer"), text: "Sa"})))
+  let _ = check(perform Browser(Type("m!")))
+  let _ = check(perform Browser(Press("Backspace")))
+  let _ = check(perform Browser(Select({target: Css("select"), value: "Pear"})))
+  let _ = perform Sleep(10)
+  let _ = check(perform Browser(Click(Ref(button.ref))))
+  let changes = check(perform Browser(ReadTree(Changes({}))))
+  let _ = require("missing order confirmation", !string_split_once(changes.text, "Sam chose Pear"))
+  let _ = expect("single click", evaluate("[customer.value, window.count]"), "[\"Sam\",1]")
+  let _ = check(perform Browser(ClickAt({x: 500, y: 400})))
+  let _ = check(perform Browser(Scroll({x: 0, y: 10})))
+  let file = check(perform Browser(Download(Css("a")))).file
+  let _ = expect("filename", file.name, "binary.dat")
+  let again = check(perform Browser(Download(Css("a")))).file
+  let _ = expect("second download", again, file)
+  let _ = expect("download bytes", file.content, !binary_from_integers([0, 255, 1]))
+  let _ = denied("Fill")(perform Browser(Fill({target: Css("#upload"), text: "arbitrary text"})))
+  let _ = expect("file field unchanged", evaluate("upload.files.length"), "0")
+  let _ = denied("Upload")(perform Browser(Upload({target: Css("#customer"), name: file.name, content: file.content})))
+  let _ = expect("private path hidden", evaluate("customer.value"), "\"Sam\"")
+  let _ = denied("Upload")(perform Browser(Upload({target: Css("#upload"), name: "../invalid", content: file.content})))
+  let _ = check(perform Browser(Upload({target: Css("#upload"), name: file.name, content: file.content})))
+  let _ = expect("uploaded bytes", evaluate("upload.files[0].arrayBuffer().then(b => [...new Uint8Array(b)])"), "[0,255,1]")
+  let shot = check(perform Browser(Screenshot({}))).file
+  let _ = expect("screenshot name", shot.name, "screenshot.png")
+  let _ = expect("png data", !int_compare(!binary_size(shot.content), 100), Gt({}))
+  let _ = evaluate("localStorage.test = 'shared'")
+  let other = check(perform Browser(NewTab(url)))
+  let _ = expect("storage shared", evaluate("localStorage.test"), "\"shared\"")
+  let tabs = check(perform Browser(Tabs({}))).tabs
+  let _ = expect("first tab", require("missing tab", !list_pop(tabs)).head.tab, page.tab)
+  let _ = denied("Click")(perform Browser(Click(Ref(button.ref))))
+  let _ = check(perform Browser(SwitchTab(page.tab)))
+  let _ = check(perform Browser(CloseTab(other.tab)))
+  let _ = denied("Navigate")(perform Browser(Navigate("http://localhost/")))
+  let _ = expect("recover from errors", check(perform Browser(PageInfo({}))).url, page.url)
+  expect("original document", evaluate("window.count"), "1")
+}
+
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let _ = browser.run(run)
+  browser.run((_) -> {
+    let _ = check(perform Browser(Navigate(url)))
+    expect("fresh storage", evaluate("localStorage.test"), "null")
+  })
+})

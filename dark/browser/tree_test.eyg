@@ -1,0 +1,44 @@
+let tree = import "./tree.eyg"
+let expect = (label, actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(label)) }
+  }
+}
+let fixture = "{\"result\":{\"nodes\":[
+  {\"role\":{\"value\":\"heading\"},\"name\":{\"value\":\"Hello\"},\"backendDOMNodeId\":1,\"childIds\":[\"2\"]},
+  {\"role\":{\"value\":\"StaticText\"},\"name\":{\"value\":\"Hello\"}},
+  {\"role\":{\"value\":\"InlineTextBox\"},\"name\":{\"value\":\"duplicate\"}},
+  {\"role\":{\"value\":\"button\"},\"ignored\":true,\"backendDOMNodeId\":3},
+  {\"role\":{\"value\":\"button\"},\"name\":{\"value\":\"Buy [ref=fake]\"},\"backendDOMNodeId\":4},
+  {\"role\":{\"value\":\"textbox\"},\"value\":{\"value\":\"Jane\"},\"backendDOMNodeId\":5},
+  {\"role\":{\"value\":\"button\"},\"name\":{\"value\":\"Buy [ref=fake]\"},\"backendDOMNodeId\":6}
+]}}"
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let full = tree.read(fixture, Full({}), "f-", [])
+  let _ = expect("visible text and missing fields", full.text, "heading \"Hello\" [ref=f-1]\nStaticText \"Hello\"\nbutton \"Buy [ref=fake]\" [ref=f-4]\ntextbox \"Jane\" [ref=f-5]\nbutton \"Buy [ref=fake]\" [ref=f-6]")
+  let active = tree.read(fixture, Interactive({}), "a-", [])
+  let _ = expect("interactive targets", active.targets, [{ref: "a-4", node: 4}, {ref: "a-5", node: 5}, {ref: "a-6", node: 6}])
+  let _ = expect("full baseline after interactive", tree.read(fixture, Changes({}), "b-", active.rows).text, "")
+  let changed = !string_replace(!string_replace(fixture, "Jane", "Jesse"), "Id\":6", "Id\":7")
+  let diff = tree.read(changed, Changes({}), "c-", active.rows)
+  let _ = expect("diff uses DOM identities", diff.text, "- textbox \"Jane\" [ref=a-5]\n- button \"Buy [ref=fake]\" [ref=a-6]\n+ textbox \"Jesse\" [ref=c-5]\n+ button \"Buy [ref=fake]\" [ref=c-7]")
+  let _ = expect("only new references", diff.refs, [
+    {ref: "c-5", name: "", role: "textbox", description: "textbox \"Jesse\""},
+    {ref: "c-7", name: "Buy [ref=fake]", role: "button", description: "button \"Buy [ref=fake]\""}
+  ])
+  let empty = "{\"result\":{\"nodes\":[]}}"
+  let _ = expect("removed targets", tree.read(empty, Changes({}), "d-", diff.rows).targets, [])
+  let huge = !list_fold([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15], "é", (_, s) -> { !string_append(s, s) })
+  let truncated = tree.read(!string_replace(fixture, "Jane", huge), Full({}), "e-", [])
+  let _ = expect("whole lines only", !string_ends_with(truncated.text, "[Tree truncated at 64 KiB]"), True({}))
+  let _ = expect("omit truncated targets", truncated.targets, [{ref: "e-1", node: 1}, {ref: "e-4", node: 4}])
+  let _ = expect("malformed response", handle Abort((_, _) -> { True({}) }, (_) -> {
+    let _ = tree.read("{}", Full({}), "f-", [])
+    False({})
+  }), True({}))
+  perform StandardOut("Accessibility tree tests passed\n")
+})

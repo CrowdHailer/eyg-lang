@@ -1,0 +1,102 @@
+// Paths are private to the host. Browser commands exchange names and bytes.
+let fail = (reason) -> { !never(perform Abort(reason)) }
+let check = match { Ok(value) -> { value } Error(reason) -> { fail(reason) } }
+let limit = (size) -> {
+  match !int_compare(size, 4194304) { Gt(_) -> { fail("Browser file exceeds 4 MiB") } | (_) -> { {} } }
+}
+let path = (directory, name) -> {
+  let invalid = (_) -> { fail("Expected a file name without a path") }
+  let _ = !list_fold(["", ".", ".."], {}, (bad, _) -> {
+    match !equal(name, bad) { True(_) -> { invalid({}) } False(_) -> { {} } }
+  })
+  let _ = !binary_fold(!string_to_binary(name), {}, (byte, _) -> {
+    match !int_compare(byte, 32) {
+      Lt(_) -> { invalid({}) }
+      | (_) -> {
+        !list_fold([47, 92, 127], {}, (bad, _) -> {
+          match !equal(byte, bad) { True(_) -> { invalid({}) } False(_) -> { {} } }
+        })
+      }
+    }
+  })
+  !string_append(directory, !string_append("/", name))
+}
+let take = (file, name) -> {
+  let result = perform ReadFile({path: file, offset: 0, limit: 4194305})
+  let _ = check(perform DeleteFile(file))
+  let content = check(result)
+  let _ = limit(!binary_size(content))
+  {name, content}
+}
+let download = (dir) -> {
+  let deadline = !int_add(perform Now({}), 12000)
+  let poll = !fix((again, _) -> {
+    let files = check(perform ReadDirectory(dir))
+    let ready = !list_fold(files, None({}), ({name, type}, found) -> {
+      match type {
+        Directory(_) -> { found }
+        File({size}) -> {
+          let temporary = match !string_starts_with(name, ".org.chromium.Chromium.") {
+            True(_) -> { True({}) }
+            False(_) -> { !string_ends_with(name, ".crdownload") }
+          }
+          match temporary {
+            True(_) -> { found }
+            False(_) -> { Some({name, size}) }
+          }
+        }
+      }
+    })
+    match ready {
+      Some({name, size}) -> {
+        let file = path(dir, name)
+        match !int_compare(size, 4194304) {
+          Gt(_) -> { let _ = perform DeleteFile(file) fail("Browser file exceeds 4 MiB") }
+          | (_) -> { take(file, name) }
+        }
+      }
+      None(_) -> {
+        match !int_compare(perform Now({}), deadline) {
+          Lt(_) -> { let _ = perform Sleep(100) again({}) }
+          | (_) -> { fail("Download timed out") }
+        }
+      }
+    }
+  })
+  poll({})
+}
+let screenshot = (dir, encoded) -> {
+  let input = !string_append(dir, "/screenshot.b64")
+  let output = !string_append(dir, "/screenshot.png")
+  let _ = check(perform WriteFile({path: input, contents: !string_to_binary(encoded)}))
+  let result = perform Exec({
+    program: "openssl", arguments: ["base64", "-d", "-A", "-in", "screenshot.b64", "-out", "screenshot.png"],
+    directory: dir, environment: []
+  })
+  let _ = check(perform DeleteFile(input))
+  match !equal(check(result).exit, 0) {
+    True(_) -> { take(output, "screenshot.png") }
+    False(_) -> { let _ = perform DeleteFile(output) fail("Could not decode screenshot") }
+  }
+}
+let run = (dir, operation) -> {
+  let folder = (id) -> { path(!string_append(dir, "/downloads"), !int_to_string(id)) }
+  handle Abort((reason, _) -> { Error(reason) }, (_) -> {
+    match operation {
+      Upload({name, content}) -> {
+        let file = path(!string_append(dir, "/uploads"), name)
+        let _ = limit(!binary_size(content))
+        let _ = check(perform WriteFile({path: file, contents: content}))
+        Ok({name: file, content: !string_to_binary("")})
+      }
+      PrepareDownload(id) -> {
+        let name = folder(id)
+        let _ = check(perform MakeDirectory(name))
+        Ok({name, content: !string_to_binary("")})
+      }
+      Download(id) -> { Ok(download(folder(id))) }
+      Screenshot(encoded) -> { Ok(screenshot(dir, encoded)) }
+    }
+  })
+}
+run
