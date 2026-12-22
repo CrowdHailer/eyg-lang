@@ -12,10 +12,12 @@ import gleam/result
 import gleam/time/timestamp
 import input
 import kryptos/eddsa
+import loam/exec
 import loam/internal/crypto
 import midas/effect
 import shellout
 import simplifile
+import touch_grass/exec as exec_effect
 import untethered/keypair
 
 pub type Metadata {
@@ -34,6 +36,8 @@ pub type Effect(a) {
   Cwd(fn(Result(String, String)) -> Effect(a))
   DeleteFile(String, fn(Result(Nil, simplifile.FileError)) -> Effect(a))
   Env(String, fn(Option(String)) -> Effect(a))
+  /// Run a program on the host, see `loam/exec`.
+  Exec(exec_effect.Input, fn(Result(exec_effect.Output, String)) -> Effect(a))
   Exit(Int)
   FileInfo(String, fn(Result(Metadata, simplifile.FileError)) -> Effect(a))
   Fetch(
@@ -82,6 +86,10 @@ pub fn delete_file(path) {
 
 pub fn env(name) {
   Env(name, Done)
+}
+
+pub fn exec(input) {
+  Exec(input, Done)
 }
 
 pub fn exit(status) {
@@ -187,6 +195,7 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
     DeleteFile(path, resume) ->
       DeleteFile(path, fn(result) { then(resume(result), func) })
     Env(name, resume) -> Env(name, fn(value) { then(resume(value), func) })
+    Exec(input, resume) -> Exec(input, fn(value) { then(resume(value), func) })
     FileInfo(path, resume) ->
       FileInfo(path, fn(result) { then(resume(result), func) })
     Now(resume) -> Now(fn(value) { then(resume(value), func) })
@@ -287,6 +296,7 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
       run(resume(simplifile.append_bits(path, bytes)))
     DeleteFile(path, resume) -> run(resume(simplifile.delete(path)))
     Env(name, resume) -> run(resume(envoy.get(name) |> option.from_result))
+    Exec(input, resume) -> run(resume(exec.run(input)))
     FileInfo(path, resume) -> {
       let result =
         simplifile.file_info(path)

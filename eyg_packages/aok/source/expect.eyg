@@ -29,6 +29,10 @@ let env = {label: "Env", wrap: Env, unwrap: match {
   Env(value) -> { Ok(value) }
   | (_) -> { Error({}) }
 }}
+let exec = {label: "Exec", wrap: Exec, unwrap: match {
+  Exec(value) -> { Ok(value) }
+  | (_) -> { Error({}) }
+}}
 let exit = {label: "Exit", wrap: Exit, unwrap: match {
   Exit(value) -> { Ok(value) }
   | (_) -> { Error({}) }
@@ -121,6 +125,7 @@ let with_computer = (computation) -> {
   let computation = (_) -> {
     handle Exit((lift, _resume) -> { relay(exit, lift, (outcome) -> { outcome }) }, computation)
   }
+  let computation = (_) -> { handle Exec(relay(exec), computation) }
   let computation = (_) -> { handle Env(relay(env), computation) }
   let computation = (_) -> { handle DeleteFile(relay(delete_file), computation) }
   let computation = (_) -> { handle CWD(relay(cwd), computation) }
@@ -156,6 +161,7 @@ let run = (program, expected) -> {
   cwd: expected(cwd),
   delete_file: expected(delete_file),
   env: expected(env),
+  exec: expected(exec),
   exit: expected(exit),
   fetch: expected(fetch),
   flip: expected(flip),

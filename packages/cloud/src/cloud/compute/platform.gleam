@@ -16,6 +16,7 @@ import touch_grass/cryptography/hash
 import touch_grass/cryptography/sign
 import touch_grass/decode_json
 import touch_grass/env
+import touch_grass/exec
 import touch_grass/eyg_parse
 import touch_grass/file_system/append_file
 import touch_grass/file_system/read_directory
@@ -78,6 +79,8 @@ pub fn perform(effect: computer.Effect, from) {
     computer.DecodeJson(bytes) -> decode_json(bytes)
     computer.DeleteFile(path:) -> delete_file(path, from)
     computer.Env(name:) -> Secret(name)
+    // Only the CLI can run programs.
+    computer.Exec(_) -> Resume(exec.encode(Error("Exec is unavailable")))
     // Should this terminal have an exit code?
     computer.Exit(status: _) -> Unimplemented
     computer.EygParse(source:) -> eyg_parse(source)

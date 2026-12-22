@@ -32,6 +32,7 @@ import simplifile
 import touch_grass/cryptography/hash
 import touch_grass/decode_json
 import touch_grass/env
+import touch_grass/exec
 import touch_grass/fetch
 import touch_grass/file_system/append_file
 import touch_grass/file_system/delete_file
@@ -259,6 +260,7 @@ fn perform_effect(effect, label, state: State, root, emit) {
       at_path(path, mfs.delete(root, _))
       |> change(state, root, delete_file.encode)
     computer.Env(name:) -> #(get_env(name, state.secrets), root)
+    computer.Exec(_) -> #(Ok(exec.encode(Error("Exec is unavailable"))), root)
     computer.Fetch(request) -> #(fetch(request), root)
     computer.Flip -> #(flip(), root)
     computer.Hash(input) -> #(hash(input), root)

@@ -221,6 +221,28 @@ match perform Env("HOME") {
 ```
 
 Argument is `String` (the variable name). Returns `Option(String)`.
+### `Exec`
+
+Run a program on the host and wait for it to finish.
+The arguments are given to the program directly, there is no shell.
+
+```eyg
+match perform Exec({
+  program: "gleam",
+  arguments: ["test"],
+  directory: ".",
+  environment: []
+}) {
+  Ok({exit, output}) -> { exit }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+- `directory` is resolved like a file system path.
+- `environment` is merged with existing environment
+
+Returns `Result({exit: Int, output: String}, String)`.
+A program that runs returns `Ok`, `Error` means it could not be started.
 
 ## Network
 

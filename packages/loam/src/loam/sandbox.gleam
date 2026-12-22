@@ -5,6 +5,7 @@
 ////   `stdout_text` and `stderr_text` preserve exact stream text and newlines.
 //// - Key generation uses real randomness, so generated keys vary between runs.
 //// - The clock defaults to Unix time zero; random results require explicit fixtures.
+//// - No programs can be run unless they are supplied with `with_programs`.
 
 import filepath
 import gleam/dict.{type Dict}
@@ -18,6 +19,7 @@ import loam/sandbox/fs
 import loam/system
 import midas/effect
 import simplifile
+import touch_grass/exec
 import touch_grass/file_system
 
 pub type Sandbox(a) {
@@ -30,6 +32,7 @@ pub type Sandbox(a) {
     environment: Dict(String, String),
     now: Int,
     random_values: List(Int),
+    programs: fn(exec.Input) -> Result(exec.Output, String),
     file_system: fs.Entry,
     network_state: a,
     network: fn(request.Request(BitArray), a) ->
@@ -48,6 +51,9 @@ pub fn sandbox() -> Sandbox(Nil) {
     environment: dict.new(),
     now: 0,
     random_values: [],
+    programs: fn(input: exec.Input) {
+      Error("program not found: " <> input.program)
+    },
     file_system: fs.directory([]),
     network_state: Nil,
     network: fn(_, _) { #(Error(effect.NetworkError("None provided")), Nil) },
@@ -78,6 +84,14 @@ pub fn with_random_values(
   values: List(Int),
 ) -> Sandbox(a) {
   Sandbox(..sandbox, random_values: values)
+}
+
+/// Answer `Exec` effects, the function is given the program as requested.
+pub fn with_programs(
+  sandbox: Sandbox(a),
+  programs: fn(exec.Input) -> Result(exec.Output, String),
+) -> Sandbox(a) {
+  Sandbox(..sandbox, programs:)
 }
 
 /// This sets the CWD as is, it ignores the current cwd
@@ -192,6 +206,7 @@ pub fn run(
         resume(dict.get(sandbox.environment, name) |> option.from_result),
         sandbox,
       )
+    system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {
       let assert [value, ..rest] = sandbox.random_values

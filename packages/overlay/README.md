@@ -46,6 +46,7 @@ let policy = {
   cwd: Pass,
   delete_file: Pass,
   env: Pass,
+  exec: (_) -> { Mock(Error("Running programs is disabled")) },
   exit: Pass,
   fetch: Pass,
   flip: Pass,

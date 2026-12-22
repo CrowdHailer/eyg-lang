@@ -99,6 +99,7 @@ let deny_all = {
   cwd: (_) -> { Mock(Error({})) },
   delete_file: refuse("delete_file"),
   env: (_) -> { Mock(None({})) },
+  exec: refuse("exec"),
   exit: pass,
   fetch: refuse("fetch"),
   flip: pass,
@@ -114,7 +115,8 @@ let deny_all = {
   write_file: refuse("write_file")
 }
 
-// Allow every effect except StandardIn, which would read the input meant for the chat.
+// Allow every effect except StandardIn, which would read the input meant for the chat,
+// and Exec, as a program can read and write anything the user can, secret files included.
 // Reading secret files is still denied.
 let allow_all = {
   append_file: pass,

@@ -10,6 +10,23 @@ let must_abort = (check) -> {
 
 [
   {
+    name: "exec is answered by its expectation",
+    test: (_) -> {
+      let program = (_) -> {
+        perform Exec({program: "gleam", arguments: ["test"], directory: ".", environment: []})
+      }
+      let returned = expect.run(program, [
+        expect.exec((command) -> {
+          let _ = assert.equal_string("gleam", command.program)
+          let _ = assert.equal(["test"], command.arguments)
+          Ok({exit: 0, output: "passed"})
+        })
+      ])
+      let _ = assert.equal(Ok({exit: 0, output: "passed"}), returned)
+      {}
+    }
+  },
+  {
     name: "pure test with no expected effects",
     test: (_) -> {
       let returned = expect.run((_) -> { !int_add(2, 1) }, [])

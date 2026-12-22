@@ -18,6 +18,7 @@ import touch_grass/cryptography/hash
 import touch_grass/cryptography/sign
 import touch_grass/decode_json
 import touch_grass/env
+import touch_grass/exec
 import touch_grass/eyg_parse
 import touch_grass/fetch
 import touch_grass/file_system/append_file
@@ -63,6 +64,7 @@ pub fn extrinsic(
     computer.DeleteFile(path) ->
       system.map(delete_file(origin, path), delete_file.encode)
     computer.Env(name) -> system.map(system.env(name), env.encode)
+    computer.Exec(input) -> system.map(exec(origin, input), exec.encode)
     computer.Exit(status) -> system.Exit(status)
     computer.EygParse(code) ->
       system.Done(source.parse(code, origin) |> eyg_parse.encode)
@@ -100,6 +102,16 @@ pub fn extrinsic(
     computer.WriteFile(input) ->
       system.map(write_file(origin, input), write_file.encode)
   }
+}
+
+/// Run a program in a directory relative to the source.
+pub fn exec(origin: source.Origin, input: exec.Input) {
+  use directory <- system.then(source_io.resolve_filepath(
+    origin,
+    input.directory,
+  ))
+  use directory <- system.try(directory)
+  system.exec(exec.Input(..input, directory:))
 }
 
 pub fn make_directory(origin: source.Origin, path: String) {

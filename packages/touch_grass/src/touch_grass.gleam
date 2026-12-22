@@ -9,6 +9,7 @@ import touch_grass/cryptography/sign
 import touch_grass/decode_json
 import touch_grass/download
 import touch_grass/env
+import touch_grass/exec
 import touch_grass/exit
 import touch_grass/eyg_parse
 import touch_grass/fetch
@@ -91,6 +92,10 @@ pub fn download() -> Interface(download.Input, a) {
 
 pub fn env() -> Interface(String, a) {
   Interface(env.label, env.lift(), env.lower(), env.decode)
+}
+
+pub fn exec() -> Interface(exec.Input, a) {
+  Interface(exec.label, exec.lift(), exec.lower(), exec.decode)
 }
 
 pub fn exit() -> Interface(Int, a) {

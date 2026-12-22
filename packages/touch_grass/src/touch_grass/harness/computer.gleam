@@ -11,6 +11,7 @@ import touch_grass as tg
 import touch_grass/cryptography/create_key
 import touch_grass/cryptography/hash
 import touch_grass/cryptography/sign
+import touch_grass/exec
 import touch_grass/file_system/append_file
 import touch_grass/file_system/read_file
 import touch_grass/file_system/write_file
@@ -29,6 +30,7 @@ pub type Effect {
   DecodeJson(BitArray)
   DeleteFile(path: String)
   Env(name: String)
+  Exec(exec.Input)
   Exit(status: Int)
   EygParse(source: String)
   Fetch(Request(BitArray))
@@ -63,6 +65,7 @@ pub fn effects() -> interface.Harness(Effect, meta) {
     tg.decode_json() |> tg.map(DecodeJson),
     tg.delete_file() |> tg.map(DeleteFile),
     tg.env() |> tg.map(Env),
+    tg.exec() |> tg.map(Exec),
     tg.exit() |> tg.map(Exit),
     tg.eyg_parse() |> tg.map(EygParse),
     tg.fetch() |> tg.map(Fetch),
@@ -96,6 +99,7 @@ const rule_mapping = [
   #("DecodeJSON", policy.Unchecked),
   #("DeleteFile", policy.PolicyField("delete_file")),
   #("Env", policy.PolicyField("env")),
+  #("Exec", policy.PolicyField("exec")),
   #("Exit", policy.PolicyField("exit")),
   #("EYGParse", policy.Unchecked),
   #("Fetch", policy.PolicyField("fetch")),
