@@ -21,6 +21,7 @@ import midas/effect
 import simplifile
 import touch_grass/exec
 import touch_grass/file_system
+import touch_grass/process
 
 pub type Sandbox(a) {
   Sandbox(
@@ -33,6 +34,7 @@ pub type Sandbox(a) {
     now: Int,
     random_values: List(Int),
     programs: fn(exec.Input) -> Result(exec.Output, String),
+    processes: fn(process.Request) -> Result(process.Response, String),
     file_system: fs.Entry,
     network_state: a,
     network: fn(request.Request(BitArray), a) ->
@@ -54,6 +56,7 @@ pub fn sandbox() -> Sandbox(Nil) {
     programs: fn(input: exec.Input) {
       Error("program not found: " <> input.program)
     },
+    processes: fn(_) { Error("No process handler supplied") },
     file_system: fs.directory([]),
     network_state: Nil,
     network: fn(_, _) { #(Error(effect.NetworkError("None provided")), Nil) },
@@ -92,6 +95,14 @@ pub fn with_programs(
   programs: fn(exec.Input) -> Result(exec.Output, String),
 ) -> Sandbox(a) {
   Sandbox(..sandbox, programs:)
+}
+
+/// Answer process effects without launching any host programs.
+pub fn with_processes(
+  sandbox: Sandbox(a),
+  handler: fn(process.Request) -> Result(process.Response, String),
+) -> Sandbox(a) {
+  Sandbox(..sandbox, processes: handler)
 }
 
 /// This sets the CWD as is, it ignores the current cwd
@@ -206,6 +217,8 @@ pub fn run(
         resume(dict.get(sandbox.environment, name) |> option.from_result),
         sandbox,
       )
+    system.Process(input, resume) ->
+      run(resume(sandbox.processes(input)), sandbox)
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {

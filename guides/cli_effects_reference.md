@@ -244,6 +244,75 @@ match perform Exec({
 Returns `Result({exit: Int, output: String}, String)`.
 A program that runs returns `Ok`, `Error` means it could not be started.
 
+### `Spawn`, `ProcessRead`, `ProcessWrite` and `ProcessStop`
+
+Use these effects when you need to exchange messages while a program is
+running. For instance, this script starts `cat`, sends one line, reads
+its echo and stops it. Run this from the CLI using `eyg run`.
+
+```eyg
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let process = check(perform Spawn({
+    program: "/bin/cat",
+    arguments: [],
+    directory: ".",
+    environment: [],
+    inherit_environment: False({}),
+    pipes: []
+  }))
+  let _ = check(perform ProcessWrite({
+    process, fd: 0, content: !string_to_binary("hello\n")
+  }))
+  let bytes = check(perform ProcessRead({
+    process, fd: 1, until: 10, timeout: 2000, limit: 1024
+  }))
+  let _ = check(perform ProcessStop(process))
+  match !string_from_binary(bytes) {
+    Ok(text) -> { perform StandardOut(text) }
+    Error(_) -> { perform StandardError("Expected UTF-8") }
+  }
+})
+```
+
+- `Spawn` uses the same program, argument and path rules as `Exec`. Set
+  `inherit_environment` to `False({})` to supply only the given variables.
+  `Ok(process)` holds an opaque string handle valid within the current run.
+- By default EYG writes to stdin (0) and reads stdout (1) and stderr (2)
+  separately. Use `pipes: [{fd: 3, read: False({})}, {fd: 4, read: True({})}]`
+  to write to descriptor 3 and read from 4. Each extra descriptor from 3
+  through 31 may be requested once.
+- `ProcessWrite` sends the supplied binary bytes unchanged. Include any
+  delimiters required by the child. On success it returns `Ok({})`.
+- `ProcessRead` waits up to `timeout` milliseconds for the byte `until`.
+  It returns `Ok(Binary)` excluding the delimiter and keeps any following
+  bytes for the next call. An incomplete frame at EOF, timeout or a frame
+  above `limit` bytes returns `Error(reason)`. Each pipe buffers up to
+  8 MiB, including delimiters. Draining continues after overflow, but the
+  reader then reports an error.
+- `ProcessStop(process)` stops the child, invalidates the handle and returns
+  `Ok({})`. On Unix the runtime terminates the entire child process group.
+  An invalid handle or pipe direction returns `Error(reason)`.
+
+### `TemporaryDirectory` and `DiscardTemporaryDirectory`
+
+`perform TemporaryDirectory({})` creates a private directory and returns
+`Ok(path)` or `Error(reason)`. `perform DiscardTemporaryDirectory(path)`
+removes that directory and its contents immediately. The runtime accepts
+only paths it created in this run.
+
+The CLI owns spawned processes and temporary directories until the run
+finishes. It stops remaining children before removing their directories,
+including on a handled interrupt, an execution failure or `Exit`. These
+effects run with your user permissions. They are available to local scripts
+and excluded from the default agent and Cloud box harnesses.
+
 ## Network
 
 ### `Fetch`

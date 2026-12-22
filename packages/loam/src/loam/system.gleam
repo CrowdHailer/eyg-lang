@@ -14,10 +14,12 @@ import input
 import kryptos/eddsa
 import loam/exec
 import loam/internal/crypto
+import loam/internal/process as child
 import midas/effect
 import shellout
 import simplifile
 import touch_grass/exec as exec_effect
+import touch_grass/process
 import untethered/keypair
 
 pub type Metadata {
@@ -38,6 +40,7 @@ pub type Effect(a) {
   Env(String, fn(Option(String)) -> Effect(a))
   /// Run a program on the host, see `loam/exec`.
   Exec(exec_effect.Input, fn(Result(exec_effect.Output, String)) -> Effect(a))
+  Process(process.Request, fn(Result(process.Response, String)) -> Effect(a))
   Exit(Int)
   FileInfo(String, fn(Result(Metadata, simplifile.FileError)) -> Effect(a))
   Fetch(
@@ -196,6 +199,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       DeleteFile(path, fn(result) { then(resume(result), func) })
     Env(name, resume) -> Env(name, fn(value) { then(resume(value), func) })
     Exec(input, resume) -> Exec(input, fn(value) { then(resume(value), func) })
+    Process(input, resume) ->
+      Process(input, fn(value) { then(resume(value), func) })
     FileInfo(path, resume) ->
       FileInfo(path, fn(result) { then(resume(result), func) })
     Now(resume) -> Now(fn(value) { then(resume(value), func) })
@@ -286,62 +291,76 @@ pub fn try(
 }
 
 pub fn run(effect: Effect(a)) -> Promise(a) {
+  use scope <- child.with_scope
+  run_loop(scope, effect)
+}
+
+fn run_loop(scope: child.Scope, effect: Effect(a)) -> Promise(a) {
   case effect {
     Done(value) -> promise.resolve(value)
     Exit(status) -> {
+      use Nil <- promise.await(child.close(scope))
       shellout.exit(status)
       panic as "the process did not stop"
     }
     AppendFileBits(path, bytes, resume) ->
-      run(resume(simplifile.append_bits(path, bytes)))
-    DeleteFile(path, resume) -> run(resume(simplifile.delete(path)))
-    Env(name, resume) -> run(resume(envoy.get(name) |> option.from_result))
-    Exec(input, resume) -> run(resume(exec.run(input)))
+      run_loop(scope, resume(simplifile.append_bits(path, bytes)))
+    DeleteFile(path, resume) -> run_loop(scope, resume(simplifile.delete(path)))
+    Env(name, resume) ->
+      run_loop(scope, resume(envoy.get(name) |> option.from_result))
+    Exec(input, resume) -> run_loop(scope, resume(exec.run(input)))
+    Process(input, resume) -> {
+      use answer <- promise.await(child.perform(scope, input))
+      run_loop(scope, resume(answer))
+    }
     FileInfo(path, resume) -> {
       let result =
         simplifile.file_info(path)
         |> result.map(fn(info) {
           Metadata(simplifile.file_info_type(info), info.size)
         })
-      run(resume(result))
+      run_loop(scope, resume(result))
     }
     Now(resume) -> {
       let #(seconds, nanos) =
         timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-      run(resume(seconds * 1000 + nanos / 1_000_000))
+      run_loop(scope, resume(seconds * 1000 + nanos / 1_000_000))
     }
-    Random(max, resume) -> run(resume(int.random(max)))
+    Random(max, resume) -> run_loop(scope, resume(int.random(max)))
     ReadFileRange(path, offset, limit, resume) -> {
       let result = case offset < 0 || limit < 0 {
         True -> Error(simplifile.Einval)
         False -> read_at_offset(path, offset, limit)
       }
-      run(resume(result))
+      run_loop(scope, resume(result))
     }
     WriteFileBits(path, bytes, resume) ->
-      run(resume(simplifile.write_bits(path, bytes)))
-    WriteStdout(text, resume) -> run(resume(io.print(text)))
-    WriteStderr(text, resume) -> run(resume(io.print_error(text)))
-    GenerateKey(resume) -> run(resume(crypto.generate_key()))
+      run_loop(scope, resume(simplifile.write_bits(path, bytes)))
+    WriteStdout(text, resume) -> run_loop(scope, resume(io.print(text)))
+    WriteStderr(text, resume) -> run_loop(scope, resume(io.print_error(text)))
+    GenerateKey(resume) -> run_loop(scope, resume(crypto.generate_key()))
     Fetch(request, resume) -> {
       use response <- promise.await(do_fetch(request))
-      run(resume(response))
+      run_loop(scope, resume(response))
     }
-    CreateDirectory(path, resume) -> run(resume(do_create_directory(path)))
-    Cwd(resume) -> run(resume(do_cwd()))
-    Hash(algorithm, bytes, resume) -> run(resume(do_hash(algorithm, bytes)))
-    ReadDirectory(path, resume) -> run(resume(simplifile.read_directory(path)))
-    ReadFile(path, resume) -> run(resume(do_read_file(path)))
+    CreateDirectory(path, resume) ->
+      run_loop(scope, resume(do_create_directory(path)))
+    Cwd(resume) -> run_loop(scope, resume(do_cwd()))
+    Hash(algorithm, bytes, resume) ->
+      run_loop(scope, resume(do_hash(algorithm, bytes)))
+    ReadDirectory(path, resume) ->
+      run_loop(scope, resume(simplifile.read_directory(path)))
+    ReadFile(path, resume) -> run_loop(scope, resume(do_read_file(path)))
     WriteFile(path, contents, resume) ->
-      run(resume(do_write_file(path, contents)))
+      run_loop(scope, resume(do_write_file(path, contents)))
     SetPermissions(path, permissions, resume) ->
-      run(resume(do_set_permissions(path, permissions)))
-    Stdin(resume) -> run(resume(read_stdin()))
-    Prompt(text, resume) -> run(resume(input.input(text)))
-    Stdout(text, resume) -> run(resume(io.println(text)))
+      run_loop(scope, resume(do_set_permissions(path, permissions)))
+    Stdin(resume) -> run_loop(scope, resume(read_stdin()))
+    Prompt(text, resume) -> run_loop(scope, resume(input.input(text)))
+    Stdout(text, resume) -> run_loop(scope, resume(io.println(text)))
     Wait(duration, resume) -> {
       use response <- promise.await(promise.wait(duration))
-      run(resume(response))
+      run_loop(scope, resume(response))
     }
   }
 }

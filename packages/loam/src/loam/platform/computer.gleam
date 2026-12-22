@@ -13,6 +13,7 @@ import loam/source as source_io
 import loam/system
 import midas/effect as host_effect
 import simplifile
+import touch_grass
 import touch_grass/cryptography/create_key
 import touch_grass/cryptography/hash
 import touch_grass/cryptography/sign
@@ -32,6 +33,7 @@ import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/now
+import touch_grass/process
 import touch_grass/random
 import touch_grass/sleep
 import touch_grass/source
@@ -48,6 +50,34 @@ pub fn cast(
 
 pub fn effects() -> interface.Harness(computer.Effect, meta) {
   computer.effects()
+}
+
+/// The CLI owns resources for the full duration of a run. Keep this
+/// extension out of the shared computer harness and policy-driven agents.
+pub fn cli_effects() {
+  list.append(
+    list.map(effects(), touch_grass.map(_, fn(input) { extrinsic(input, _) })),
+    list.map(
+      process.effects(),
+      touch_grass.map(_, fn(input) { child(input, _) }),
+    ),
+  )
+}
+
+fn child(input, origin) {
+  let run = fn(input) { system.Process(input, system.Done) }
+  let command = case input {
+    process.Spawn(command, inherit, pipes) -> {
+      use directory <- system.then(source_io.resolve_filepath(
+        origin,
+        command.directory,
+      ))
+      use directory <- system.try(directory)
+      run(process.Spawn(exec.Input(..command, directory:), inherit, pipes))
+    }
+    _ -> run(input)
+  }
+  system.map(command, process.encode)
 }
 
 pub fn extrinsic(

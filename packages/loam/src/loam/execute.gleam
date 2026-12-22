@@ -20,6 +20,7 @@ import loam/source as source_io
 import loam/system
 import multiformats/cid/v1
 import ogre/origin
+import touch_grass/interface
 import touch_grass/source
 
 pub type Module =
@@ -77,9 +78,9 @@ pub fn loop(
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
       use #(outcome, state) <- system.then(case reason {
         break.UnhandledEffect(label, lift) ->
-          case computer.cast(label, lift) {
+          case interface.cast(computer.cli_effects(), label, lift) {
             Ok(effect) -> {
-              use value <- system.map(computer.extrinsic(effect, meta.origin))
+              use value <- system.map(effect(meta.origin))
               #(
                 evaluation.then(
                   evaluation.await(resume_interpreter(value, env, k)),
