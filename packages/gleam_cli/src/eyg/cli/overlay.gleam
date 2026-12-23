@@ -346,33 +346,47 @@ pub fn check_and_execute(
   code: String,
   eyg_state: execute.State,
 ) -> system.Effect(#(Result(_, String), execute.State, List(String))) {
-  let input = source.Stdin
+  use started <- system.then(start(session, code, eyg_state))
+  case started {
+    Ok(work) -> {
+      use #(result, state) <- system.map(execute.loop(
+        work,
+        eyg_state,
+        expression.resume,
+      ))
+      let result = case result {
+        Ok(value) -> Ok(value)
+        Error(#(reason, location, _env, k)) ->
+          Error(execute.render_error(reason, location, k, session.cwd))
+      }
+      // "TODO capture logs with a pure middleware like apply policy",
+      #(result, state, [])
+    }
+    Error(reason) -> system.Done(#(Error(reason), eyg_state, []))
+  }
+}
 
-  case source.parse_input(code, input) {
+/// The code checked and started with the session's policy, it stops at the first effect the policy passes.
+pub fn start(
+  session: Session(harness_computer.Effect),
+  code: String,
+  eyg_state: execute.State,
+) {
+  case source.parse_input(code, source.Stdin) {
     Ok(source) -> {
-      use errors <- system.then(type_check(session, source, eyg_state))
+      use errors <- system.map(type_check(session, source, eyg_state))
       case errors {
         [] -> {
           let scope = [#("context", session.context.value)]
-
-          let work =
-            block.execute(source, scope)
-            |> evaluation.await
-            |> policy.apply_policy(session.policy, session.cwd)
-            |> execute.loop(eyg_state, expression.resume)
-          use #(result, state) <- system.map(work)
-          let result = case result {
-            Ok(value) -> Ok(value)
-            Error(#(reason, location, _env, k)) ->
-              Error(execute.render_error(reason, location, k, session.cwd))
-          }
-          // "TODO capture logs with a pure middleware like apply policy",
-          #(result, state, [])
+          block.execute(source, scope)
+          |> evaluation.await
+          |> policy.apply_policy(session.policy, session.cwd)
+          |> Ok
         }
-        _errors -> system.Done(#(Error("type error"), eyg_state, []))
+        _errors -> Error("type error")
       }
     }
-    Error(reason) -> system.Done(#(Error(reason), eyg_state, []))
+    Error(reason) -> system.Done(Error(reason))
   }
 }
 
