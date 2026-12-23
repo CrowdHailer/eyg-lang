@@ -4,6 +4,7 @@
 //// The code has no standard input and ends when it exits, rather than the TUI.
 
 import eyg/cli/overlay
+import eyg/cli/tui/policies
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
@@ -25,14 +26,15 @@ pub type Step {
   Returned(result: Result(String, String), state: execute.State)
 }
 
-pub fn run(
+pub fn run_with_policy(
   session: overlay.Session(harness.Effect),
   code: String,
   state: execute.State,
+  restricted: Bool,
 ) -> system.Effect(Step) {
   use started <- system.then(overlay.start(session, code, state))
   case started {
-    Ok(work) -> perform(work, session, state)
+    Ok(work) -> perform(work, session, state, restricted)
     Error(reason) -> system.Done(Returned(Error(reason), state))
   }
 }
@@ -41,6 +43,7 @@ fn perform(
   return: evaluation.Evaluation(Result(_, execute.Debug), _, source.Location),
   session: overlay.Session(_),
   state: execute.State,
+  restricted: Bool,
 ) -> system.Effect(Step) {
   case return {
     evaluation.Done(Ok(#(Some(value), _))) ->
@@ -54,10 +57,15 @@ fn perform(
       let continue = fn(value, state) {
         evaluation.await(expression.resume(value, env, k))
         |> evaluation.then(resume)
-        |> perform(session, state)
+        |> perform(session, state, restricted)
       }
       let fail = fn(reason, state) {
-        perform(resume(Error(#(reason, meta, env, k))), session, state)
+        perform(
+          resume(Error(#(reason, meta, env, k))),
+          session,
+          state,
+          restricted,
+        )
       }
       case reason {
         break.UnhandledEffect(label, lift) ->
@@ -77,8 +85,17 @@ fn perform(
               system.Done(Returned(Error(reason), state))
             }
             Ok(effect) -> {
-              use value <- system.then(computer.extrinsic(effect, meta.origin))
-              continue(value, state)
+              case restricted && !policies.allowed(session.cwd, effect) {
+                True ->
+                  system.Done(Returned(Error("Path denied by policy"), state))
+                False -> {
+                  use value <- system.then(computer.extrinsic(
+                    effect,
+                    meta.origin,
+                  ))
+                  continue(value, state)
+                }
+              }
             }
             Error(reason) -> fail(reason, state)
           }

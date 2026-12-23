@@ -6,9 +6,11 @@ import etui/span
 import etui/style
 import etui/widgets/paragraph
 import eyg/cli/tui/agent
+import eyg/cli/tui/profile
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import javascript/mutable_reference as reference
 import morph/terminal/textarea
 import overlay/chat
 import overlay/terminal
@@ -17,9 +19,10 @@ pub fn render(
   buf: buffer.Buffer,
   area: geometry.Rect,
   agent: Result(agent.Agent, String),
+  cache: Cache,
 ) -> buffer.Buffer {
   let assert [content, footer] =
-    geometry.split_v(area, [geometry.Fill, geometry.Length(1)])
+    geometry.split_v(area, [geometry.Fill, geometry.Length(2)])
   let width = content.size.width
   let #(log, drafted, scroll, hints) = case agent {
     Ok(agent) -> {
@@ -31,7 +34,7 @@ pub fn render(
         |> list.drop(int.max(0, cursor + 1 - height))
         |> list.take(height)
       #(
-        conversation(agent, width),
+        cached(cache, agent, width),
         prompted(drafted),
         agent.scroll,
         hints(agent.chat),
@@ -68,7 +71,10 @@ pub fn render(
   buf
   |> paragraph.render_styled(log_area, shown)
   |> paragraph.render_styled(draft_area, drafted)
-  |> paragraph.render_styled(footer, [dim(hints <> " · ctrl+q quit")])
+  |> paragraph.render_styled(footer, [
+    dim(identity(agent)),
+    dim(hints <> " · ctrl+q quit"),
+  ])
 }
 
 // The keys that do something now.
@@ -100,13 +106,45 @@ fn unconfigured(reason, width) {
   ])
 }
 
+pub opaque type Cache {
+  Cache(
+    reference.MutableReference(
+      option.Option(#(Int, agent.Agent, List(span.Line))),
+    ),
+  )
+}
+
+pub fn cache() {
+  Cache(reference.new(None))
+}
+
+fn cached(cache: Cache, agent: agent.Agent, width) {
+  let Cache(ref) = cache
+  case reference.get(ref) {
+    Some(#(w, old, lines))
+      if w == width
+      && old.chat == agent.chat
+      && old.logs == agent.logs
+      && old.notice == agent.notice
+      && old.performing == agent.performing
+      && old.ticks == agent.ticks
+      && old.streamed == agent.streamed
+    -> lines
+    _ -> {
+      let lines = conversation(agent, width)
+      let _ = reference.set(ref, Some(#(width, agent, lines)))
+      lines
+    }
+  }
+}
+
 fn conversation(agent: agent.Agent, width) {
   let chat = agent.chat
   let messages = chat.messages(chat)
   let welcome = case messages {
     [] -> [
       bold("EYG agent"),
-      dim("The agent runs EYG under the policy in .overlay.eyg."),
+      dim("The agent runs EYG under the active policy. Use /policy to switch."),
       dim("Press / for commands."),
     ]
     _ -> []
@@ -177,4 +215,33 @@ fn red() {
 
 fn yellow() {
   style.default_style() |> style.with_fg(style.Indexed(3))
+}
+
+fn usage(current: agent.Agent) {
+  let count = case current.usage.input + current.usage.output {
+    0 -> ""
+    _ ->
+      " · "
+      <> int.to_string(current.usage.input)
+      <> " in / "
+      <> int.to_string(current.usage.output)
+      <> " out"
+  }
+  case current.omitted {
+    0 -> count
+    n -> count <> " · " <> int.to_string(n) <> " omitted"
+  }
+}
+
+fn identity(agent: Result(agent.Agent, String)) {
+  case agent {
+    Ok(current) ->
+      current.policy_name
+      <> " · "
+      <> profile.label(current.profile, current.chat.llm)
+      <> " / "
+      <> current.chat.llm.model
+      <> usage(current)
+    Error(_) -> "No provider"
+  }
 }

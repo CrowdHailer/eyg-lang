@@ -67,25 +67,95 @@ Lines beginning with `/` are shell commands rather than EYG source:
 ### TUI
 
 `eyg tui` starts a chat with the agent.
-The agent is configured by `.overlay.eyg` in the working directory.
-The agent's code runs under the policy in that file.
+If a project has `.overlay.eyg`, press **y** only if you trust it to run with your full user permissions.
+The configuration runs before the agent policy applies. Any other key skips it.
+No project file is required. Without a trusted project file the TUI uses your preferred model,
+or opens the provider picker. Press Esc for local Ollama or to run `/connect`.
+The default policy then permits project reads. The shell runs your own code outside the agent policy.
+
+The TUI keeps conversations in memory only. Provider services may have their own retention policies.
 
 Enter sends a message, a message sent while the agent is working steers it.
 Tab sends a follow up, it waits until the agent would otherwise stop.
 Esc stops the agent, Ctrl+R asks again for a reply that failed and Page Up and Page Down scroll.
 
-Press `/` for commands, they are named after the CLI commands that do the same.
+Press `/` for commands.
 
 | Command    | Description |
 |------------|-------------|
 | `/overlay` | chat with the agent |
 | `/chat`    | the same as `/overlay` |
 | `/shell`   | write and run EYG in the structural shell |
+| `/connect` | choose a provider, enter a masked API key and switch to it, clearing chat |
+| `/provider` | choose a provider and clear conversation history. Project context still goes to the new provider |
+| `/model` | discover models or enter an exact model ID, keeping history |
+| `/check` | check access to the model list without a completion |
+| `/policy` | select read-only, project-write or the trusted project's custom policy |
+| `/clear` | cancel the turn, forget chat messages and reset usage |
 | `/quit`    | leave the TUI, the same as Ctrl+Q |
 
 Type the start of a command and Enter, or choose it with the arrow keys.
 In a message, `/` is only a command when the message is empty.
 In the shell, `/` is a command while navigating code.
+
+Switch settings when idle. Press Esc to discard a failed turn first.
+To grant project writes or restore custom gates, choose `allow` on the confirmation screen.
+Built-in policies exclude hidden paths, links, network requests, external programs and environment access.
+Project-write allows writing and appending files. Both profiles still permit standard output and time effects.
+Treat the gates as guardrails. They cannot isolate untrusted projects or prevent concurrent filesystem changes.
+
+### Provider profiles
+
+Run `eyg tui` in any directory. Choose `local` for Ollama on port 11434.
+For a hosted provider use `/connect`, choose `ollama`, `mistral`, `openai` or a named provider,
+then paste the key and press Enter. Use `/model` to select a model with tool support.
+The picker shows capabilities when advertised. `/check` tests list access only.
+
+The optional user file `~/.config/eyg/eyg.json` sets a default model with a `provider/model` identifier.
+A model chosen in the TUI lasts for that session.
+Use a separate provider ID for each OpenAI-compatible endpoint.
+Only use a key intended for that endpoint. Use HTTPS for remote endpoints.
+
+```json
+{
+  "model": "ollama/glm-5.4:cloud",
+  "providers": {
+    "local": { "model": "llama3.2" },
+    "acme": {
+      "settings": { "baseURL": "https://llm.example.org/v1" },
+      "model": "example-model"
+    }
+  },
+  "limits": { "contextBytes": 96000 },
+  "replayThinking": true
+}
+```
+
+Following [OpenCode's provider setup](https://opencode.ai/docs/providers/), credentials live separately.
+EYG writes API keys as plaintext to `~/.local/share/eyg/auth.json` with mode `0600`.
+The file maps each provider ID to an object with `type` set to `api` and a `key` string.
+The paths above are Linux defaults. EYG uses the OS configuration and data directories.
+It does not read OpenCode credentials or write keys to the project.
+A trusted `.overlay.eyg` can supply its own initial provider, context and custom policy.
+
+### Session limits
+
+The footer totals input and output tokens when supplied by the provider.
+Earlier complete turns drop from outbound requests first. They remain visible until you clear chat.
+Set `replayThinking` to false only if your provider accepts omission of prior reasoning.
+The TUI does not summarize or save old turns.
+
+| Key under `limits` | Default | Scope |
+| --- | ---: | --- |
+| `contextBytes` | 96000 | serialized request size |
+| `outputChars` | 16000 | per tool for logs and separately for the returned value, keeping both ends of long results |
+| `actionSeconds` | 120 | cooperative time limit for each tool or completion |
+| `idleMs` | 30000 | provider response inactivity |
+
+Three consecutive matching execution errors stop a run.
+Esc aborts the provider request and discards pending work.
+Synchronous code can block the timer and effects already started may finish.
+Truncated streams require explicit retry. The TUI retries HTTP 429, 502, 503 or 504 once before streaming if the wait is at most three seconds.
 
 ### Structural shell
 

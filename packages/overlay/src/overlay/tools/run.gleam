@@ -5,6 +5,7 @@ import castor
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import oas/generator/utils
 import overlay/llm/tool
@@ -12,12 +13,19 @@ import overlay/llm/tool
 pub const name: String = "run"
 
 pub const description: String =
-  "Run an EYG program with top-level effects, including filesystem effects to read and write source files.
-Returns the final value, StandardOut/StandardError output, and errors.
-Each tool call has a fresh local scope containing only variable `context`."
+  "Execute EYG source directly and return the final value or error."
 
 pub fn parameters() -> List(#(String, castor.Ref(castor.Schema), Bool)) {
-  [castor.field("code", castor.string())]
+  let assert castor.String(..) as schema = castor.string()
+  [
+    castor.field(
+      "code",
+      castor.String(
+        ..schema,
+        description: Some("Raw EYG source only, e.g. !int_add(2, 3)."),
+      ),
+    ),
+  ]
 }
 
 pub fn spec() -> tool.Tool {

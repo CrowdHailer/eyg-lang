@@ -26,7 +26,7 @@ The `.overlay.eyg` file returns a record with the following fields:
 - `llm` a record `{provider, model}` matching the `Llm` type in gleam module `overlay/llm/provider`.
   The providers in the CLI are `Ollama({origin: String, api_key: Option(String)})`,
   use `origin: "https://ollama.com"` for Ollama cloud or `"http://localhost:11434"` for a local server,
-  and `Mistral({api_key: String})`.
+  `Mistral({api_key: String})` and `OpenAI({base_url: String, api_key: String})` for Chat Completions endpoints.
 - `policy` A record of gate functions for the fields required by the host's effect rules.
 - `context` A record with at least the field `readme`. The readme content is added as context to the agent. The agent is able to access the context by the `context` variable in any programs it runs.
 

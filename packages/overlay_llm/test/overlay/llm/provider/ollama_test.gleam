@@ -1,5 +1,10 @@
+import gleam/bit_array
+import gleam/dict
 import gleam/http/response
+import gleam/string
+import overlay/llm/chat
 import overlay/llm/provider/ollama
+import overlay/llm/tool
 
 pub fn error_response_includes_body_test() {
   let response =
@@ -29,4 +34,22 @@ pub fn error_event_is_returned_as_content_test() {
       "{\"error\":\"model not found\"}\n":utf8,
     >>)
   assert completion.content == "Error: model not found"
+}
+
+pub fn native_tool_results_follow_call_order_test() {
+  let call = fn(name) { tool.Call("", tool.FunctionCall(name, dict.new())) }
+  let history = [
+    chat.AssistantMessage("", "", [call("first"), call("second")]),
+    chat.ToolResultMessage("", "one", []),
+    chat.ToolResultMessage("", "two", []),
+    chat.AssistantMessage("", "", [call("unused")]),
+    chat.UserMessage("new turn", []),
+    chat.ToolResultMessage("", "orphan", []),
+  ]
+  let request =
+    ollama.completion_request(ollama.local(), "demo", "", history, [])
+  let assert Ok(body) = bit_array.to_string(request.body)
+  let assert [_, first, second] = string.split(body, "\"tool_name\":")
+  assert string.starts_with(first, "\"first\"")
+  assert string.starts_with(second, "\"second\"")
 }

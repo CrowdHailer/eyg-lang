@@ -74,10 +74,24 @@ pub fn stream_completion_request(
 }
 
 fn chat_request_encode(model, system_prompt, messages, tools, stream) {
-  let messages = list.map(messages, message_encode)
+  // Native Ollama returns no call IDs. Results follow the call order.
+  let #(_, messages) =
+    list.map_fold(messages, [], fn(names, message) {
+      case message, names {
+        chat.AssistantMessage(tool_calls:, ..), _ -> #(
+          list.map(tool_calls, fn(call: tool.Call) { call.function.name }),
+          message_encode(message, ""),
+        )
+        chat.ToolResultMessage(..), [name, ..rest] -> #(
+          rest,
+          message_encode(message, name),
+        )
+        _, _ -> #([], message_encode(message, ""))
+      }
+    })
   let messages = case system_prompt {
     "" -> messages
-    prompt -> [json_message("system", prompt, [], [], ""), ..messages]
+    prompt -> [json_message("system", prompt, [], [], []), ..messages]
   }
   json.object([
     #("model", json.string(model)),
@@ -87,7 +101,7 @@ fn chat_request_encode(model, system_prompt, messages, tools, stream) {
   ])
 }
 
-fn message_encode(message: chat.Message(tool.Call)) {
+fn message_encode(message: chat.Message(tool.Call), tool_name) {
   let #(role, content, images, tool_calls, thinking) = case message {
     chat.UserMessage(text:, images:) -> #("user", text, images, [], "")
     chat.AssistantMessage(thinking:, text:, tool_calls:) -> {
@@ -101,19 +115,21 @@ fn message_encode(message: chat.Message(tool.Call)) {
       "",
     )
   }
-  json_message(role, content, images, tool_calls, thinking)
+  let extra = case tool_name, thinking {
+    "", "" -> []
+    "", text -> [#("thinking", json.string(text))]
+    name, _ -> [#("tool_name", json.string(name))]
+  }
+  json_message(role, content, images, tool_calls, extra)
 }
 
-fn json_message(role, content, images, tool_calls, thinking) {
+fn json_message(role, content, images, tool_calls, extra) {
   json.object([
     #("role", json.string(role)),
     #("content", json.string(content)),
     #("images", json.array(images, json.string)),
     #("tool_calls", json.array(tool_calls, tool_call_encode)),
-    ..case thinking {
-      "" -> []
-      _ -> [#("thinking", json.string(thinking))]
-    }
+    ..extra
   ])
 }
 

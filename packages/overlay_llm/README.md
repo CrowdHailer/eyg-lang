@@ -2,9 +2,20 @@
 
 A unified API for LLM chat completion across providers.
 
-Included providers are:
+Supported providers include
 - [Mistral](https://mistral.ai/)
 - [Ollama](https://ollama.com/)
+- OpenAI-compatible Chat Completions servers
+
+Build model discovery requests with `provider.models_request` and decode them with
+`provider.models_response`. For chat, use `provider.completion_request` or
+`provider.stream_completion_request`. `provider.bounded_request` enforces a byte
+budget without splitting tool exchanges.
+
+Pass each streaming response chunk to `stream.push`. Show interim text from
+`stream.completion` and check `stream.finish` at EOF before executing tools.
+The final stream includes provider-reported token counts. The host supplies
+the transport, credentials and cancellation.
 
 ## Development
 

@@ -22,7 +22,6 @@ import ogre/origin.{type Origin}
 import overlay/llm/chat
 import overlay/llm/tool
 import overlay/tools/run
-import touch_grass/http
 import touch_grass/interface
 
 /// Construct the system prompt for an agent
@@ -31,62 +30,31 @@ pub fn system_prompt(
   effects: List(interface.Interface(a, b)),
   readme: String,
 ) -> String {
-  let scheme = http.scheme_to_eyg(origin.scheme)
-  let host = v.String(origin.host)
-  let port = v.option(origin.port, v.Integer)
+  "Answer concisely in Djot. Show code only if requested.
+Call the external run tool to execute EYG. Example arguments:
+{\"code\":\"!int_add(2, 3)\"}
+Never call run inside EYG. Wait for the result.
+Each program starts with only context. Return the value directly.
+Use calls instead of infix operators, newlines instead of semicolons, and braces around every branch body:
+let double = (n) -> { !int_add(n, n) }
+double(21)
 
-  "You are an expert automation assistant.
-You help users by executing EYG scripts to interact with the users system.
-Do not guess language syntax, library functions, effect signatures, or external API contracts.
-Consult documentation and probe small examples before building on them.
-
-ALWAYS use djot syntax for your responses.
-DO NOT write code blocks in your responses unless explicitly asked.
-All code execution uses the 'run' tool.
-Every program has the variable context in scope, it is the module described in the Context section at the end of this prompt.
-Each run has a fresh local scope, bindings from earlier calls are not retained. 
-Returned values and output from StandardOut and StandardError are included in the tool result.
-Large tool results are truncated with an explicit marker.
- 
-To fetch a guide run the following script.
-ALWAYS fetch the EYG syntax guide before writing scripts
-
-```eyg
-let request = {
-  method: GET({}),
-  scheme: " <> simple_debug.inspect(scheme) <> ",
-  host: " <> simple_debug.inspect(host) <> ",
-  port: " <> simple_debug.inspect(port) <> ",
-  path: \"/guides/eyg-syntax-guide.md\",
-  query: None({}),
-  headers: [],
-  body: !string_to_binary(\"\")
+Read UTF-8:
+match perform ReadFile({path: \"file.txt\", offset: 0, limit: 4096}) {
+  Ok(bytes) -> { match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(_) -> { \"decode error\" }
+  } }
+  Error(reason) -> { reason }
 }
-match perform Fetch(request) {
-  Ok({body}) -> {
-    match !string_from_binary(body) {
-      Ok(text) -> { text }
-      Error(_) -> { \"Not a utf-8 response.\" }
-    }
-  }
-  Error(reason) -> { !string_append(\"fetch guide \", reason) }
-}
-```
+For a requested write, return this effect directly without a match:
+perform WriteFile({path: \"file.txt\", contents: !string_to_binary(\"hello\")})
 
-## Documentation and packages
-
-Full documentation, inclueding an index of guides is available at " <> origin.to_string(
+Use @name for published packages. Inspect @name for exports.
+Skip guide downloads for common tasks. If unsure and network access is permitted, consult " <> origin.to_string(
     origin,
   ) <> "/llms.txt.
-The index covers libraries, HTTP, JSON, filesystem operations, builtins, and testing.
-
-Published packages are available directly as @name expressions, there is no install step.
-Prefer maintained packages to implementing general-purpose utilities locally, especially encoders and parsers for structured formats.
-A package is alway pure find the available fields by evaluating simply `@package` and reviewing the tool return.
-
-## Policies and credentials
-
-This environment has the following effects
+Use perform only for these EYG effects. Policy applies. On denial, report it and stop.
 
 "
   |> string.append(
@@ -94,8 +62,6 @@ This environment has the following effects
     |> list.map(describe_effect)
     |> string.join("\n"),
   ) <> "
-
-Remember to always use perform to call an effect.
 
 # Context
 
@@ -115,18 +81,27 @@ pub fn inspect_result(value: v.Value(_, _)) -> String {
   }
 }
 
-/// Bound tool context while retaining both initial content and final diagnostics.
-/// The marker makes omission explicit and tells the agent how to recover detail.
+pub const default_tool_result_limit = 24_000
+
 pub fn tool_result_text(text: String) -> String {
+  limit_tool_result(text, default_tool_result_limit)
+}
+
+// Bound the result once, when the call finishes. Both completed and interrupted
+// batches keep the initial content and the final diagnostics.
+fn limit_tool_result(text: String, limit: Int) -> String {
   let length = string.length(text)
-  case length <= 24_000 {
+  case length <= limit {
     True -> text
-    False ->
-      string.slice(text, 0, 12_000)
+    False -> {
+      let start = limit / 2
+      let end = limit - start
+      string.slice(text, 0, start)
       <> "\n\n[Tool result truncated: "
-      <> int.to_string(length - 24_000)
+      <> int.to_string(length - limit)
       <> " characters omitted. Return a focused section or selected fields in another run to inspect the missing content.]\n\n"
-      <> string.slice(text, length - 12_000, 12_000)
+      <> string.slice(text, length - end, end)
+    }
   }
 }
 
@@ -247,9 +222,14 @@ pub type TurnMessage {
 //   }
 // }
 
-pub fn run_handle(run: Run, message: TurnMessage, counter) -> RunStep {
+pub fn run_handle(
+  run: Run,
+  message: TurnMessage,
+  counter,
+  result_limit,
+) -> RunStep {
   let Run(steering:, prior:, turn:) = run
-  case turn_handle(turn, message, counter) {
+  case turn_handle(turn, message, counter, result_limit) {
     TurnContinue(turn:, counter:, actions:) ->
       RunContinue(Run(..run, turn:), counter:, actions:)
     TurnEnd(input:, completion:, results:) -> {
@@ -282,8 +262,9 @@ pub fn run_handle(run: Run, message: TurnMessage, counter) -> RunStep {
   // A turn finishes with tool response messages
 }
 
-pub fn turn_handle(turn, message, counter) -> TurnStep {
+pub fn turn_handle(turn, message, counter, result_limit) -> TurnStep {
   let Turn(input:, status:) = turn
+  let finish = fn(text) { Finished(limit_tool_result(text, result_limit)) }
   case status, message {
     Thinking(expected), Thought(got, Ok(completion)) if expected == got ->
       case completion.tool_calls {
@@ -302,7 +283,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
                 Error(reason) -> #(
                   acc,
                   // TODO put code inside processing
-                  RunningToolCall(call.id, "", Finished(reason)),
+                  RunningToolCall(call.id, "", finish(reason)),
                 )
               }
             })
@@ -324,7 +305,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
         list.map(calls, fn(call) {
           case call.execution {
             Processing(ref: r) if r == ref ->
-              RunningToolCall(..call, execution: Finished(value))
+              RunningToolCall(..call, execution: finish(value))
             _ -> call
           }
         })
@@ -358,7 +339,7 @@ pub type ToolResult {
 
 fn from_tool_result(result) {
   let ToolResult(tool_call_id:, text:, images:) = result
-  chat.ToolResultMessage(tool_call_id:, text: tool_result_text(text), images:)
+  chat.ToolResultMessage(tool_call_id:, text:, images:)
 }
 
 fn make_ref(counter) {
@@ -412,7 +393,7 @@ pub fn run_abort(run: Run) -> chat.History {
             Finished(text) -> text
             Processing(_) -> "Interrupted; outcome unknown"
           }
-          chat.ToolResultMessage(call.id, tool_result_text(text), [])
+          chat.ToolResultMessage(call.id, text, [])
         })
       list.append(list.reverse(results), messages)
     }

@@ -4,6 +4,7 @@ target = "javascript"
 description = "Bindings to platform APIs that published plinth does not have"
 
 [dependencies]
+gleam_fetch = ">= 1.4.1 and < 2.0.0"
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
 
 [dev_dependencies]

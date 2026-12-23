@@ -8,6 +8,7 @@ pub type Chat {
   Chat(
     llm: provider.Llm,
     context: provider.Context,
+    tool_result_limit: Int,
     history: chat.History,
     status: ChatStatus,
   )
@@ -16,7 +17,13 @@ pub type Chat {
 /// Create a new chat with the initial llm (model and provider)
 /// and context (system prompt and tools).
 pub fn new(llm, context) {
-  Chat(llm:, context:, history: [], status: Ready)
+  Chat(
+    llm:,
+    context:,
+    tool_result_limit: agent.default_tool_result_limit,
+    history: [],
+    status: Ready,
+  )
 }
 
 pub type ChatStatus {
@@ -126,19 +133,18 @@ pub fn from_llm(
   return: #(Int, Result(chat.Completion(_), _)),
   counter,
 ) {
-  case chat.status {
-    Ready | Failed(..) -> #(chat, counter, [])
-    Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Thought(return.0, return.1), counter)
-      |> after_handle(follow_up, chat, counter)
-  }
+  handle(chat, agent.Thought(return.0, return.1), counter)
 }
 
 pub fn from_evaluation(chat: Chat, ref: Int, result: String, counter) {
+  handle(chat, agent.Processed(ref, result), counter)
+}
+
+fn handle(chat: Chat, message, counter) {
   case chat.status {
     Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Processed(ref, result), counter)
+      agent.run_handle(run, message, counter, chat.tool_result_limit)
       |> after_handle(follow_up, chat, counter)
   }
 }

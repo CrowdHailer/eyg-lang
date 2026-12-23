@@ -373,13 +373,7 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
       use response <- promise.await(do_fetch(request))
       run(resume(response))
     }
-    FetchStream(request, resume) -> {
-      use response <- promise.await(fetch.send_bits(request))
-      let response =
-        result.try(response, stream_response)
-        |> result.map_error(fetch_error)
-      run(resume(response))
-    }
+    FetchStream(request, resume) -> run_stream(request, resume, Ok)
 
     ReadChunk(body, resume) -> {
       use chunk <- promise.await(case body {
@@ -440,6 +434,26 @@ pub fn do_hash(algorithm, bytes) {
 fn do_fetch(request) {
   use response <- promise.map(fetchx.send_bits(request))
   result.map_error(response, fetch_error)
+}
+
+/// Run a stream with optional host request options such as an abort signal.
+pub fn run_stream(
+  request,
+  resume,
+  prepare: fn(fetch.FetchRequest) -> Result(fetch.FetchRequest, String),
+) {
+  case prepare(fetch.bitarray_request_to_fetch_request(request)) {
+    Error(reason) -> run(resume(Error(effect.NetworkError(reason))))
+    Ok(request) -> {
+      use response <- promise.await(fetch.raw_send(request))
+      let response =
+        response
+        |> result.map(fetch.from_fetch_response)
+        |> result.try(stream_response)
+        |> result.map_error(fetch_error)
+      run(resume(response))
+    }
+  }
 }
 
 fn stream_response(response: Response(fetch.FetchBody)) {

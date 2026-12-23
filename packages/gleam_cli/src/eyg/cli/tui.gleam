@@ -7,8 +7,11 @@ import eyg/cli/overlay
 import eyg/cli/shell
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
+import eyg/cli/tui/policies
+import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
+import eyg/cli/tui/view/agent as agent_view
 import eyg/hub/cache
 import gleam/bool
 import gleam/io
@@ -21,18 +24,13 @@ import javascript/mutable_reference
 import loam/execute
 import loam/platform/computer
 import loam/system
+import plinthx/browser/abort
+import plinthx/node/fs
 import plinthx/node/process
+import plinthx/node/timers.{clear_timeout, set_timeout}
 import plinthx/node/tty
 import touch_grass/harness/computer as harness
 import touch_grass/source
-
-type Timer
-
-@external(javascript, "node:timers", "setTimeout")
-fn set_timeout(callback: fn() -> Nil, milliseconds: Int) -> Timer
-
-@external(javascript, "node:timers", "clearTimeout")
-fn clear_timeout(timer: Timer) -> Nil
 
 pub fn execute(
   input: Option(source.Input),
@@ -52,17 +50,35 @@ pub fn execute(
   )
   let raw = tty.is_raw(stdin)
 
+  use preferences <- promise.try_await(
+    promise.resolve(settings.load(config.dirs)),
+  )
+  use trusted <- promise.await(trust_project(stdin))
+  let input = case trusted {
+    True -> source.File(".overlay.eyg")
+    False ->
+      source.Code(
+        "{llm:{provider: Ollama({origin: \"http://localhost:11434\", api_key: None({})}),model:\"llama3.2\"}, policy: "
+        <> policies.builtin(False)
+        <> ",context:{readme:\"Local project.\"}}",
+      )
+  }
   use #(session, eyg_state) <- promise.await(
     system.run(overlay.setup(
-      source.File(".overlay.eyg"),
+      input,
       config,
       computer.effects(),
       harness.policy_spec(),
       state,
     )),
   )
-  let agent = result.map(session, agent.new(_, eyg_state))
-  let state = mutable_reference.new(app.init(agent, state.init(scope, state)))
+  let agent = result.map(session, agent.new(_, eyg_state, preferences))
+  let initial = app.init(agent, state.init(scope, state))
+  let state =
+    mutable_reference.new(case trusted {
+      True -> initial
+      False -> app.onboard(initial)
+    })
   let input = mutable_reference.new("")
   let timeout = mutable_reference.new(None)
   let cancel_timeout = fn() {
@@ -74,14 +90,25 @@ pub fn execute(
   let screen = geometry.rect_new(0, 0, tty.columns(stdout), tty.rows(stdout))
   let screen_ref = mutable_reference.new(screen)
 
+  let controller = mutable_reference.new(None)
+  let layout = agent_view.cache()
+  let previous = mutable_reference.new(None)
+  let frame = mutable_reference.new(None)
   let draw = fn() {
     let current =
-      view.app(mutable_reference.get(state), mutable_reference.get(screen_ref))
+      view.render_app(
+        mutable_reference.get(state),
+        mutable_reference.get(screen_ref),
+        layout,
+      )
 
+    let output = case mutable_reference.set(previous, Some(current)) {
+      Some(old) -> buffer.diff_to_ansi(old, current)
+      _ -> backend.op_to_ansi(backend.ClearScreen) <> buffer.to_ansi(current)
+    }
     backend.ops_to_ansi([
       backend.BeginSynchronizedOutput,
-      backend.ClearScreen,
-      backend.Write(buffer.to_ansi(current)),
+      backend.Write(output),
       backend.EndSynchronizedOutput,
     ])
     |> io.print
@@ -113,7 +140,27 @@ pub fn execute(
       let _ = mutable_reference.update(listeners, fn(all) { [remove, ..all] })
       Nil
     }
-    let dispatch = fn(events) { dispatch(events, state, draw, finish, guard) }
+    let redraw = fn(events) {
+      case events, mutable_reference.get(frame) {
+        [app.AgentTask(agent.Streamed(..))], None -> {
+          let timer =
+            set_timeout(
+              fn() {
+                let _ = mutable_reference.set(frame, None)
+                guard(draw)
+              },
+              32,
+            )
+          let _ = mutable_reference.set(frame, Some(timer))
+          Nil
+        }
+        [app.AgentTask(agent.Streamed(..))], Some(_) -> Nil
+        _, _ -> draw()
+      }
+    }
+    let dispatch = fn(events) {
+      dispatch(events, state, redraw, finish, guard, controller)
+    }
     let on_text = fn(chunk) {
       use <- guard
       cancel_timeout()
@@ -152,6 +199,7 @@ pub fn execute(
           let screen =
             geometry.rect_new(0, 0, tty.columns(stdout), tty.rows(stdout))
           let _ = mutable_reference.set(screen_ref, screen)
+          let _ = mutable_reference.set(previous, None)
           draw()
         }),
       )
@@ -162,7 +210,12 @@ pub fn execute(
     })
   })
   |> promise.map(fn(result) {
+    cancel_provider(controller)
     cancel_timeout()
+    case mutable_reference.get(frame) {
+      Some(timer) -> clear_timeout(timer)
+      None -> Nil
+    }
     list.each(mutable_reference.get(listeners), fn(remove) { remove() })
     tty.pause(stdin)
     tty.set_raw_mode(stdin, raw)
@@ -196,7 +249,7 @@ pub fn apply_until(
   }
 }
 
-fn dispatch(events, state, draw, finish, guard) {
+fn dispatch(events, state, draw, finish, guard, controller) {
   // No events no redraw needed
   use <- bool.guard(events == [], Nil)
   case
@@ -210,17 +263,70 @@ fn dispatch(events, state, draw, finish, guard) {
   {
     Stop(status) -> finish(Ok(status))
     Continue(#(next, effects)) -> {
-      let _ = mutable_reference.set(state, next)
-      draw()
+      let old = mutable_reference.set(state, next)
+      case old.agent, next.agent {
+        Ok(before), Ok(after)
+          if before.performing != None && after.performing == None
+        -> cancel_provider(controller)
+        _, _ -> Nil
+      }
+      draw(events)
       list.each(effects, fn(effect) {
         let _ =
-          system.run(effect)
+          perform(effect, controller)
           |> promise.map(fn(message) {
             use <- guard
-            dispatch([message], state, draw, finish, guard)
+            dispatch([message], state, draw, finish, guard, controller)
           })
           |> promise.rescue(fn(error) { finish(Error(string.inspect(error))) })
         Nil
+      })
+    }
+  }
+}
+
+fn cancel_provider(controller) {
+  case mutable_reference.set(controller, None) {
+    Some(active) -> abort.abort(active)
+    None -> Nil
+  }
+}
+
+fn perform(task, controller) {
+  case task {
+    system.FetchStream(req, resume) -> {
+      cancel_provider(controller)
+      let active = abort.create()
+      let _ = mutable_reference.set(controller, Some(active))
+      system.run_stream(req, resume, abort.request(active, _))
+    }
+    _ -> system.run(task)
+  }
+}
+
+fn trust_project(stdin) {
+  case fs.lstat(".overlay.eyg") {
+    Error(_) -> promise.resolve(False)
+    Ok(_) -> {
+      let raw = tty.is_raw(stdin)
+      io.print(
+        "Run .overlay.eyg with full host access? [y/N]  N starts read-only. ",
+      )
+      tty.set_raw_mode(stdin, True)
+      let listeners = mutable_reference.new([])
+      promise.new(fn(resolve) {
+        let text =
+          tty.on_text(stdin, fn(key) { resolve(key == "y" || key == "Y") })
+        let end = tty.on_end(stdin, fn() { resolve(False) })
+        let err = tty.on_read_error(stdin, fn(_) { resolve(False) })
+        let _ = mutable_reference.set(listeners, [text, end, err])
+        Nil
+      })
+      |> promise.map(fn(trusted) {
+        list.each(mutable_reference.get(listeners), fn(remove) { remove() })
+        tty.set_raw_mode(stdin, raw)
+        io.println("")
+        trusted
       })
     }
   }

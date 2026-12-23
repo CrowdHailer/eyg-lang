@@ -7,8 +7,10 @@ import eyg/cli/tui/agent
 import eyg/cli/tui/app
 import eyg/cli/tui/code
 import eyg/cli/tui/helpers as h
+import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
+import eyg/cli/tui/view/agent as agent_view
 import gleam/http/response
 import gleam/int
 import gleam/list
@@ -53,7 +55,8 @@ fn session() {
 
 fn new() {
   let #(session, eyg_state) = session()
-  app.init(Ok(agent.new(session, eyg_state)), state.init([], h.execute_state()))
+  let agent = agent.new(session, eyg_state, settings.defaults())
+  app.init(Ok(agent), state.init([], h.execute_state()))
 }
 
 fn keys(app, keys) {
@@ -69,7 +72,8 @@ fn chatting(app: app.App) {
 }
 
 fn screen_text(app, width, height) {
-  let screen = view.app(app, geometry.rect_new(0, 0, width, height))
+  let area = geometry.rect_new(0, 0, width, height)
+  let screen = view.render_app(app, area, agent_view.cache())
   int.range(0, height, [], fn(rows, y) {
     let row =
       int.range(0, width, "", fn(acc, x) {
@@ -326,7 +330,12 @@ pub fn the_reply_is_shown_as_it_is_streamed_test() {
   let event = fn(text) {
     "data: {\"choices\":[{\"delta\":{\"content\":\"" <> text <> "\"}}]}\n"
   }
-  let message = respond(completion, 200, event("Hello") <> event(" there"))
+  let message =
+    respond(
+      completion,
+      200,
+      event("Hello") <> event(" there") <> "data: [DONE]\n",
+    )
   let assert app.AgentTask(agent.Streaming(..)) = message
   let #(app, effects) = app.update(app, message)
   let assert [read] = effects
@@ -384,7 +393,8 @@ pub fn a_follow_up_is_sent_after_the_reply_test() {
 fn run_code(source) {
   let #(session, state) = session()
   let assert #(sandbox.Returned(step), _) =
-    code.run(session, source, state) |> sandbox.run(sandbox.sandbox())
+    code.run_with_policy(session, source, state, False)
+    |> sandbox.run(sandbox.sandbox())
   step
 }
 

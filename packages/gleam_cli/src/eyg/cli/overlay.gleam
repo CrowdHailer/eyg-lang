@@ -383,7 +383,7 @@ pub fn start(
           |> policy.apply_policy(session.policy, session.cwd)
           |> Ok
         }
-        _errors -> Error("type error")
+        [first, ..] -> Error(check.render_error(first))
       }
     }
     Error(reason) -> system.Done(Error(reason))

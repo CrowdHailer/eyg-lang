@@ -105,7 +105,7 @@ pub fn stream_completion_request(
   |> requestx.set_json(data)
 }
 
-fn chat_request_encode(model, system_prompt, messages, tools, stream) {
+pub fn chat_request_encode(model, system_prompt, messages, tools, stream) {
   let messages = list.map(messages, message_encode)
   let messages = case system_prompt {
     "" -> messages
@@ -123,18 +123,18 @@ fn message_encode(message) {
   case message {
     chat.UserMessage(text:, images: _) ->
       json_message("user", [
-        #("content", json.preprocessed_array([text_chunk(text)])),
+        text_content(text),
       ])
     chat.AssistantMessage(text:, tool_calls:, ..) -> {
       json_message("assistant", [
-        #("content", json.preprocessed_array([text_chunk(text)])),
+        text_content(text),
         #("tool_calls", json.array(tool_calls, tool_call_encode)),
       ])
     }
     chat.ToolResultMessage(tool_call_id:, text:, images: _) ->
       json_message("tool", [
         #("tool_call_id", json.string(tool_call_id)),
-        #("content", json.preprocessed_array([text_chunk(text)])),
+        text_content(text),
       ])
   }
 }
@@ -158,7 +158,7 @@ pub fn tool_encode(tool) {
   ])
 }
 
-fn content_decoder() {
+pub fn content_decoder() {
   decode.one_of(decode.list(chunk_decoder()), [
     decode.string |> decode.map(list.wrap),
   ])
@@ -176,10 +176,6 @@ fn chunk_decoder() {
     // Other chunks, such as thinking, are not part of the content.
     _ -> decode.success("unsupported chunk")
   }
-}
-
-fn text_chunk(text) {
-  json.object([#("type", json.string("text")), #("text", json.string(text))])
 }
 
 pub fn tool_call_decoder() {
@@ -205,11 +201,15 @@ fn tool_call_encode(tool_call: tool.Call) {
   let tool.Call(id:, function: tool.FunctionCall(name:, arguments:)) = tool_call
   json.object([
     #("id", json.string(id)),
+    #("type", json.string("function")),
     #(
       "function",
       json.object([
         #("name", json.string(name)),
-        #("arguments", utils.fields_to_json(arguments)),
+        #(
+          "arguments",
+          json.string(json.to_string(utils.fields_to_json(arguments))),
+        ),
       ]),
     ),
   ])

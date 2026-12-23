@@ -6,12 +6,16 @@
 
 import eyg/cli/overlay
 import eyg/cli/tui/code
+import eyg/cli/tui/settings
+import gleam/bool as gleam_bool
 import gleam/dict.{type Dict}
 import gleam/http/request
+import gleam/http/response
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import gleam/uri
 import loam/execute
 import loam/system
@@ -30,7 +34,17 @@ pub type Agent {
   Agent(
     session: overlay.Session(harness.Effect),
     chat: chat.Chat,
+    profile: String,
+    settings: settings.Settings,
+    usage: stream.Usage,
+    omitted: Int,
+    idle: Option(Int),
+    policy_name: String,
+    trusted: Bool,
+    original: overlay.Session(harness.Effect),
     counter: Int,
+    failures: List(String),
+    output: Int,
     // Actions waiting for the one being performed.
     queue: List(agent.TurnAction),
     performing: Option(Int),
@@ -52,6 +66,7 @@ pub type Agent {
 
 pub type Message {
   /// The response of the provider has arrived, its body is the completion streamed.
+  Retry(ref: Int, request: request.Request(BitArray))
   Streaming(ref: Int, body: Result(system.Body, String))
   /// The next chunk of the completion and the rest of it, or nothing at its end.
   Streamed(ref: Int, chunk: Result(Option(#(BitArray, system.Body)), String))
@@ -66,12 +81,27 @@ const tick = 100
 pub fn new(
   session: overlay.Session(harness.Effect),
   eyg_state: execute.State,
+  settings: settings.Settings,
 ) -> Agent {
-  let chat = chat.new(session.llm, session.provider_context)
+  let chat =
+    chat.Chat(
+      ..chat.new(session.llm, session.provider_context),
+      tool_result_limit: settings.limit(settings, "outputChars", 16_000),
+    )
   Agent(
     session:,
     chat:,
+    profile: "project",
+    settings:,
+    usage: stream.zero,
+    omitted: 0,
+    idle: None,
+    policy_name: "custom",
+    trusted: True,
+    original: session,
     counter: 0,
+    failures: [],
+    output: 0,
     queue: [],
     performing: None,
     streamed: None,
@@ -103,22 +133,7 @@ pub fn key(
     "esc" ->
       case chat.status {
         chat.Ready -> #(agent, [])
-        chat.Running(..) | chat.Failed(..) -> {
-          let chat = chat.abort(chat)
-          let notice = Some("stopped")
-          #(
-            Agent(
-              ..agent,
-              chat:,
-              queue: [],
-              log_keys: dict.new(),
-              performing: None,
-              streamed: None,
-              notice:,
-            ),
-            [],
-          )
-        }
+        chat.Running(..) | chat.Failed(..) -> stop(agent, "stopped")
       }
     "ctrl+r" -> {
       let #(chat, counter, actions) = chat.retry(chat, counter)
@@ -136,6 +151,10 @@ pub fn key(
 
 fn send(agent: Agent, submit) {
   let Agent(chat:, counter:, draft:, ..) = agent
+  let agent = case chat.status {
+    chat.Running(..) -> agent
+    _ -> Agent(..agent, failures: [])
+  }
   case submit(chat, textarea.value(draft), counter) {
     Ok(#(chat, counter, actions)) ->
       Agent(
@@ -161,20 +180,35 @@ pub fn update(
 ) -> #(Agent, List(system.Effect(Message))) {
   let Agent(chat:, counter:, performing:, ticks:, streamed:, ..) = agent
   case message {
+    Retry(ref, req) if performing == Some(ref) -> #(agent, [
+      complete(req, ref, False),
+    ])
+    Retry(..) -> #(agent, [])
     Streaming(ref:, body: Ok(body)) if performing == Some(ref) -> {
       let streamed = Some(stream.new(chat.llm.provider))
-      #(Agent(..agent, streamed:), [read(ref, body)])
+      #(Agent(..agent, streamed:, idle: Some(0)), [read(ref, body)])
     }
     Streamed(ref:, chunk: Ok(Some(#(chunk, rest)))) if performing == Some(ref) -> {
       let streamed = option.map(streamed, stream.push(_, chunk))
-      #(Agent(..agent, streamed:), [read(ref, rest)])
+      case streamed {
+        Some(partial) if partial.error != "" ->
+          update(agent, Thought(ref, Error(partial.error)))
+        _ -> #(Agent(..agent, streamed:, idle: Some(0)), [read(ref, rest)])
+      }
     }
     Streamed(ref:, chunk: Ok(None)) if performing == Some(ref) -> {
-      let result = case streamed {
-        Some(stream) -> Ok(stream.completion)
-        None -> Error("The reply ended before it started")
+      case
+        streamed
+        |> option.to_result("Missing response")
+        |> result.try(stream.finish)
+      {
+        Error(reason) -> update(agent, Thought(ref, Error(reason)))
+        Ok(final) ->
+          update(
+            Agent(..agent, usage: stream.add(agent.usage, final.usage)),
+            Thought(ref, Ok(final.completion)),
+          )
       }
-      update(agent, Thought(ref, result))
     }
     Streaming(ref:, body: Error(reason))
     | Streamed(ref:, chunk: Error(reason)) ->
@@ -183,13 +217,30 @@ pub fn update(
     Streaming(..) | Streamed(..) -> #(agent, [])
     Tick(ref:) ->
       case performing == Some(ref) {
-        True -> #(Agent(..agent, ticks: ticks + 1), [wait(ref)])
+        True -> {
+          let idle = option.map(agent.idle, fn(ms) { ms + tick })
+          let max = settings.limit(agent.settings, "idleMs", 30_000)
+          use <- gleam_bool.lazy_guard(option.unwrap(idle, 0) >= max, fn() {
+            update(agent, Thought(ref, Error("Provider timed out")))
+          })
+          case
+            ticks >= settings.limit(agent.settings, "actionSeconds", 120) * 10
+          {
+            True -> stop(agent, "Action time limit reached")
+            False -> #(Agent(..agent, ticks: ticks + 1, idle:), [wait(ref)])
+          }
+        }
         False -> #(agent, [])
       }
     Thought(ref:, result:) if performing == Some(ref) ->
       chat.from_llm(chat, #(ref, result), counter)
       |> replied(agent)
     Ran(ref:, step: code.Wrote(text:, next:)) if performing == Some(ref) -> {
+      let output = agent.output + string.length(text) + 1
+      use <- gleam_bool.lazy_guard(output > chat.tool_result_limit, fn() {
+        stop(agent, "Output limit reached")
+      })
+      let agent = Agent(..agent, output:)
       let assert Ok(key) = dict.get(agent.log_keys, ref)
       let logs =
         dict.upsert(agent.logs, key, fn(lines) {
@@ -203,8 +254,12 @@ pub fn update(
       let text = case result {
         Ok(text) | Error(text) -> text
       }
+      let failures = case result {
+        Error(_) -> [text, ..list.take(agent.failures, 2)]
+        Ok(_) -> []
+      }
       chat.from_evaluation(chat, ref, text, counter)
-      |> replied(Agent(..agent, eyg_state:))
+      |> replied(Agent(..agent, failures:, eyg_state:))
     }
     // Ignore late replies and continuations after the agent was stopped.
     Thought(..) | Ran(..) -> #(agent, [])
@@ -232,15 +287,43 @@ fn queue(agent: Agent, actions) {
 
 fn next(agent: Agent) -> #(Agent, List(system.Effect(Message))) {
   case agent {
+    Agent(performing: None, failures: [a, b, c], ..) if a == b && b == c ->
+      stop(agent, "Same error three times")
     Agent(performing: None, queue: [action, ..queue], ..) -> {
-      let #(ref, effect) = case action {
-        agent.CompleteAfter(ref:, thread:) -> #(
-          ref,
-          complete(agent.chat, thread) |> system.map(Streaming(ref, _)),
-        )
+      let agent = Agent(..agent, output: 0)
+      let #(agent, ref, effect) = case action {
+        agent.CompleteAfter(ref:, thread:) -> {
+          let max = settings.limit(agent.settings, "contextBytes", 96_000)
+          case
+            provider.bounded_request(
+              agent.chat.llm,
+              agent.chat.context,
+              thread,
+              max,
+              agent.settings.replay_thinking,
+            )
+          {
+            Error(reason) -> #(
+              agent,
+              ref,
+              system.Done(Thought(ref, Error(reason))),
+            )
+            Ok(#(req, omitted)) -> #(
+              Agent(..agent, omitted:, idle: Some(0)),
+              ref,
+              complete(req, ref, True),
+            )
+          }
+        }
         agent.ProcessToolCall(ref:, source:, ..) -> #(
+          Agent(..agent, idle: None),
           ref,
-          code.run(agent.session, source, agent.eyg_state)
+          code.run_with_policy(
+            agent.session,
+            source,
+            agent.eyg_state,
+            agent.policy_name != "custom",
+          )
             |> system.map(Ran(ref, _)),
         )
       }
@@ -257,20 +340,35 @@ fn next(agent: Agent) -> #(Agent, List(system.Effect(Message))) {
 }
 
 // The response of the provider, its body is read as it arrives.
-fn complete(chat: chat.Chat, thread) {
-  let request =
-    provider.stream_completion_request(chat.llm, chat.context, thread)
-  use response <- system.map(system.fetch_stream(request))
+fn complete(req, ref, retry) {
+  use response <- system.then(system.fetch_stream(req))
   case response {
-    Ok(response) ->
-      stream.check_status(response.status) |> result.replace(response.body)
+    Ok(response) -> {
+      let delay = case response.get_header(response, "retry-after") {
+        Error(_) -> 500
+        Ok(value) -> int.parse(value) |> result.unwrap(4) |> int.multiply(1000)
+      }
+      case response.status {
+        429 | 502 | 503 | 504 if retry && delay >= 0 && delay <= 3000 ->
+          system.wait(delay) |> system.map(fn(_) { Retry(ref, req) })
+        _ ->
+          system.Done(Streaming(
+            ref,
+            stream.check_status(response.status)
+              |> result.replace(response.body),
+          ))
+      }
+    }
     Error(reason) ->
-      Error(
-        "request to "
-        <> uri.to_string(request.to_uri(request))
-        <> " failed: "
-        <> effect.describe_fetch_error(reason),
-      )
+      system.Done(Streaming(
+        ref,
+        Error(
+          "request to "
+          <> uri.to_string(request.to_uri(req))
+          <> " failed: "
+          <> effect.describe_fetch_error(reason),
+        ),
+      ))
   }
 }
 
@@ -279,7 +377,38 @@ fn read(ref, body) {
   Streamed(
     ref,
     result.map_error(chunk, fn(reason) {
-      "reading the reply failed: " <> effect.describe_fetch_error(reason)
+      "Incomplete or invalid provider stream: "
+      <> effect.describe_fetch_error(reason)
     }),
+  )
+}
+
+fn stop(agent: Agent, reason) {
+  #(
+    Agent(
+      ..agent,
+      chat: chat.abort(agent.chat),
+      queue: [],
+      log_keys: dict.new(),
+      failures: [],
+      idle: None,
+      performing: None,
+      streamed: None,
+      notice: Some(reason),
+    ),
+    [],
+  )
+}
+
+pub fn clear(current: Agent) {
+  let fresh = new(current.session, current.eyg_state, current.settings)
+  Agent(
+    ..fresh,
+    counter: current.counter,
+    profile: current.profile,
+    trusted: current.trusted,
+    original: current.original,
+    policy_name: current.policy_name,
+    chat: chat.Chat(..fresh.chat, llm: current.chat.llm),
   )
 }

@@ -115,6 +115,36 @@ pub fn parallel_tool_calls_test() {
     == thread
 }
 
+pub fn finished_results_keep_both_ends_even_when_interrupted_test() {
+  let state = chat.Chat(..new_chat(), tool_result_limit: 5)
+  let assert Ok(#(state, counter, [agent.CompleteAfter(ref:, ..)])) =
+    chat.prompt(state, "Read files", 0)
+  let calls = [agent.run_code("a", "1"), agent.run_code("b", "2")]
+  let response = completion.Completion("", "", calls)
+  let assert #(
+    state,
+    counter,
+    [agent.ProcessToolCall(first, ..), agent.ProcessToolCall(second, ..)],
+  ) = chat.from_llm(state, #(ref, Ok(response)), counter)
+  let assert #(state, counter, []) =
+    chat.from_evaluation(state, first, "ab123xyz", counter)
+
+  let assert [_, completion.ToolResultMessage("a", partial, _), ..] =
+    chat.abort(state).history
+  let assert #(_, _, [agent.CompleteAfter(thread:, ..)]) =
+    chat.from_evaluation(state, second, "12345", counter)
+  let assert [
+    _,
+    _,
+    completion.ToolResultMessage("a", text, _),
+    completion.ToolResultMessage("b", "12345", _),
+  ] = thread
+  assert partial == text
+  assert string.starts_with(text, "ab\n\n[")
+  assert string.contains(text, "3 characters omitted")
+  assert string.ends_with(text, "]\n\nxyz")
+}
+
 pub fn invalid_and_valid_tool_calls_test() {
   let state = new_chat()
   let counter = int.random(1000)

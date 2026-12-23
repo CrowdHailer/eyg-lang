@@ -7,6 +7,7 @@ import ogre/origin
 import overlay/llm/provider
 import overlay/llm/provider/mistral
 import overlay/llm/provider/ollama
+import overlay/llm/provider/openai
 import pog
 
 pub type Provider {
@@ -31,6 +32,11 @@ pub fn provider_to_json(provider: Provider) -> json.Json {
 // These to_json and decoder are the sub field and need to be public because path is in the name
 pub fn to_json(provider: provider.Provider) -> json.Json {
   let fields = case provider {
+    provider.OpenAI(config) -> [
+      #("provider", json.string("openai")),
+      #("api_key", json.string(openai.api_key(config))),
+      #("base_url", json.string(openai.base_url(config))),
+    ]
     provider.Ollama(ollama.Config(origin:, api_key:)) -> [
       #("provider", json.string("ollama")),
       #("api_key", json.nullable(api_key, json.string)),
@@ -47,6 +53,14 @@ pub fn to_json(provider: provider.Provider) -> json.Json {
 pub fn decoder() -> decode.Decoder(provider.Provider) {
   use provider <- decode.field("provider", decode.string)
   case provider {
+    "openai" -> {
+      use api_key <- decode.field("api_key", decode.string)
+      use url <- decode.field("base_url", decode.string)
+      case openai.config(url, api_key) {
+        Ok(config) -> decode.success(provider.OpenAI(config))
+        Error(_) -> decode.failure(zero, "base_url")
+      }
+    }
     "ollama" -> {
       use api_key <- decode.field("api_key", decode.optional(decode.string))
       use origin <- decode.field("origin", origin_decoder())

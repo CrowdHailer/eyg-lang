@@ -25,17 +25,39 @@ import morph/terminal/combobox
 import morph/terminal/field
 
 /// The agent or the shell, with the commands over them when they are open.
-pub fn app(app: app.App, screen: geometry.Rect) -> buffer.Buffer {
+pub fn render_app(
+  app: app.App,
+  screen: geometry.Rect,
+  cache: agent.Cache,
+) -> buffer.Buffer {
   let buf = case app.screen {
-    app.Overlay -> agent.render(buffer.buffer_new(screen), screen, app.agent)
+    app.Overlay ->
+      agent.render(buffer.buffer_new(screen), screen, app.agent, cache)
     app.Shell -> render(app.shell, screen)
   }
-  case app.commands {
-    Some(box) -> {
+  case app.secret, app.commands {
+    Some(#(name, key)), _ -> {
+      let area = field.centered(screen, 5)
       let border =
         block.block_new()
         |> block.with_border(block.Rounded)
-        |> block.with_title("Commands", block.Top)
+        |> block.with_title("API key for " <> name, block.Top)
+      let mask = string.repeat("*", int.min(32, string.length(key)))
+      buf
+      |> clear.render(area)
+      |> block.render(area, border)
+      |> paragraph.render_styled(block.inner(area, border), [
+        span.line_new([span.span_plain(mask)]),
+        span.line_new([
+          span.span_plain("Enter saves and clears chat · Esc cancels"),
+        ]),
+      ])
+    }
+    None, Some(box) -> {
+      let border =
+        block.block_new()
+        |> block.with_border(block.Rounded)
+        |> block.with_title(app.menu, block.Top)
         |> block.with_padding(0, 0, 1, 1)
       let area = field.centered(screen, 8)
       buf
@@ -43,7 +65,7 @@ pub fn app(app: app.App, screen: geometry.Rect) -> buffer.Buffer {
       |> block.render(area, border)
       |> combobox.render(block.inner(area, border), box)
     }
-    None -> buf
+    None, None -> buf
   }
 }
 

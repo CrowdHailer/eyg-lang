@@ -9,6 +9,7 @@ import ogre/origin
 import overlay/llm/provider
 import overlay/llm/provider/mistral
 import overlay/llm/provider/ollama
+import overlay/llm/provider/openai
 import touch_grass/interface
 import touch_grass/policy
 
@@ -37,6 +38,10 @@ pub fn type_(rules, level, bindings) {
         t.union([
           #("Ollama", ollama),
           #("Mistral", mistral),
+          #(
+            "OpenAI",
+            t.record([#("base_url", t.String), #("api_key", t.String)]),
+          ),
         ]),
       ),
       #("model", t.String),
@@ -84,6 +89,13 @@ fn cast_provider(
   case tagged {
     #("Ollama", inner) -> result.map(cast_ollama(inner), provider.Ollama)
     #("Mistral", inner) -> result.map(cast_mistral(inner), provider.Mistral)
+    #("OpenAI", inner) -> {
+      use url <- result.try(cast.field("base_url", cast.as_string, inner))
+      use key <- result.try(cast.field("api_key", cast.as_string, inner))
+      openai.config(url, key)
+      |> result.map(provider.OpenAI)
+      |> result.replace_error(break.IncorrectTerm("base_url", value.String(url)))
+    }
     #(_, _) -> Error(break.NoMatch(value))
   }
 }
