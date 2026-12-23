@@ -7,7 +7,7 @@ import gleam/http/response.{type Response}
 import gleam/int
 import gleam/io
 import gleam/javascript/promise.{type Promise}
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp
 import input
@@ -44,6 +44,11 @@ pub type Effect(a) {
     Request(BitArray),
     fn(Result(Response(BitArray), effect.FetchError)) -> Effect(a),
   )
+  /// Fetch a response without waiting for its body, read it with `ReadChunk`.
+  FetchStream(
+    Request(BitArray),
+    fn(Result(Response(Body), effect.FetchError)) -> Effect(a),
+  )
   GenerateKey(
     fn(keypair.Keypair(eddsa.PrivateKey, eddsa.PublicKey)) -> Effect(a),
   )
@@ -54,6 +59,11 @@ pub type Effect(a) {
   ReadDirectory(
     String,
     fn(Result(List(String), simplifile.FileError)) -> Effect(a),
+  )
+  /// The next chunk of a body and the rest of it, or nothing once it has all been read.
+  ReadChunk(
+    Body,
+    fn(Result(Option(#(BitArray, Body)), effect.FetchError)) -> Effect(a),
   )
   ReadFile(String, fn(Result(String, String)) -> Effect(a))
   ReadFileRange(
@@ -74,6 +84,17 @@ pub type Effect(a) {
   )
   WriteStdout(String, fn(Nil) -> Effect(a))
   WriteStderr(String, fn(Nil) -> Effect(a))
+}
+
+/// The body of a response, read a chunk at a time as it arrives.
+pub opaque type Body {
+  Arriving(fetch.BodyReader)
+  Arrived(BitArray)
+}
+
+/// A body that has already arrived, it is read in one chunk.
+pub fn body(bits: BitArray) -> Body {
+  Arrived(bits)
 }
 
 pub fn append_file_bits(path, contents) {
@@ -140,6 +161,27 @@ pub fn fetch(
   request: Request(BitArray),
 ) -> Effect(Result(Response(BitArray), effect.FetchError)) {
   Fetch(request, Done)
+}
+
+pub fn fetch_stream(
+  request: Request(BitArray),
+) -> Effect(Result(Response(Body), effect.FetchError)) {
+  FetchStream(request, Done)
+}
+
+pub fn read_chunk(
+  body: Body,
+) -> Effect(Result(Option(#(BitArray, Body)), effect.FetchError)) {
+  ReadChunk(body, Done)
+}
+
+/// Read a body that has arrived, chunks of a body that is arriving are read by the runner.
+pub fn read_arrived(body: Body) -> Result(Option(#(BitArray, Body)), Nil) {
+  case body {
+    Arrived(<<>>) -> Ok(None)
+    Arrived(bits) -> Ok(Some(#(bits, Arrived(<<>>))))
+    Arriving(_) -> Error(Nil)
+  }
 }
 
 pub fn create_directory(path) {
@@ -216,6 +258,10 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       GenerateKey(fn(keypair) { then(resume(keypair), func) })
     Fetch(request, resume) ->
       Fetch(request, fn(response) { then(resume(response), func) })
+    FetchStream(request, resume) ->
+      FetchStream(request, fn(response) { then(resume(response), func) })
+    ReadChunk(body, resume) ->
+      ReadChunk(body, fn(chunk) { then(resume(chunk), func) })
     CreateDirectory(path, resume) ->
       CreateDirectory(path, fn(response) { then(resume(response), func) })
     Cwd(resume) -> Cwd(fn(response) { then(resume(response), func) })
@@ -327,6 +373,31 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
       use response <- promise.await(do_fetch(request))
       run(resume(response))
     }
+    FetchStream(request, resume) -> {
+      use response <- promise.await(fetch.send_bits(request))
+      let response =
+        result.try(response, stream_response)
+        |> result.map_error(fetch_error)
+      run(resume(response))
+    }
+
+    ReadChunk(body, resume) -> {
+      use chunk <- promise.await(case body {
+        Arriving(reader) -> {
+          use chunk <- promise.map(fetch.read_chunk(reader))
+
+          result.map(
+            chunk,
+            option.map(_, fn(bits) { #(bits, Arriving(reader)) }),
+          )
+          |> result.map_error(fetch_error)
+        }
+        Arrived(<<>>) -> promise.resolve(Ok(None))
+        Arrived(bits) -> promise.resolve(Ok(Some(#(bits, Arrived(<<>>)))))
+      })
+
+      run(resume(chunk))
+    }
     CreateDirectory(path, resume) -> run(resume(do_create_directory(path)))
     Cwd(resume) -> run(resume(do_cwd()))
     Hash(algorithm, bytes, resume) -> run(resume(do_hash(algorithm, bytes)))
@@ -368,12 +439,29 @@ pub fn do_hash(algorithm, bytes) {
 
 fn do_fetch(request) {
   use response <- promise.map(fetchx.send_bits(request))
-  result.map_error(response, fn(reason) {
-    case reason {
-      fetch.NetworkError(reason) -> effect.NetworkError(reason)
-      fetch.UnableToReadBody | fetch.InvalidJsonBody -> effect.UnableToReadBody
+  result.map_error(response, fetch_error)
+}
+
+fn stream_response(response: Response(fetch.FetchBody)) {
+  // HEAD and responses such as 204 can have a null body rather than a stream.
+  case has_response_body(response.body) {
+    False -> Ok(response.set_body(response, Arrived(<<>>)))
+    True -> {
+      use reader <- result.map(fetch.stream_body(response))
+      response.set_body(response, Arriving(reader))
     }
-  })
+  }
+}
+
+// remove this once gleam_fetch handles null body in response properly.
+@external(javascript, "./system_ffi.mjs", "hasResponseBody")
+fn has_response_body(response: fetch.FetchBody) -> Bool
+
+fn fetch_error(reason) {
+  case reason {
+    fetch.NetworkError(reason) -> effect.NetworkError(reason)
+    fetch.UnableToReadBody | fetch.InvalidJsonBody -> effect.UnableToReadBody
+  }
 }
 
 fn do_write_file(path, contents) {

@@ -1,3 +1,6 @@
+import gleam/http/request
+import gleam/http/response
+import gleam/option.{None, Some}
 import loam/sandbox
 import loam/sandbox/fs
 import loam/system
@@ -77,4 +80,23 @@ pub fn relative_filesystem_effects_use_sandbox_cwd_test() {
   let assert Ok(fs.File(permissions:, ..)) =
     fs.inspect(sandbox.file_system, "/project/data/nested/file")
   assert simplifile.file_permissions_to_octal(permissions) == 0o600
+}
+
+pub fn a_streamed_body_is_read_until_it_ends_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.save_and_return(response.new(200) |> response.set_body(<<"hi">>))
+  let workflow = {
+    use response <- system.then(system.fetch_stream(
+      request.new() |> request.set_body(<<>>),
+    ))
+    let assert Ok(response) = response
+    use first <- system.then(system.read_chunk(response.body))
+    let assert Ok(Some(#(chunk, rest))) = first
+    use last <- system.map(system.read_chunk(rest))
+    #(response.status, chunk, last)
+  }
+  let assert #(sandbox.Returned(read), _sandbox) =
+    sandbox.run(workflow, sandbox)
+  assert read == #(200, <<"hi">>, Ok(None))
 }

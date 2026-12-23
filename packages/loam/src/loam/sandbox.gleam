@@ -274,6 +274,20 @@ pub fn run(
       |> resume
       |> run(sandbox)
     }
+    // The body of a response has arrived, it is read in one chunk.
+    system.FetchStream(request, resume) -> {
+      let #(response, state) = sandbox.network(request, sandbox.network_state)
+      let sandbox = Sandbox(..sandbox, network_state: state)
+      response
+      |> result.map(response.map(_, system.body))
+      |> resume
+      |> run(sandbox)
+    }
+    system.ReadChunk(body, resume) ->
+      system.read_arrived(body)
+      |> result.replace_error(effect.UnableToReadBody)
+      |> resume
+      |> run(sandbox)
     system.GenerateKey(resume) ->
       generate_key()
       |> resume
