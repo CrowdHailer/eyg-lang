@@ -64,9 +64,32 @@ Lines beginning with `/` are shell commands rather than EYG source:
 | `/type <expr>`, `/t <expr>` | infer and show the type of an expression |
 
 
-### Structural TUI
+### TUI
 
-Run `eyg tui` and press `@` on an expression to choose a published package.
+`eyg tui` starts a chat with the agent.
+The agent is configured by `.overlay.eyg` in the working directory.
+The agent's code runs under the policy in that file.
+
+Enter sends a message, a message sent while the agent is working steers it.
+Tab sends a follow up, it waits until the agent would otherwise stop.
+Esc stops the agent, Ctrl+R asks again for a reply that failed and Page Up and Page Down scroll.
+
+Press `/` for commands, they are named after the CLI commands that do the same.
+
+| Command    | Description |
+|------------|-------------|
+| `/overlay` | chat with the agent |
+| `/chat`    | the same as `/overlay` |
+| `/shell`   | write and run EYG in the structural shell |
+| `/quit`    | leave the TUI, the same as Ctrl+Q |
+
+Type the start of a command and Enter, or choose it with the arrow keys.
+In a message, `/` is only a command when the message is empty.
+In the shell, `/` is a command while navigating code.
+
+### Structural shell
+
+Run `eyg tui`, then `/shell`, and press `@` on an expression to choose a published package.
 Type its name, use Tab to complete, and Enter to insert its latest release pinned
 to a version and module CID. Esc cancels the picker.
 
@@ -174,3 +197,8 @@ eyg publish package-name path/to/file.eyg
 
 The package name must first be granted to your signatory by a hub administrator.
 Use `eyg signatory list` to inspect your local identity and its status on the hub.
+
+## Contributing
+
+Much TUI code is agent generated, so that I can dog food the end product of using the TUI.
+To improve code quality components are being periodically moved to dependency libraries.

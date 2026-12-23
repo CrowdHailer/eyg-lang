@@ -1,0 +1,180 @@
+//// The conversation with the agent above the message being drafted, drawn as overlay draws a chat.
+
+import etui/buffer
+import etui/geometry
+import etui/span
+import etui/style
+import etui/widgets/paragraph
+import eyg/cli/tui/agent
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import morph/terminal/textarea
+import overlay/chat
+import overlay/terminal
+
+pub fn render(
+  buf: buffer.Buffer,
+  area: geometry.Rect,
+  agent: Result(agent.Agent, String),
+) -> buffer.Buffer {
+  let assert [content, footer] =
+    geometry.split_v(area, [geometry.Fill, geometry.Length(1)])
+  let width = content.size.width
+  let #(log, drafted, scroll, hints) = case agent {
+    Ok(agent) -> {
+      let #(drafted, cursor) =
+        textarea.lines(agent.draft, textarea.plain, width - 2, True)
+      let height = int.max(1, content.size.height / 2)
+      let drafted =
+        drafted
+        |> list.drop(int.max(0, cursor + 1 - height))
+        |> list.take(height)
+      #(
+        conversation(agent, width),
+        prompted(drafted),
+        agent.scroll,
+        hints(agent.chat),
+      )
+    }
+    Error(reason) -> #(unconfigured(reason, width), [], 0, "/ commands")
+  }
+  let room = int.max(0, content.size.height - list.length(drafted) - 1)
+  let total = list.length(log)
+  let scroll = int.min(scroll, int.max(0, total - room))
+  let shown =
+    log
+    |> list.drop(int.max(0, total - room - scroll))
+    |> list.take(room)
+  // Like a shell, the end of the conversation is kept just above the draft.
+  let log_area =
+    geometry.rect_new(
+      content.position.x,
+      content.position.y + room - list.length(shown),
+      width,
+      list.length(shown),
+    )
+  let draft_area =
+    geometry.rect_new(
+      content.position.x,
+      geometry.bottom(content) - list.length(drafted),
+      width,
+      list.length(drafted),
+    )
+  let hints = case scroll {
+    0 -> hints
+    _ -> "pgdn back to the end · " <> hints
+  }
+  buf
+  |> paragraph.render_styled(log_area, shown)
+  |> paragraph.render_styled(draft_area, drafted)
+  |> paragraph.render_styled(footer, [dim(hints <> " · ctrl+q quit")])
+}
+
+// The keys that do something now.
+fn hints(chat: chat.Chat) {
+  case chat.status {
+    chat.Ready -> "/ commands · enter send · pgup scroll"
+    chat.Running(..) -> "enter steer · tab follow up · esc stop"
+    chat.Failed(..) -> "ctrl+r retry · esc discard"
+  }
+}
+
+fn unconfigured(reason, width) {
+  list.flatten([
+    [bold("EYG agent"), blank()],
+    terminal.wrapped("✘ ", reason, width, red()),
+    [blank()],
+    terminal.wrapped(
+      "",
+      "Configure the agent and its policy in .overlay.eyg in this directory, as for `eyg overlay`.",
+      width,
+      dimmed(),
+    ),
+    terminal.wrapped(
+      "",
+      "Press / for commands, /shell writes and runs EYG.",
+      width,
+      dimmed(),
+    ),
+  ])
+}
+
+fn conversation(agent: agent.Agent, width) {
+  let chat = agent.chat
+  let messages = chat.messages(chat)
+  let welcome = case messages {
+    [] -> [
+      bold("EYG agent"),
+      dim("The agent runs EYG under the policy in .overlay.eyg."),
+      dim("Press / for commands."),
+    ]
+    _ -> []
+  }
+  let streamed = case agent.streamed {
+    Some(stream) -> stream.completion.content
+    None -> ""
+  }
+  let activity = terminal.activity(chat, agent.performing, streamed)
+  let lines =
+    terminal.lines(
+      messages,
+      activity,
+      agent.logs,
+      chat.steering(chat),
+      chat.follow_ups(chat),
+      agent.ticks,
+      width,
+    )
+  let notice = case agent.notice {
+    Some(notice) -> [
+      blank(),
+      span.line_new([span.span_styled("■ " <> notice, yellow())]),
+    ]
+    None -> []
+  }
+  list.flatten([welcome, lines, notice])
+}
+
+fn prompted(lines: List(span.Line)) {
+  list.index_map(lines, fn(line, i) {
+    let prompt = case i {
+      0 -> span.span_styled("> ", accent())
+      _ -> span.span_plain("  ")
+    }
+    span.Line(..line, spans: [prompt, ..line.spans])
+  })
+}
+
+fn bold(text) {
+  span.line_new([
+    span.span_styled(
+      text,
+      style.default_style() |> style.add_modifier(style.bold()),
+    ),
+  ])
+}
+
+fn dim(text) {
+  span.line_new([span.span_styled(text, dimmed())])
+}
+
+fn blank() {
+  span.line_plain("")
+}
+
+fn dimmed() {
+  style.default_style() |> style.add_modifier(style.dim())
+}
+
+fn accent() {
+  style.default_style() |> style.with_fg(style.Indexed(6))
+}
+
+fn red() {
+  style.default_style() |> style.with_fg(style.Indexed(1))
+}
+
+fn yellow() {
+  style.default_style() |> style.with_fg(style.Indexed(3))
+}

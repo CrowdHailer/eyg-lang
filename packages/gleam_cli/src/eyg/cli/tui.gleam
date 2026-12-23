@@ -3,7 +3,10 @@ import etui/buffer
 import etui/geometry
 import etui/input
 import eyg/cli/internal/config
+import eyg/cli/overlay
 import eyg/cli/shell
+import eyg/cli/tui/agent
+import eyg/cli/tui/app
 import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/hub/cache
@@ -12,12 +15,15 @@ import gleam/io
 import gleam/javascript/promise
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import javascript/mutable_reference
 import loam/execute
+import loam/platform/computer
 import loam/system
 import plinthx/node/process
 import plinthx/node/tty
+import touch_grass/harness/computer as harness
 import touch_grass/source
 
 type Timer
@@ -46,7 +52,17 @@ pub fn execute(
   )
   let raw = tty.is_raw(stdin)
 
-  let state = mutable_reference.new(state.init(scope, state))
+  use #(session, eyg_state) <- promise.await(
+    system.run(overlay.setup(
+      source.File(".overlay.eyg"),
+      config,
+      computer.effects(),
+      harness.policy_spec(),
+      state,
+    )),
+  )
+  let agent = result.map(session, agent.new(_, eyg_state))
+  let state = mutable_reference.new(app.init(agent, state.init(scope, state)))
   let input = mutable_reference.new("")
   let timeout = mutable_reference.new(None)
   let cancel_timeout = fn() {
@@ -60,10 +76,7 @@ pub fn execute(
 
   let draw = fn() {
     let current =
-      view.render(
-        mutable_reference.get(state),
-        mutable_reference.get(screen_ref),
-      )
+      view.app(mutable_reference.get(state), mutable_reference.get(screen_ref))
 
     backend.ops_to_ansi([
       backend.BeginSynchronizedOutput,
@@ -117,7 +130,7 @@ pub fn execute(
                 use <- guard
                 let _ = mutable_reference.set(timeout, None)
                 let pending = mutable_reference.set(input, "")
-                dispatch(input.flush(pending) |> list.map(state.Input))
+                dispatch(input.flush(pending) |> list.map(app.Input))
               },
               40,
             )
@@ -125,7 +138,7 @@ pub fn execute(
           Nil
         }
       }
-      dispatch(events |> list.map(state.Input))
+      dispatch(events |> list.map(app.Input))
     }
     guard(fn() {
       subscribe(tty.on_end(stdin, fn() { finish(Ok(0)) }))
@@ -145,7 +158,7 @@ pub fn execute(
       tty.set_raw_mode(stdin, True)
       backend.op_to_ansi(backend.EnableBracketedPaste) |> io.print
       subscribe(tty.on_text(stdin, on_text))
-      dispatch([state.Input(backend.Tick)])
+      dispatch([app.Input(backend.Tick)])
     })
   })
   |> promise.map(fn(result) {
@@ -188,7 +201,7 @@ fn dispatch(events, state, draw, finish, guard) {
   use <- bool.guard(events == [], Nil)
   case
     apply_until(events, #(mutable_reference.get(state), []), fn(acc, event) {
-      let #(next, effects) = state.update(acc.0, event)
+      let #(next, effects) = app.update(acc.0, event)
       case next.quit {
         True -> Stop(0)
         False -> Continue(#(next, list.append(acc.1, effects)))
@@ -204,7 +217,7 @@ fn dispatch(events, state, draw, finish, guard) {
           system.run(effect)
           |> promise.map(fn(message) {
             use <- guard
-            dispatch([state.Task(message)], state, draw, finish, guard)
+            dispatch([message], state, draw, finish, guard)
           })
           |> promise.rescue(fn(error) { finish(Error(string.inspect(error))) })
         Nil

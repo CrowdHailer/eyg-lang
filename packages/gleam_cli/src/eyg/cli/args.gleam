@@ -114,7 +114,7 @@ commands:
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config
   shell -c, --code <code>start a shell with inline shell config
-  tui                    start the tui
+  tui                    chat with the agent, /shell switches to the shell
   tui <file>             start a tui with the file as shell config
   tui #<mod>, @<pkg>     start a tui with a module or package as shell config
   tui -, --stdin         start a tui with stdin as shell config

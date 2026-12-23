@@ -23,15 +23,14 @@ let allow_all = {
 let {api_key} = import ".env.eyg"
 
 let policy = {
-  standard_out: (log) -> { Pass(!string_uppercase(log)) },
-  write_file: (_) -> { Mock(Error("Read only access to file system")) },
+  write_file: (value) -> { Pass(value) },
   ..allow_all
 }
 
 {
   llm: {
     provider: Ollama({origin: "https://ollama.com", api_key: Some(api_key)}),
-    model: "glm-5.3:cloud"
+    model: "glm-5.4:cloud"
   },
   policy: policy,
   context: {readme: "Hello, call me sparticus!"}

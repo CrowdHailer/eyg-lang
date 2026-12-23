@@ -5,7 +5,9 @@ import etui/style
 import etui/widgets/block
 import etui/widgets/clear
 import etui/widgets/paragraph
+import eyg/cli/tui/app
 import eyg/cli/tui/state
+import eyg/cli/tui/view/agent
 import eyg/cli/tui/view/info
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
@@ -21,6 +23,29 @@ import morph/repl/history
 import morph/terminal
 import morph/terminal/combobox
 import morph/terminal/field
+
+/// The agent or the shell, with the commands over them when they are open.
+pub fn app(app: app.App, screen: geometry.Rect) -> buffer.Buffer {
+  let buf = case app.screen {
+    app.Overlay -> agent.render(buffer.buffer_new(screen), screen, app.agent)
+    app.Shell -> render(app.shell, screen)
+  }
+  case app.commands {
+    Some(box) -> {
+      let border =
+        block.block_new()
+        |> block.with_border(block.Rounded)
+        |> block.with_title("Commands", block.Top)
+        |> block.with_padding(0, 0, 1, 1)
+      let area = field.centered(screen, 8)
+      buf
+      |> clear.render(area)
+      |> block.render(area, border)
+      |> combobox.render(block.inner(area, border), box)
+    }
+    None -> buf
+  }
+}
 
 pub fn render(state: state.State, screen: geometry.Rect) {
   let status_lines = info.status(state)

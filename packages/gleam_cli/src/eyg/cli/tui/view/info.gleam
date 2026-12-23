@@ -51,8 +51,8 @@ fn empty_status(state: state.State) -> span.Line {
   case state.mode {
     state.Navigating -> {
       let hints = case state.history {
-        [] -> "Ctrl+Q quit"
-        _ -> "↑ history · Ctrl+Q quit"
+        [] -> "/ commands · Ctrl+Q quit"
+        _ -> "↑ history · / commands · Ctrl+Q quit"
       }
       span.line_new([
         span.span_styled(
