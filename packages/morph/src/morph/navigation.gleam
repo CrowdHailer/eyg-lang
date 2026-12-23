@@ -320,7 +320,7 @@ pub fn zoom_previous(exp, zoom) {
                   ..rest
                 ]),
               )
-            [] -> #(p.Exp(top), [p.CaseTop([], Some(exp))])
+            [] -> #(p.Exp(top), [p.CaseTop([], Some(exp)), ..rest])
           }
         p.CaseMatch(top, label, pre, post, otherwise) -> #(
           p.Match(top, label, exp, pre, post, otherwise),
