@@ -3,12 +3,12 @@ import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/error
 import eyg/analysis/type_/binding/unify
 import eyg/analysis/type_/isomorphic as t
-import eyg/interpreter/capture
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/dict.{type Dict}
 import gleam/io
 import gleam/list
+import gleam/result
 import gleam/string
 import morph/editable as e
 import morph/projection
@@ -84,13 +84,21 @@ pub fn value_to_type(value, bindings, meta: t) {
 
 fn value_instance(value, bindings, meta, level) {
   case value {
-    v.Closure(_, _, _) -> {
-      let context = infer.Context(..infer.pure(), level:, bindings:)
-      let analysis =
-        capture.capture(value, meta)
-        |> infer.check_with_references(context, dict.new(), _)
-      let scheme = infer.poly_type(analysis)
-      infer.instantiate_open(scheme, level, analysis.bindings)
+    v.Closure(param, body, captured) -> {
+      // Check the lambda against its free variables' types. Rebuilding captured
+      // values as source would expand entire lists and their closures here.
+      // TODO remove this filter if check capture is properly filtered.
+      let scope =
+        ir.free_variables(body, [param])
+        |> list.filter_map(fn(name) {
+          use value <- result.map(list.key_find(captured, name))
+          #(name, value)
+        })
+      let #(local, env) = env_to_tenv(scope, meta)
+      let context = infer.Context(..infer.pure(), bindings: local, env:)
+      let lambda = #(ir.Lambda(param, body), meta)
+      let analysis = infer.check_with_references(context, dict.new(), lambda)
+      infer.instantiate_open(infer.poly_type(analysis), level, bindings)
     }
     v.Binary(_) -> #(t.Binary, bindings)
     v.Integer(_) -> #(t.Integer, bindings)
@@ -163,6 +171,8 @@ fn switch_poly(switch: v.Switch(_)) {
       io.println(string.inspect(switch))
       panic as "These value cannot be cast to a type, they should not occur in the standard editable programs"
     }
+    // The interpreter passes `fixed(builder)` as the self reference of !fix.
+    v.Builtin("fixed") -> Ok(infer.fix())
     v.Builtin(identifier:) -> list.key_find(infer.builtins(), identifier)
   }
 }

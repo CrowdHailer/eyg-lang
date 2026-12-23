@@ -43,6 +43,7 @@ pub type State {
     mode: Mode,
     buffer: Buffer,
     scope: istate.Scope(source.Location),
+    context: infer.Context,
     history: List(history.Entry(source.Location)),
     execute_state: execute.State,
     message: Option(String),
@@ -151,9 +152,10 @@ pub fn init(
   scope: istate.Scope(source.Location),
   execute_state: execute.State,
 ) -> State {
+  let context = repl_context(scope)
   let buffer =
     buffer.empty()
-    |> buffer.check(repl_context(scope))
+    |> buffer.check(context)
     |> cache.infer_sync(execute_state.cache)
 
   State(
@@ -161,6 +163,7 @@ pub fn init(
     mode: Navigating,
     buffer:,
     scope:,
+    context:,
     history: [],
     execute_state:,
     message: None,
@@ -670,7 +673,7 @@ fn packages(state: State) {
 
 fn check_buffer(state: State, retry) {
   let #(buffer, tracked) =
-    buffer.check(state.buffer, repl_context(state.scope))
+    buffer.check(state.buffer, state.context)
     |> references.check(
       state.execute_state.cache,
       state.imports,
@@ -771,12 +774,18 @@ fn finish_run(outcome, scope, occured, state: State) {
   let entry = history.Entry(outcome:, effects: occured, buffer: state.buffer)
   let history = [entry, ..state.history]
   let buffer = buffer.empty()
+  // TODO incremental recalculation of scope type might be better
+  let context = case scope == state.scope {
+    True -> state.context
+    False -> repl_context(scope)
+  }
   #(
     State(
       ..state,
       mode: Navigating,
       history:,
       scope:,
+      context:,
       buffer:,
       imports: dict.new(),
     ),

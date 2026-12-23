@@ -30,7 +30,7 @@ pub fn with_source(state, source) {
   State(
     ..state,
     buffer: buffer.from_source(source)
-      |> buffer.check(state.repl_context(state.scope))
+      |> buffer.check(state.context)
       |> cache.infer_sync(state.execute_state.cache),
   )
 }

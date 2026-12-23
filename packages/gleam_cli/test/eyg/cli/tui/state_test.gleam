@@ -1,12 +1,40 @@
 import etui/backend
 import eyg/analysis/type_/isomorphic as t
+import eyg/cli/shell
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
 import gleam/option.{Some}
+import loam/sandbox
 import loam/system
 import morph/buffer
 import morph/repl/history
+import touch_grass/source
+
+pub fn shell_break_with_a_recursive_closure_in_scope_test() {
+  let input =
+    source.Code(
+      "let items = [5]
+      let test = !fix((self, n) -> {
+        match !int_compare(n, 0) {
+          Eq(_) -> { items }
+          | (_) -> { self(!int_subtract(n, 1)) }
+        }
+      })
+      {shell: (_) -> { let deps = 5 perform Break({}) }}",
+    )
+  let assert #(sandbox.Returned(Ok(#(scope, execution))), _) =
+    shell.read_input(Some(input), h.execute_state())
+    |> sandbox.run(sandbox.sandbox())
+  let assert #(state, []) =
+    state.init(scope, execution) |> h.paste("let result = test(deps) deps")
+  assert [] == buffer.errors(state.buffer)
+  let assert #(state, []) = h.key(state, "enter")
+  let assert [history.Entry(outcome:, ..)] = state.history
+  assert history.Success(Some(value.Integer(5))) == outcome
+  let assert #(state, []) = h.paste(state, "result")
+  assert Ok(t.List(t.Integer)) == buffer.target_type(state.buffer)
+}
 
 pub fn exit_in_program_stops_run_test() {
   let #(state, effects) =
