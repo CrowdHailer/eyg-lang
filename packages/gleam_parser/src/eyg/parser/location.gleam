@@ -71,7 +71,7 @@ fn do_render(
   case lines {
     [] -> list.reverse(acc)
     [#(line, ending_width), ..rest] -> {
-      let line_len = string.byte_size(line)
+      let line_len = byte_size(line)
       let line_end = offset + line_len
       let next_offset = line_end + ending_width
       let line_starts_inside = start <= line_end && end >= offset
@@ -108,4 +108,10 @@ fn render_line(line_num: Int, line: String, col: Int, width: Int) -> String {
   <> blank_gutter
   <> string.repeat(" ", col)
   <> string.repeat("^", width)
+}
+
+pub fn byte_size(string) {
+  string
+  |> bit_array.from_string()
+  |> bit_array.byte_size()
 }
