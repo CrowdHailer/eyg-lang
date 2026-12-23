@@ -21,9 +21,31 @@ let allow_all = {
 }
 
 let {api_key} = import ".env.eyg"
+let rules = @overlay.policy
+
+// The project is the directory the agent runs in. If it is unknown, nothing may be written.
+let project = match perform CWD({}) {
+  Ok(cwd) -> { [cwd] }
+  Error(_) -> { [] }
+}
+
+// Files may only be written inside the project.
+let write_in_project = (effect) -> {
+  rules.under(effect, project, (request) -> { request.path })
+}
+
+// The only program that may be run is git.
+let only_git = (command) -> {
+  match !equal(command.program, "git") {
+    True(_) -> { Pass(command) }
+    False(_) -> { Mock(Error("exec denied by policy: only git may be run")) }
+  }
+}
 
 let policy = {
-  write_file: (value) -> { Pass(value) },
+  exec: only_git,
+  write_file: write_in_project("write_file"),
+  append_file: write_in_project("append_file"),
   ..allow_all
 }
 
