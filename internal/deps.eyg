@@ -1,0 +1,76 @@
+let list = @standard.list
+
+// Effects resolve paths from this file; report paths from the repository root.
+let repo_path = (path) -> { !string_append("../", path) }
+
+let packages = (_) -> {
+  let entries = match perform ReadDirectory(repo_path("packages")) {
+    Ok(entries) -> { entries }
+    Error(reason) -> { !never(perform Abort(reason)) }
+  }
+  list.filter_map(({name, type}) -> {
+    match type {
+      File(_) -> { Error({}) }
+      Directory(_) -> {
+        let directory = !string_append("packages/", name)
+        let path = repo_path(!string_append(directory, "/gleam.toml"))
+        match perform ReadFile({path, offset: 0, limit: 1}) {
+          Ok(_) -> { Ok(directory) }
+          Error(_) -> { Error({}) }
+        }
+      }
+    }
+  }, entries)
+}
+
+let update = (directory) -> {
+  match perform Exec({
+    program: "gleam",
+    arguments: ["update"],
+    directory: repo_path(directory),
+    environment: []
+  }) {
+    Ok({exit, output}) -> {
+      let _ = perform StandardOut(output)
+      match !equal(exit, 0) {
+        True(_) -> { Updated({}) }
+        False(_) -> {
+          // Gleam wraps dependency resolution errors across lines.
+          let text = !string_replace(!string_replace(output, "\r", ""), "\n", " ")
+          match !string_split_once(text, "rate limit for the Hex API") {
+            Ok(_) -> { RateLimited({}) }
+            Error(_) -> { Failed({}) }
+          }
+        }
+      }
+    }
+    Error(reason) -> {
+      let _ = perform StandardError(!string_append(reason, "\n"))
+      Failed({})
+    }
+  }
+}
+
+let update_all = (_) -> {
+  !list_fold(packages({}), [], (directory, failed) -> {
+    let _ = perform StandardOut(!string_append(directory, "\n"))
+    !fix((self, retries) -> {
+      match update(directory) {
+        Updated(_) -> { failed }
+        Failed(_) -> { [directory, ..failed] }
+        RateLimited(_) -> {
+          match !equal(retries, 0) {
+            True(_) -> { [directory, ..failed] }
+            False(_) -> {
+              let _ = perform StandardOut("Hex rate limit reached. Retrying in 60 seconds.\n")
+              let _ = perform Sleep(60000)
+              self(!int_subtract(retries, 1))
+            }
+          }
+        }
+      }
+    }, 3)
+  })
+}
+
+{update_all}

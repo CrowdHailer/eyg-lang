@@ -27,6 +27,7 @@ let test = (_) -> {
     }
   },
   shell: (_) -> {
+    let deps = import "./internal/deps.eyg"
     perform Break({})
   }
 }
