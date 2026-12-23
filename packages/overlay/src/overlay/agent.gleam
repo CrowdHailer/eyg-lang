@@ -212,7 +212,7 @@ pub type TurnStatus {
 }
 
 pub type RunningToolCall {
-  RunningToolCall(ref: String, code: String, execution: ToolExecution)
+  RunningToolCall(id: String, code: String, execution: ToolExecution)
 }
 
 pub type ToolExecution {
@@ -225,7 +225,8 @@ pub type ToolExecution {
 /// and are expected to use it correctly
 pub type TurnAction {
   CompleteAfter(ref: Int, thread: chat.History)
-  ProcessToolCall(ref: Int, source: String)
+  /// `ref` is internal, id is from the provider.
+  ProcessToolCall(ref: Int, id: String, source: String)
 }
 
 pub type TurnMessage {
@@ -294,7 +295,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
               case prepare_tool_call(call) {
                 Ok(#(id, EvaluateStringCode(code))) -> {
                   let #(ref, counter) = make_ref(counter)
-                  let action = ProcessToolCall(ref, code)
+                  let action = ProcessToolCall(ref:, id:, source: code)
                   let acc = #(counter, [action, ..actions])
                   #(acc, RunningToolCall(id, code, Processing(ref)))
                 }
@@ -344,7 +345,7 @@ pub fn turn_handle(turn, message, counter) -> TurnStep {
 fn finished(calls, acc) {
   case calls {
     [] -> Ok(list.reverse(acc))
-    [RunningToolCall(ref: id, execution: Finished(text), ..), ..calls] ->
+    [RunningToolCall(id:, execution: Finished(text), ..), ..calls] ->
       finished(calls, [ToolResult(id, text, []), ..acc])
     [RunningToolCall(execution: Processing(_), ..), ..] -> Error(Nil)
   }
@@ -411,7 +412,7 @@ pub fn run_abort(run: Run) -> chat.History {
             Finished(text) -> text
             Processing(_) -> "Interrupted; outcome unknown"
           }
-          chat.ToolResultMessage(call.ref, tool_result_text(text), [])
+          chat.ToolResultMessage(call.id, tool_result_text(text), [])
         })
       list.append(list.reverse(results), messages)
     }

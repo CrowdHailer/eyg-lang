@@ -325,7 +325,7 @@ fn perform(
       let code =
         list.filter_map(actions, fn(action) {
           case action {
-            agent.ProcessToolCall(ref:, source:) -> Ok(#(ref, source))
+            agent.ProcessToolCall(ref:, source:, ..) -> Ok(#(ref, source))
             agent.CompleteAfter(..) -> Error(Nil)
           }
         })

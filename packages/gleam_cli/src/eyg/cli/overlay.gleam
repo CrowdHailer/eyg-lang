@@ -271,7 +271,7 @@ pub fn inner_loop(
       let #(state, counter, new) = chat.from_llm(state, #(ref, result), counter)
       inner_loop(session, eyg_state, state, counter, list.append(rest, new))
     }
-    [agent.ProcessToolCall(ref:, source:), ..rest] -> {
+    [agent.ProcessToolCall(ref:, source:, ..), ..rest] -> {
       use #(text, eyg_state) <- system.then(execute_code(
         session,
         source,

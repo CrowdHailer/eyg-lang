@@ -75,7 +75,7 @@ pub fn tool_call_test() {
   let response = completion.Completion("", "", [call])
   let #(state, counter, actions) =
     chat.from_llm(state, #(ref, Ok(response)), counter)
-  let assert [agent.ProcessToolCall(ref, "perform Now({})")] = actions
+  let assert [agent.ProcessToolCall(ref, "call1", "perform Now({})")] = actions
 
   let #(_state, _counter, actions) =
     chat.from_evaluation(state, ref, "12:30", counter)
@@ -94,8 +94,8 @@ pub fn parallel_tool_calls_test() {
   let #(state, counter, actions) =
     chat.from_llm(state, #(ref, Ok(response)), counter)
   let assert [
-    agent.ProcessToolCall(first, "!int_add(1, 2)"),
-    agent.ProcessToolCall(second, "!int_subtract(1, 2)"),
+    agent.ProcessToolCall(first, "add", "!int_add(1, 2)"),
+    agent.ProcessToolCall(second, "subtract", "!int_subtract(1, 2)"),
   ] = actions
   assert first != second
 
@@ -126,7 +126,7 @@ pub fn invalid_and_valid_tool_calls_test() {
   let response = completion.Completion("", "", [search, add])
   let #(state, counter, actions) =
     chat.from_llm(state, #(ref, Ok(response)), counter)
-  let assert [agent.ProcessToolCall(ref, "!int_add(1, 2)")] = actions
+  let assert [agent.ProcessToolCall(ref, "add", "!int_add(1, 2)")] = actions
   let #(_state, _counter, actions) =
     chat.from_evaluation(state, ref, "3", counter)
   let assert [agent.CompleteAfter(ref: _, thread:)] = actions

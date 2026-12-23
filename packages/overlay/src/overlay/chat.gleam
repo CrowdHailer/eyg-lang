@@ -134,11 +134,11 @@ pub fn from_llm(
   }
 }
 
-pub fn from_evaluation(chat: Chat, id: Int, result: String, counter) {
+pub fn from_evaluation(chat: Chat, ref: Int, result: String, counter) {
   case chat.status {
     Ready | Failed(..) -> #(chat, counter, [])
     Running(run:, follow_up:) ->
-      agent.run_handle(run, agent.Processed(id, result), counter)
+      agent.run_handle(run, agent.Processed(ref, result), counter)
       |> after_handle(follow_up, chat, counter)
   }
 }
