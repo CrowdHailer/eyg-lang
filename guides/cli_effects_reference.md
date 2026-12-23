@@ -5,15 +5,20 @@ description: Reference for effects implemented by the eyg CLI .
 
 EYG separates the **declaration** of an effect (in your script:
 `perform Foo(...)`) from its **implementation** (provided by the runner).
-The CLI in this repository ([`packages/gleam_cli`](../packages/gleam_cli/))
+The CLI in this repository ([`packages/gleam_cli`](https://github.com/CrowdHailer/eyg-lang/tree/main/packages/gleam_cli))
 implements the effects below.
+
+The examples on this page perform effects, which you can verify with
+`eyg run -c '<code>'` because `eyg eval` does not run effects. The `Abort`
+effect is handled by the runtime instead of being listed below, so a snippet
+that performs `Abort` passes `eyg run` but not `eyg check`.
 
 ## File system
 
-Relative filesystem paths are resolved from directory of the source expression that performs the effect.
+Relative filesystem paths are resolved from the directory of the source expression that performs the effect.
 Inline code, code from stdin and the REPL resolve relative paths from the current working directory.
 Shared and published modules have no source directory, a relative path from them will always fail.
-Use `perform CWD({})` to build an absolute path for reading relative to a scripts running location.
+Use `perform CWD({})` to build an absolute path for reading relative to a script's running location.
 
 ### `ReadFile`
 
@@ -33,9 +38,9 @@ match perform ReadFile({path: "data.txt", offset: 0, limit: 1000000}) {
 
 | Field | Type | Notes |
 |---|---|---|
-| `path` | `String` | Absolute or relative to the source expressions directory |
-| `offset` | `Int` | Byte offset to start reading from |
-| `limit` | `Int` | Maximum bytes to read |
+| `path` | `String` | Absolute or relative to the source expression's directory |
+| `offset` | `Integer` | Byte offset to start reading from |
+| `limit` | `Integer` | Maximum bytes to read |
 
 Returns `Result(Binary, String)`.
 
@@ -96,10 +101,10 @@ match perform ReadDirectory(".") {
 }
 ```
 
-Returns `Result(List({name: String, type: Directory({}) | File({size: Int})}), String)`.
+Returns `Result(List({name: String, type: Directory({}) | File({size: Integer})}), String)`.
 
 For a recursive walk, see
-[`eyg_packages/fs/index.eyg`](../eyg_packages/fs/index.eyg)'s `list` and
+[`eyg_packages/fs/index.eyg`](https://github.com/CrowdHailer/eyg-lang/blob/main/eyg_packages/fs/index.eyg)'s `list` and
 `list_files` helpers.
 
 ### `CWD`
@@ -122,7 +127,7 @@ Returns the current wall-clock time as Unix epoch milliseconds.
 let millis = perform Now({})
 ```
 
-Argument is unit (`{}`). Returns `Int`.
+Argument is unit (`{}`). Returns `Integer`.
 
 ### `StandardOut`
 
@@ -183,7 +188,7 @@ Returns a uniformly random integer greater than or equal to 0 and less than max.
 let dice = !int_add(perform Random(6), 1)
 ```
 
-Argument is `Int` (the exclusive upper bound). Returns `Int`.
+Argument is `Integer` (the exclusive upper bound). Returns `Integer`.
 
 ### `Flip`
 
@@ -207,7 +212,7 @@ Other effects in flight still progress.
 let _ = perform Sleep(1000)  // wait 1 second
 ```
 
-Argument is `Int` (milliseconds). Returns unit (`{}`).
+Argument is `Integer` (milliseconds). Returns unit (`{}`).
 
 ### `Env`
 
