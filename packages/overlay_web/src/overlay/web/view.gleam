@@ -35,8 +35,8 @@ pub fn context(state: State) -> Context {
 pub fn messages(state: State) {
   let messages = chat.messages(state.chat)
   let messages = case state.status {
-    state.Streaming(completion:, ..) -> [
-      llm.from_completion(completion),
+    state.Streaming(stream:, ..) -> [
+      llm.from_completion(stream.completion),
       ..messages
     ]
     state.Waiting | state.Asking(..) | state.Executing(..) -> messages

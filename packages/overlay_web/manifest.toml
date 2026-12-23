@@ -68,7 +68,7 @@ multiformats = { version = ">= 4.0.0 and < 5.0.0" }
 oas_generator_utils = { version = ">= 1.1.0 and < 2.0.0" }
 ogre = { version = ">= 1.1.0 and < 2.0.0" }
 overlay = { path = "../overlay" }
-overlay_llm = { version = ">= 0.2.0 and < 1.0.0" }
+overlay_llm = { path = "../overlay_llm" }
 pal = { path = "../pal" }
 spotless = { version = ">= 7.0.0 and < 8.0.0" }
 touch_grass = { version = ">= 0.4.4 and < 1.0.0" }

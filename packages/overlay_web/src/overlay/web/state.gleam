@@ -2,7 +2,6 @@ import eyg/hub/cache
 import eyg/interpreter/state as istate
 import eyg/parser/parser as _
 import gleam/http/response.{Response}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -15,7 +14,7 @@ import overlay/chat
 import overlay/llm/chat as llm
 import overlay/llm/provider
 import overlay/llm/provider/ollama
-import overlay/llm/tool
+import overlay/llm/stream
 import overlay/web/context
 import overlay/web/provider_setup
 import overlay/web/tools
@@ -48,12 +47,7 @@ pub type State {
 pub type AgentStatus {
   Waiting
   Asking(ref: Int)
-  Streaming(
-    ref: Int,
-    reader: system.Reader,
-    completion: llm.Completion(tool.Call),
-    remaining: BitArray,
-  )
+  Streaming(ref: Int, reader: system.Reader, stream: stream.Stream)
   Executing(calls: tools.Calls)
 }
 
@@ -119,10 +113,7 @@ pub type Message {
   UserSubmittedPrompt
   UserQueuedFollowUp
   LlmStartedStreaming(reader: system.Reader)
-  LlmStreamedCompletion(
-    completions: List(llm.Completion(tool.Call)),
-    remaining: BitArray,
-  )
+  LlmStreamedChunk(chunk: BitArray)
   LlmStreamFinished(Result(Nil, String))
   UserClickedExpand(Int)
   UserClickedShrink(Int)
@@ -166,28 +157,28 @@ pub fn update(
     LlmStartedStreaming(reader) ->
       case state.status {
         Asking(ref) -> {
-          let status = Streaming(ref, reader, llm.fresh(), <<>>)
-          let action = stream_next_chunk(state.chat.llm.provider, reader, <<>>)
+          let status =
+            Streaming(ref, reader, stream.new(state.chat.llm.provider))
+          let action = stream_next_chunk(reader)
           #(State(..state, status:), [action])
         }
         _ -> #(state, [])
       }
-    LlmStreamedCompletion(new, remaining) ->
+    LlmStreamedChunk(chunk) ->
       case state.status {
-        Streaming(ref:, reader:, completion:, remaining: _) -> {
-          let completion = llm.append_chunks(completion, new)
-          let status = Streaming(ref:, reader:, completion:, remaining:)
-          let provider = state.chat.llm.provider
-          let action = stream_next_chunk(provider, reader, remaining)
+        Streaming(ref:, reader:, stream:) -> {
+          let status =
+            Streaming(ref:, reader:, stream: stream.push(stream, chunk))
+          let action = stream_next_chunk(reader)
           #(State(..state, status:), [action])
         }
         _ -> #(state, [])
       }
     LlmStreamFinished(Ok(Nil)) ->
       case state.status {
-        Streaming(ref:, completion:, ..) ->
+        Streaming(ref:, stream:, ..) ->
           reply(state, fn(chat, counter) {
-            chat.from_llm(chat, #(ref, Ok(completion)), counter)
+            chat.from_llm(chat, #(ref, Ok(stream.completion)), counter)
           })
         _ -> #(state, [])
       }
@@ -382,26 +373,20 @@ fn fetch_completion(state, thread) {
   use response <- system.FetchStreamResponse(completion_request(state, thread))
 
   case response {
-    Ok(Response(200, body:, ..)) -> LlmStartedStreaming(body)
-    Ok(Response(status: 401, body: _, ..)) ->
-      LlmStreamFinished(Error("Provider rejected the API token (401)."))
-    Ok(Response(status:, body: _, ..)) ->
-      LlmStreamFinished(Error(
-        "Provider returned HTTP " <> int.to_string(status) <> ".",
-      ))
+    Ok(Response(status:, body:, ..)) ->
+      case stream.check_status(status) {
+        Ok(Nil) -> LlmStartedStreaming(body)
+        Error(reason) -> LlmStreamFinished(Error(reason))
+      }
     Error(reason) -> LlmStreamFinished(Error(string.inspect(reason)))
   }
   |> system.Done
 }
 
-fn stream_next_chunk(provider, reader, remaining) {
+fn stream_next_chunk(reader) {
   use chunk <- system.ReadChunk(reader)
   case chunk {
-    Ok(Some(chunk)) -> {
-      let #(completions, remaining) =
-        provider.completion_chunk_parse(provider, remaining, chunk)
-      LlmStreamedCompletion(completions, remaining)
-    }
+    Ok(Some(chunk)) -> LlmStreamedChunk(chunk)
     Ok(None) -> LlmStreamFinished(Ok(Nil))
     Error(reason) -> LlmStreamFinished(Error(string.inspect(reason)))
   }

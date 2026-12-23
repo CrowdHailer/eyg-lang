@@ -18,6 +18,7 @@ import overlay/agent
 import overlay/chat as overlay_chat
 import overlay/helpers.{init, init_default, new_reader, submit_first_prompt}
 import overlay/llm/chat
+import overlay/llm/stream
 import overlay/llm/tool
 import overlay/web/context
 import overlay/web/provider_setup
@@ -170,8 +171,7 @@ pub fn interrupted_stream_test() {
 
 pub fn streamed_completion_while_not_streaming_test() {
   let state = init_default()
-  let #(s2, actions) =
-    state.update(state, state.LlmStreamedCompletion([], <<>>))
+  let #(s2, actions) = state.update(state, state.LlmStreamedChunk(<<>>))
   assert s2 == state
   assert [] == actions
 }
@@ -190,16 +190,17 @@ pub fn preserves_partial_stream_chunks_test() {
   let first = bit_array.from_string("{\"message\":{\"content\":\"Hi")
   let assert system.Done(message) = resume(Ok(Some(first)))
   let #(state, actions) = state.update(state, message)
-  let assert state.Streaming(completion:, remaining:, ..) = state.status
-  assert "" == completion.content
-  assert first == remaining
+  let assert state.Streaming(stream:, ..) = state.status
+  assert "" == stream.completion.content
+  assert first == stream.remaining
   let assert [system.ReadChunk(_reader, resume)] = actions
 
   let second = bit_array.from_string(" there\"}}\n")
   let assert system.Done(message) = resume(Ok(Some(second)))
   let #(state, _actions) = state.update(state, message)
-  let assert state.Streaming(completion:, remaining: <<>>, ..) = state.status
-  assert "Hi there" == completion.content
+  let assert state.Streaming(stream:, ..) = state.status
+  assert <<>> == stream.remaining
+  assert "Hi there" == stream.completion.content
 }
 
 pub fn network_error_from_provider_test() {
@@ -585,7 +586,8 @@ fn streaming(model: state.State, completion) -> state.State {
   }
   let assert state.Asking(ref) = model.status
   let reader = new_reader([], Ok(Nil))
-  State(..model, status: state.Streaming(ref, reader, completion, <<>>))
+  let stream = stream.Stream(..stream.new(model.chat.llm.provider), completion:)
+  State(..model, status: state.Streaming(ref, reader, stream))
 }
 
 /// The tool results sent with the completion request in progress.
