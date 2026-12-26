@@ -204,7 +204,12 @@ pub fn execute(
         }),
       )
       tty.set_raw_mode(stdin, True)
-      backend.op_to_ansi(backend.EnableBracketedPaste) |> io.print
+      backend.ops_to_ansi([
+        // The TUI draws its own cursor.
+        backend.Write("\u{1b}[?25l"),
+        backend.EnableBracketedPaste,
+      ])
+      |> io.print
       subscribe(tty.on_text(stdin, on_text))
       dispatch([app.Input(backend.Tick)])
     })
@@ -222,6 +227,8 @@ pub fn execute(
     backend.ops_to_ansi([
       backend.EndSynchronizedOutput,
       backend.DisableBracketedPaste,
+      // Restore the terminal cursor.
+      backend.Write("\u{1b}[?25h"),
     ])
     |> io.print
     result
