@@ -7,7 +7,7 @@ description: How to use EYG as an embedded scripting language in Gleam.
 
 EYG is type safe scripting language with managed side effects.
 It makes a great language for many different environments, including being embedded in other languages.
-This post walks through embedding EYG into [Gleam](https://gleam.run).
+This guide walks through embedding EYG into [Gleam](https://gleam.run).
 Gleam itself is a language that unusually covers two great runtimes namely JavaScript and erlang.
 
 ## Why embed
@@ -37,7 +37,7 @@ let timeout = !int_multiply(15, 60)
 This configuration example would be ok without a programming language,
 but it's nice that we can clarify that we want 15 minutes by saying 15 times 60.
 
-To run this configuration script in gleam we need the following.
+To run this configuration script in Gleam we need the following.
 
 ```gleam
 import eyg/parser
@@ -74,7 +74,7 @@ Even the hello world program below would return an error in our first runner.
 perform Log("Hello, world!")
 ```
 
-Let's create a runner that allows scripts log messages during their execution.
+Let's create a runner that allows scripts to log messages during their execution.
 
 ```gleam
 import eyg/parser

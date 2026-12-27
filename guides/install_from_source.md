@@ -7,7 +7,7 @@ Manage EYG projects with a self-contained binary.
 The source is in [`packages/gleam_cli`](../packages/gleam_cli/). 
 
 To install without the Gleam and Bun toolchains, follow the
-[install a prebuilt binary](./install_prebuilt.md) guide instead.
+[install a prebuilt binary](./install_prebuilt) guide instead.
 
 ## Prerequisites
 
