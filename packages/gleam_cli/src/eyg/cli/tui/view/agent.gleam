@@ -94,7 +94,7 @@ pub fn render(
     )
   let hints = case scroll {
     0 -> hints
-    _ -> "pgdn back to the end · " <> hints
+    _ -> "end jump to bottom · " <> hints
   }
   buf
   |> paragraph.render_styled(log_area, shown)

@@ -74,7 +74,8 @@ or opens the provider picker. Press Esc for local Ollama or to run `/connect`.
 The default policy then permits project reads. The shell runs your own code outside the agent policy.
 
 The TUI uses the terminal's alternate screen. Scroll through the conversation with the mouse wheel
-or Page Up and Page Down. The draft stays visible, and quitting restores the shell screen.
+or Page Up and Page Down. Press End to jump back to the latest message.
+The draft stays visible, and quitting restores the shell screen.
 The TUI keeps conversations in memory only. Provider services may have their own retention policies.
 
 Enter sends a message, a message sent while the agent is working steers it.

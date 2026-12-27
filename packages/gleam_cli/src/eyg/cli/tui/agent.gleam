@@ -145,6 +145,7 @@ pub fn key(
       let #(chat, counter, actions) = chat.retry(chat, counter)
       queue(Agent(..agent, chat:, counter:), actions)
     }
+    "end" if agent.scroll > 0 -> #(Agent(..agent, scroll: 0), [])
     _ ->
       case textarea.key(draft, key) {
         Ok(draft) -> #(Agent(..agent, draft:), [])
