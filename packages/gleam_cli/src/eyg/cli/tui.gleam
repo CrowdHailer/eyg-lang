@@ -161,6 +161,11 @@ pub fn execute(
     let dispatch = fn(events) {
       dispatch(events, state, redraw, finish, guard, controller)
     }
+    let dispatch_input = fn(events) {
+      let area = mutable_reference.get(screen_ref)
+      let limit = agent_view.scroll_limit(area, layout, _)
+      dispatch(list.map(events, app.Input(_, limit)))
+    }
     let on_text = fn(chunk) {
       use <- guard
       cancel_timeout()
@@ -177,7 +182,7 @@ pub fn execute(
                 use <- guard
                 let _ = mutable_reference.set(timeout, None)
                 let pending = mutable_reference.set(input, "")
-                dispatch(input.flush(pending) |> list.map(app.Input))
+                dispatch_input(input.flush(pending))
               },
               40,
             )
@@ -185,7 +190,7 @@ pub fn execute(
           Nil
         }
       }
-      dispatch(events |> list.map(app.Input))
+      dispatch_input(events)
     }
     guard(fn() {
       subscribe(tty.on_end(stdin, fn() { finish(Ok(0)) }))
@@ -205,13 +210,15 @@ pub fn execute(
       )
       tty.set_raw_mode(stdin, True)
       backend.ops_to_ansi([
+        backend.EnterAltScreen,
         // The TUI draws its own cursor.
         backend.Write("\u{1b}[?25l"),
+        backend.EnableMouse,
         backend.EnableBracketedPaste,
       ])
       |> io.print
       subscribe(tty.on_text(stdin, on_text))
-      dispatch([app.Input(backend.Tick)])
+      dispatch_input([backend.Tick])
     })
   })
   |> promise.map(fn(result) {
@@ -222,15 +229,9 @@ pub fn execute(
       None -> Nil
     }
     list.each(mutable_reference.get(listeners), fn(remove) { remove() })
+    io.print(backend.restore_sequence())
     tty.pause(stdin)
     tty.set_raw_mode(stdin, raw)
-    backend.ops_to_ansi([
-      backend.EndSynchronizedOutput,
-      backend.DisableBracketedPaste,
-      // Restore the terminal cursor.
-      backend.Write("\u{1b}[?25h"),
-    ])
-    |> io.print
     result
   })
   |> promise.rescue(fn(error) { Error(string.inspect(error)) })

@@ -15,16 +15,26 @@ import morph/terminal/textarea
 import overlay/chat
 import overlay/terminal
 
-pub fn render(
-  buf: buffer.Buffer,
+type Layout {
+  Layout(
+    content: geometry.Rect,
+    footer: geometry.Rect,
+    log: List(span.Line),
+    drafted: List(span.Line),
+    room: Int,
+    max_scroll: Int,
+  )
+}
+
+fn layout(
   area: geometry.Rect,
   agent: Result(agent.Agent, String),
   cache: Cache,
-) -> buffer.Buffer {
+) -> Layout {
   let assert [content, footer] =
     geometry.split_v(area, [geometry.Fill, geometry.Length(2)])
   let width = content.size.width
-  let #(log, drafted, scroll, hints) = case agent {
+  let #(log, drafted) = case agent {
     Ok(agent) -> {
       let #(drafted, cursor) =
         textarea.lines(agent.draft, textarea.plain, width - 2, True)
@@ -33,21 +43,39 @@ pub fn render(
         drafted
         |> list.drop(int.max(0, cursor + 1 - height))
         |> list.take(height)
-      #(
-        cached(cache, agent, width),
-        prompted(drafted),
-        agent.scroll,
-        hints(agent.chat),
-      )
+      #(cached(cache, agent, width), prompted(drafted))
     }
-    Error(reason) -> #(unconfigured(reason, width), [], 0, "/ commands")
+    Error(reason) -> #(unconfigured(reason, width), [])
   }
   let room = int.max(0, content.size.height - list.length(drafted) - 1)
-  let total = list.length(log)
-  let scroll = int.min(scroll, int.max(0, total - room))
+  let max_scroll = int.max(0, list.length(log) - room)
+  Layout(content, footer, log, drafted, room, max_scroll)
+}
+
+pub fn scroll_limit(
+  area: geometry.Rect,
+  cache: Cache,
+  agent: agent.Agent,
+) -> Int {
+  layout(area, Ok(agent), cache).max_scroll
+}
+
+pub fn render(
+  buf: buffer.Buffer,
+  area: geometry.Rect,
+  agent: Result(agent.Agent, String),
+  cache: Cache,
+) -> buffer.Buffer {
+  let Layout(content, footer, log, drafted, room, max_scroll) =
+    layout(area, agent, cache)
+  let width = content.size.width
+  let #(scroll, hints) = case agent {
+    Ok(agent) -> #(int.min(agent.scroll, max_scroll), hints(agent.chat))
+    Error(_) -> #(0, "/ commands")
+  }
   let shown =
     log
-    |> list.drop(int.max(0, total - room - scroll))
+    |> list.drop(max_scroll - scroll)
     |> list.take(room)
   // Like a shell, the end of the conversation is kept just above the draft.
   let log_area =

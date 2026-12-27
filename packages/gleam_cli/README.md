@@ -73,11 +73,13 @@ No project file is required. Without a trusted project file the TUI uses your pr
 or opens the provider picker. Press Esc for local Ollama or to run `/connect`.
 The default policy then permits project reads. The shell runs your own code outside the agent policy.
 
+The TUI uses the terminal's alternate screen. Scroll through the conversation with the mouse wheel
+or Page Up and Page Down. The draft stays visible, and quitting restores the shell screen.
 The TUI keeps conversations in memory only. Provider services may have their own retention policies.
 
 Enter sends a message, a message sent while the agent is working steers it.
 Tab sends a follow up, it waits until the agent would otherwise stop.
-Esc stops the agent, Ctrl+R asks again for a reply that failed and Page Up and Page Down scroll.
+Esc stops the agent and Ctrl+R asks again for a reply that failed.
 
 Press `/` for commands.
 

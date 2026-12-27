@@ -120,11 +120,17 @@ pub fn empty_draft(agent: Agent) -> Bool {
   textarea.value(agent.draft) == ""
 }
 
+pub fn scroll_by(agent: Agent, lines: Int, limit: Int) -> Agent {
+  // The terminal or draft may have resized since the last scroll.
+  let visible = int.min(agent.scroll, limit)
+  Agent(..agent, scroll: int.clamp(visible + lines, 0, limit))
+}
+
 pub fn key(
   agent: Agent,
   key: String,
 ) -> #(Agent, List(system.Effect(Message))) {
-  let Agent(chat:, counter:, draft:, scroll:, ..) = agent
+  let Agent(chat:, counter:, draft:, ..) = agent
   case key {
     // A message sent while the agent is working steers it.
     "enter" -> send(agent, chat.prompt)
@@ -139,8 +145,6 @@ pub fn key(
       let #(chat, counter, actions) = chat.retry(chat, counter)
       queue(Agent(..agent, chat:, counter:), actions)
     }
-    "pageup" -> #(Agent(..agent, scroll: scroll + 10), [])
-    "pagedown" -> #(Agent(..agent, scroll: int.max(0, scroll - 10)), [])
     _ ->
       case textarea.key(draft, key) {
         Ok(draft) -> #(Agent(..agent, draft:), [])

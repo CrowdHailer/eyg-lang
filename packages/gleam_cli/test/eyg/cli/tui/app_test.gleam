@@ -59,9 +59,15 @@ fn new() {
   app.init(Ok(agent), state.init([], h.execute_state()))
 }
 
+fn input(app, event) {
+  let area = geometry.rect_new(0, 0, 80, 12)
+  let limit = agent_view.scroll_limit(area, agent_view.cache(), _)
+  app.update(app, app.Input(event, limit))
+}
+
 fn keys(app, keys) {
   list.fold(keys, #(app, []), fn(acc, key) {
-    let #(app, effects) = app.update(acc.0, app.Input(backend.KeyPress(key)))
+    let #(app, effects) = input(acc.0, backend.KeyPress(key))
     #(app, list.append(acc.1, effects))
   })
 }
@@ -129,11 +135,35 @@ pub fn slash_in_a_message_is_text_test() {
 
 pub fn long_draft_follows_the_cursor_test() {
   let draft = "one\ntwo\nthree\nfour\nfive\nsix\nseven"
-  let #(app, _) = app.update(new(), app.Input(backend.Paste(draft)))
+  let #(app, _) = input(new(), backend.Paste(draft))
   let #(app, _) = keys(app, ["!"])
   assert string.contains(screen_text(app, 60, 10), "seven!")
   let #(app, _) = keys(app, ["ctrl+home"])
   assert string.contains(screen_text(app, 60, 10), "> one")
+}
+
+pub fn wheel_and_page_keys_scroll_the_same_conversation_test() {
+  let #(app, _) = keys(new(), ["h", "i", "enter"])
+  let assert Some(ref) = chatting(app).performing
+  let text = string.repeat("middle\n", 24) <> "end of reply"
+  let reply = llm_chat.Completion("", text, [])
+  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+  let #(app, _) = keys(app, ["n", "e", "x", "t"])
+  let bottom = screen_text(app, 80, 12)
+  assert string.contains(bottom, "end of reply")
+
+  let #(app, _) = input(app, backend.MouseScroll(1, 1, True))
+  let scrolled = screen_text(app, 80, 12)
+  assert !string.contains(scrolled, "end of reply")
+  assert string.contains(scrolled, "> next")
+  let #(app, _) = keys(app, ["pagedown"])
+  assert screen_text(app, 80, 12) == bottom
+
+  // Batched input can reverse direction before the next frame is drawn.
+  let #(app, _) = keys(app, list.repeat("pageup", 4))
+  let #(back, _) = input(app, backend.MouseScroll(1, 1, False))
+  assert string.contains(screen_text(app, 80, 12), "> hi")
+  assert !string.contains(screen_text(back, 80, 12), "> hi")
 }
 
 pub fn slash_while_entering_text_in_the_shell_is_text_test() {

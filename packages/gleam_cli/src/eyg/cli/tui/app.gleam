@@ -37,7 +37,7 @@ pub type Screen {
 }
 
 pub type Event {
-  Input(backend.InputEvent)
+  Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
   ShellTask(state.Message)
   AgentTask(agent.Message)
@@ -71,7 +71,7 @@ pub fn init(agent: Result(agent.Agent, String), shell: state.State) -> App {
 
 pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
   case event, app.commands, app.screen {
-    Input(backend.KeyPress("ctrl+q")), _, _ -> #(App(..app, quit: True), [])
+    Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
     Models(ref, items), Some(box), _
       if ref == app.discovery && app.menu == "Model"
     -> {
@@ -106,14 +106,14 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
         }
         Error(_) -> #(app, [])
       }
-    Input(backend.KeyPress(_) as input), _, _ if app.secret != None ->
+    Input(backend.KeyPress(_) as input, ..), _, _ if app.secret != None ->
       secret(app, input)
-    Input(backend.Paste(_) as input), _, _ if app.secret != None ->
+    Input(backend.Paste(_) as input, ..), _, _ if app.secret != None ->
       secret(app, input)
-    Input(backend.KeyPress(_) as input), Some(box), _
-    | Input(backend.Paste(_) as input), Some(box), _
+    Input(backend.KeyPress(_) as input, ..), Some(box), _
+    | Input(backend.Paste(_) as input, ..), Some(box), _
     -> choose(app, box, input)
-    Input(backend.KeyPress("/")), None, Overlay ->
+    Input(backend.KeyPress("/"), ..), None, Overlay ->
       case app.agent {
         Ok(chatting) ->
           case agent.empty_draft(chatting) {
@@ -122,11 +122,15 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
           }
         Error(_) -> #(open(app), [])
       }
-    Input(backend.KeyPress("/")), None, Shell
+    Input(backend.KeyPress("/"), ..), None, Shell
       if app.shell.mode == state.Navigating
     -> #(open(app), [])
-    Input(backend.KeyPress(key)), None, Overlay -> chat(app, key)
-    Input(backend.Paste(text)), None, Overlay ->
+    Input(backend.KeyPress("pageup"), limit), None, Overlay ->
+      scroll(app, 10, limit)
+    Input(backend.KeyPress("pagedown"), limit), None, Overlay ->
+      scroll(app, -10, limit)
+    Input(backend.KeyPress(key), ..), None, Overlay -> chat(app, key)
+    Input(backend.Paste(text), ..), None, Overlay ->
       case app.agent {
         Ok(chatting) -> #(
           App(..app, agent: Ok(agent.paste(chatting, text))),
@@ -134,9 +138,29 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
         )
         Error(_) -> #(app, [])
       }
+    Input(backend.MouseScroll(up: True, ..), limit), None, Overlay
+      if app.secret == None
+    -> scroll(app, 3, limit)
+    Input(backend.MouseScroll(up: False, ..), limit), None, Overlay
+      if app.secret == None
+    -> scroll(app, -3, limit)
+    Input(backend.MouseScroll(..), ..), _, _
+    | Input(backend.MousePress(..), ..), _, _
+    | Input(backend.MouseRelease(..), ..), _, _
+    | Input(backend.MouseDrag(..), ..), _, _
+    | Input(backend.MouseMove(..), ..), _, _
+    -> #(app, [])
     // The shell always sees ticks and resizes, so it loads what it needs at the start.
-    Input(input), _, _ -> shell(app, state.Input(input))
+    Input(input, ..), _, _ -> shell(app, state.Input(input))
   }
+}
+
+fn scroll(app: App, lines, limit) {
+  let agent =
+    result.map(app.agent, fn(current) {
+      agent.scroll_by(current, lines, limit(current))
+    })
+  #(App(..app, agent:), [])
 }
 
 fn open(app: App) -> App {
