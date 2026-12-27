@@ -178,8 +178,8 @@ fn conversation(agent: agent.Agent, width) {
     _ -> []
   }
   let streamed = case agent.streamed {
-    Some(stream) -> stream.completion.content
-    None -> ""
+    Some(stream) if agent.compacting == None -> stream.completion.content
+    _ -> ""
   }
   let activity = terminal.activity(chat, agent.performing, streamed)
   let lines =
@@ -257,7 +257,7 @@ fn usage(current: agent.Agent) {
   }
   case current.omitted {
     0 -> count
-    n -> count <> " · " <> int.to_string(n) <> " omitted"
+    n -> count <> " · " <> int.to_string(n) <> " summarized"
   }
 }
 

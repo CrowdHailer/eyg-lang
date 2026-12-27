@@ -11,6 +11,7 @@ import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
+import gleam/bit_array
 import gleam/http/response
 import gleam/int
 import gleam/list
@@ -18,6 +19,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import loam/platform/computer
 import loam/sandbox
+import loam/system
 import morph/terminal/textarea
 import overlay/agent as overlay_agent
 import overlay/chat
@@ -399,6 +401,90 @@ pub fn a_rejected_request_fails_the_reply_test() {
     screen_text(app, 80, 20),
     "✘ Provider rejected the API token (401).",
   )
+}
+
+pub fn compaction_starts_at_three_quarters_of_the_request_budget_test() {
+  let #(app, _) = keys(new(), ["a", "enter"])
+  let assert Some(ref) = chatting(app).performing
+  let send = fn(padding) {
+    let answer =
+      llm_chat.Completion("", "ok" <> string.repeat("x", padding), [])
+    let #(app, _) =
+      app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
+    let assert #(app, [system.FetchStream(req, _), _]) =
+      keys(app, ["b", "enter"])
+    #(chatting(app).compacting, bit_array.byte_size(req.body))
+  }
+  // Include the actual system prompt, tool schemas and JSON framing.
+  let assert #(None, overhead) = send(0)
+  let assert #(None, 71_999) = send(71_999 - overhead)
+  let assert #(Some(_), _) = send(72_000 - overhead)
+}
+
+pub fn oversized_history_is_summarized_before_resuming_test() {
+  let #(app, _) = keys(new(), ["h", "i", "enter"])
+  let assert Some(ref) = chatting(app).performing
+  let answer = llm_chat.Completion("", string.repeat("old", 33_000), [])
+  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
+  let history = chatting(app).chat.history
+  let assert #(app, [system.FetchStream(summary, _) as effect, _]) =
+    keys(app, ["n", "e", "x", "t", "enter"])
+  assert bit_array.byte_size(summary.body) <= 72_000
+  let assert Ok(text) = bit_array.to_string(summary.body)
+  assert string.contains(text, "oldold")
+  assert string.contains(text, "\"tools\":[]")
+  // The provider can still run out of output tokens before finishing.
+  let truncated =
+    "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n"
+  let assert #(reading, [read]) =
+    app.update(app, respond(effect, 200, truncated))
+  let assert #(failed, []) = app.update(reading, respond(read, 200, ""))
+  let assert chat.Failed(reason: "Incomplete reply: length", ..) =
+    chatting(failed).chat.status
+  assert chatting(failed).omitted == 0
+
+  let assert Some(ref) = chatting(app).performing
+  // A summary that still overflows cannot replace history or trigger a loop.
+  let assert #(failed, []) =
+    app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
+  let assert chat.Failed(..) = chatting(failed).chat.status
+  assert chatting(failed).omitted == 0
+
+  let reply = llm_chat.Completion("", "previous work", [])
+  let assert #(app, [system.FetchStream(request, _), _]) =
+    app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+  assert bit_array.byte_size(request.body) <= 96_000
+  let assert Ok(text) = bit_array.to_string(request.body)
+  assert string.contains(text, "previous work")
+  assert string.contains(text, "next")
+  assert !string.contains(text, "oldold")
+  assert chatting(app).chat.history == history
+}
+
+fn tool_result(app, text, id, result) {
+  let assert Some(ref) = chatting(app).performing
+  let call = overlay_agent.run_code(id, "123")
+  let reply = llm_chat.Completion("", text, [call])
+  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+  let assert Some(ref) = chatting(app).performing
+  let done = code.Returned(Ok(result), chatting(app).eyg_state)
+  app.update(app, app.AgentTask(agent.Ran(ref, done)))
+}
+
+pub fn compaction_keeps_the_current_tool_batch_test() {
+  let #(app, _) = keys(new(), ["g", "o", "enter"])
+  let #(app, _) =
+    tool_result(app, string.repeat("x", 60_000), "old-call", "old result")
+  let #(app, _) = tool_result(app, "", "new-call", string.repeat("value", 3000))
+  let assert Some(ref) = chatting(app).performing
+  let reply = llm_chat.Completion("", "first batch done", [])
+  let assert #(_, [system.FetchStream(request, _), _]) =
+    app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+  let assert Ok(text) = bit_array.to_string(request.body)
+  assert string.contains(text, "first batch done")
+  assert string.contains(text, "new-call")
+  assert string.contains(text, "valuevalue")
+  assert !string.contains(text, "old-call")
 }
 
 pub fn a_follow_up_is_sent_after_the_reply_test() {

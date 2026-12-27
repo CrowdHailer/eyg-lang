@@ -146,7 +146,6 @@ A trusted `.overlay.eyg` can supply its own initial provider, context and custom
 The footer totals input and output tokens when supplied by the provider.
 Earlier complete turns drop from outbound requests first. They remain visible until you clear chat.
 Set `replayThinking` to false only if your provider accepts omission of prior reasoning.
-The TUI does not summarize or save old turns.
 
 | Key under `limits` | Default | Scope |
 | --- | ---: | --- |
