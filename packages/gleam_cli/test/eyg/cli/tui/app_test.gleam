@@ -12,6 +12,7 @@ import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
 import gleam/bit_array
+import gleam/dict
 import gleam/http/response
 import gleam/int
 import gleam/list
@@ -24,6 +25,7 @@ import morph/terminal/textarea
 import overlay/agent as overlay_agent
 import overlay/chat
 import overlay/llm/chat as llm_chat
+import overlay/llm/stream
 import touch_grass/policy
 import touch_grass/source
 
@@ -56,8 +58,14 @@ fn session() {
 }
 
 fn new() {
+  with_limits([])
+}
+
+fn with_limits(limits) {
   let #(session, eyg_state) = session()
-  let agent = agent.new(session, eyg_state, settings.defaults())
+  let config =
+    settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
+  let agent = agent.new(session, eyg_state, config)
   app.init(Ok(agent), state.init([], h.execute_state()))
 }
 
@@ -356,17 +364,33 @@ fn respond(effect, status, body) {
   message
 }
 
+fn content(text) {
+  "data: {\"choices\":[{\"delta\":{\"content\":\"" <> text <> "\"}}]}\n"
+}
+
+fn usage(input, output) {
+  "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":"
+  <> int.to_string(input)
+  <> ",\"completion_tokens\":"
+  <> int.to_string(output)
+  <> "}}\n"
+}
+
+fn finish_stream(app, effect, events) {
+  let assert #(app, [read]) =
+    app.update(app, respond(effect, 200, events <> "data: [DONE]\n"))
+  let assert #(app, [read]) = app.update(app, respond(read, 200, ""))
+  app.update(app, respond(read, 200, ""))
+}
+
 pub fn the_reply_is_shown_as_it_is_streamed_test() {
   let #(app, effects) = keys(new(), ["h", "i", "enter"])
   let assert [completion, _tick] = effects
-  let event = fn(text) {
-    "data: {\"choices\":[{\"delta\":{\"content\":\"" <> text <> "\"}}]}\n"
-  }
   let message =
     respond(
       completion,
       200,
-      event("Hello") <> event(" there") <> "data: [DONE]\n",
+      content("Hello") <> content(" there") <> "data: [DONE]\n",
     )
   let assert app.AgentTask(agent.Streaming(..)) = message
   let #(app, effects) = app.update(app, message)
@@ -403,35 +427,55 @@ pub fn a_rejected_request_fails_the_reply_test() {
   )
 }
 
-pub fn compaction_starts_at_three_quarters_of_the_request_budget_test() {
-  let #(app, _) = keys(new(), ["a", "enter"])
-  let assert Some(ref) = chatting(app).performing
-  let send = fn(padding) {
-    let answer =
-      llm_chat.Completion("", "ok" <> string.repeat("x", padding), [])
-    let #(app, _) =
-      app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
-    let assert #(app, [system.FetchStream(req, _), _]) =
-      keys(app, ["b", "enter"])
-    #(chatting(app).compacting, bit_array.byte_size(req.body))
-  }
-  // Include the actual system prompt, tool schemas and JSON framing.
-  let assert #(None, overhead) = send(0)
-  let assert #(None, 71_999) = send(71_999 - overhead)
-  let assert #(Some(_), _) = send(72_000 - overhead)
+pub fn compaction_uses_the_latest_input_and_output_tokens_test() {
+  let app = with_limits([#("contextTokens", 100)])
+  let assert #(app, [first, _]) = keys(app, ["a", "enter"])
+  let assert #(app, []) =
+    finish_stream(app, first, content("one") <> usage(60, 5))
+  let assert #(app, [second, _]) = keys(app, ["b", "enter"])
+  let assert #(app, []) =
+    finish_stream(app, second, content("two") <> usage(90, 9))
+  // The session has used 164 tokens, but the latest context is only 99.
+  let assert #(app, [third, _]) = keys(app, ["c", "enter"])
+  assert chatting(app).compacting == None
+  let assert #(app, []) =
+    finish_stream(app, third, content("three") <> usage(90, 10))
+  let assert #(app, [summary, _]) = keys(app, ["d", "enter"])
+  let assert Some(_) = chatting(app).compacting
+  let assert #(app, [resumed, _]) =
+    finish_stream(app, summary, content("recap") <> usage(110, 8))
+  assert chatting(app).usage == stream.Usage(350, 32)
+  assert chatting(app).omitted == 6
+
+  // Retrying the resumed request must not summarize the same history again.
+  let assert #(app, []) = app.update(app, respond(resumed, 401, ""))
+  let assert #(app, [retry, _]) = keys(app, ["ctrl+r"])
+  assert chatting(app).compacting == None
+  let assert #(app, []) =
+    finish_stream(app, retry, content("four") <> usage(40, 5))
+  let assert #(app, [_, _]) = keys(app, ["e", "enter"])
+  assert chatting(app).compacting == None
 }
 
-pub fn oversized_history_is_summarized_before_resuming_test() {
-  let #(app, _) = keys(new(), ["h", "i", "enter"])
-  let assert Some(ref) = chatting(app).performing
-  let answer = llm_chat.Completion("", string.repeat("old", 33_000), [])
-  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
+pub fn large_requests_without_usage_do_not_trigger_compaction_test() {
+  let assert #(app, [first, _]) = keys(new(), ["a", "enter"])
+  let old = string.repeat("old", 33_000)
+  let assert #(app, []) = finish_stream(app, first, content(old))
+  let assert #(app, [system.FetchStream(req, _), _]) = keys(app, ["b", "enter"])
+  assert chatting(app).compacting == None
+  let assert Ok(text) = bit_array.to_string(req.body)
+  assert string.contains(text, old)
+}
+
+pub fn failed_compaction_can_be_retried_before_resuming_test() {
+  let assert #(app, [first, _]) = keys(new(), ["h", "i", "enter"])
+  let assert #(app, []) =
+    finish_stream(app, first, content("earlier reply") <> usage(499_900, 100))
   let history = chatting(app).chat.history
   let assert #(app, [system.FetchStream(summary, _) as effect, _]) =
     keys(app, ["n", "e", "x", "t", "enter"])
-  assert bit_array.byte_size(summary.body) <= 72_000
   let assert Ok(text) = bit_array.to_string(summary.body)
-  assert string.contains(text, "oldold")
+  assert string.contains(text, "earlier reply")
   assert string.contains(text, "\"tools\":[]")
   // The provider can still run out of output tokens before finishing.
   let truncated =
@@ -443,39 +487,34 @@ pub fn oversized_history_is_summarized_before_resuming_test() {
     chatting(failed).chat.status
   assert chatting(failed).omitted == 0
 
-  let assert Some(ref) = chatting(app).performing
-  // A summary that still overflows cannot replace history or trigger a loop.
-  let assert #(failed, []) =
-    app.update(app, app.AgentTask(agent.Thought(ref, Ok(answer))))
-  let assert chat.Failed(..) = chatting(failed).chat.status
-  assert chatting(failed).omitted == 0
-
-  let reply = llm_chat.Completion("", "previous work", [])
+  let assert #(app, [retry, _]) = keys(failed, ["ctrl+r"])
+  let assert Some(_) = chatting(app).compacting
   let assert #(app, [system.FetchStream(request, _), _]) =
-    app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
-  assert bit_array.byte_size(request.body) <= 96_000
+    finish_stream(app, retry, content("previous work"))
   let assert Ok(text) = bit_array.to_string(request.body)
   assert string.contains(text, "previous work")
   assert string.contains(text, "next")
-  assert !string.contains(text, "oldold")
+  assert !string.contains(text, "earlier reply")
   assert chatting(app).chat.history == history
 }
 
-fn tool_result(app, text, id, result) {
-  let assert Some(ref) = chatting(app).performing
-  let call = overlay_agent.run_code(id, "123")
-  let reply = llm_chat.Completion("", text, [call])
-  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+fn tool_result(app, effect, id, tokens, result) {
+  let call =
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\""
+    <> id
+    <> "\",\"function\":{\"name\":\"run\",\"arguments\":\"{\\\"code\\\":\\\"123\\\"}\"}}]}}]}\n"
+  let assert #(app, [_, _]) = finish_stream(app, effect, call <> tokens)
   let assert Some(ref) = chatting(app).performing
   let done = code.Returned(Ok(result), chatting(app).eyg_state)
   app.update(app, app.AgentTask(agent.Ran(ref, done)))
 }
 
 pub fn compaction_keeps_the_current_tool_batch_test() {
-  let #(app, _) = keys(new(), ["g", "o", "enter"])
+  let assert #(app, [first, _]) = keys(new(), ["g", "o", "enter"])
+  let assert #(app, [second, _]) =
+    tool_result(app, first, "old-call", usage(499_989, 10), "old result")
   let #(app, _) =
-    tool_result(app, string.repeat("x", 60_000), "old-call", "old result")
-  let #(app, _) = tool_result(app, "", "new-call", string.repeat("value", 3000))
+    tool_result(app, second, "new-call", usage(499_999, 10), "new result")
   let assert Some(ref) = chatting(app).performing
   let reply = llm_chat.Completion("", "first batch done", [])
   let assert #(_, [system.FetchStream(request, _), _]) =
@@ -483,7 +522,7 @@ pub fn compaction_keeps_the_current_tool_batch_test() {
   let assert Ok(text) = bit_array.to_string(request.body)
   assert string.contains(text, "first batch done")
   assert string.contains(text, "new-call")
-  assert string.contains(text, "valuevalue")
+  assert string.contains(text, "new result")
   assert !string.contains(text, "old-call")
 }
 

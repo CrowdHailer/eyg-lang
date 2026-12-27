@@ -1,4 +1,3 @@
-import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -195,9 +194,9 @@ pub fn models_response(provider, response: Response(BitArray)) {
   }
 }
 
-/// Remove earlier turns only, never part of the current tool exchange.
-pub fn bounded_request(llm, context, history, max_bytes, replay_thinking) {
-  let messages = case replay_thinking {
+/// Optionally omit reasoning from earlier turns, keeping the current exchange intact.
+pub fn replay_messages(history, replay_thinking) {
+  case replay_thinking {
     True -> history
     False -> {
       let #(current, older) = list.split_while(list.reverse(history), not_user)
@@ -212,34 +211,11 @@ pub fn bounded_request(llm, context, history, max_bytes, replay_thinking) {
       list.reverse(list.append(current, older))
     }
   }
-  fit(llm, context, messages, max_bytes, 0)
 }
 
 fn not_user(message) {
   case message {
     chat.UserMessage(..) -> False
     _ -> True
-  }
-}
-
-fn fit(llm, context, history, max_bytes, removed) {
-  let request = stream_completion_request(llm, context, history)
-  case bit_array.byte_size(request.body) <= max_bytes, history {
-    True, _ -> Ok(#(request, removed))
-    False, [_, ..rest] -> {
-      let #(skipped, remaining) = list.split_while(rest, not_user)
-      case remaining {
-        [] -> Error("Context too large. Use /clear or shorten the prompt.")
-        _ ->
-          fit(
-            llm,
-            context,
-            remaining,
-            max_bytes,
-            removed + 1 + list.length(skipped),
-          )
-      }
-    }
-    False, [] -> Error("Context too large")
   }
 }

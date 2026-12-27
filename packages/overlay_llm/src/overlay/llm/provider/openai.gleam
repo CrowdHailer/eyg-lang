@@ -2,6 +2,7 @@
 
 import gleam/http
 import gleam/http/request
+import gleam/json
 import gleam/result
 import gleam/string
 import gleam/uri as gleam_uri
@@ -51,13 +52,17 @@ pub fn models_request(config) {
 }
 
 pub fn completion_request(config, model, prompt, history, tools, stream) {
+  let fields =
+    // TODO move this to openai as I think the spec being followed is openai compatible.
+    mistral.chat_request_fields(model, prompt, history, tools, stream)
+  let fields = case stream {
+    True -> [
+      #("stream_options", json.object([#("include_usage", json.bool(True))])),
+      ..fields
+    ]
+    False -> fields
+  }
   endpoint(config, "/chat/completions")
   |> request.set_method(http.Post)
-  |> requestx.set_json(mistral.chat_request_encode(
-    model,
-    prompt,
-    history,
-    tools,
-    stream,
-  ))
+  |> requestx.set_json(json.object(fields))
 }

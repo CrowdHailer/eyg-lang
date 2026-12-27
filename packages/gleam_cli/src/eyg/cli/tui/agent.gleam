@@ -7,7 +7,6 @@
 import eyg/cli/overlay
 import eyg/cli/tui/code
 import eyg/cli/tui/settings
-import gleam/bit_array
 import gleam/bool as gleam_bool
 import gleam/dict.{type Dict}
 import gleam/http/request
@@ -38,6 +37,8 @@ pub type Agent {
     profile: String,
     settings: settings.Settings,
     usage: stream.Usage,
+    // Only the latest chat completion measures context. The footer sums all requests.
+    context_tokens: Int,
     // Only replace messages in requests. Keep the full chat for scrollback.
     omitted: Int,
     summary: String,
@@ -102,6 +103,7 @@ pub fn new(
     profile: "project",
     settings:,
     usage: stream.zero,
+    context_tokens: 0,
     omitted: 0,
     summary: "",
     compacting: None,
@@ -218,11 +220,17 @@ pub fn update(
         |> result.try(stream.finish)
       {
         Error(reason) -> update(agent, Thought(ref, Error(reason)))
-        Ok(final) ->
+        Ok(final) -> {
+          let usage = stream.add(agent.usage, final.usage)
+          let context_tokens = case agent.compacting {
+            None -> final.usage.input + final.usage.output
+            Some(_) -> agent.context_tokens
+          }
           update(
-            Agent(..agent, usage: stream.add(agent.usage, final.usage)),
+            Agent(..agent, usage:, context_tokens:),
             Thought(ref, Ok(final.completion)),
           )
+        }
       }
     }
     Streaming(ref:, body: Error(reason))
@@ -256,18 +264,20 @@ pub fn update(
             Ok(llm_chat.Completion(content:, tool_calls: [], ..))
               if content != ""
             -> {
-              let compacted = Agent(..agent, omitted: count, summary: content)
-              case request(compacted, pending) {
-                Ok(req) -> send_request(compacted, resume, req)
-                Error(reason) -> failed(agent, resume, reason)
-              }
+              let compacted =
+                Agent(
+                  ..agent,
+                  omitted: count,
+                  summary: content,
+                  context_tokens: 0,
+                )
+              send_chat(compacted, resume, pending)
             }
-            _ ->
-              failed(
-                agent,
-                resume,
-                result.unwrap_error(result, "Invalid summary"),
-              )
+            _ -> {
+              let reason = result.unwrap_error(result, "Invalid summary")
+              chat.from_llm(chat, #(resume, Error(reason)), counter)
+              |> replied(agent)
+            }
           }
         }
       }
@@ -358,18 +368,7 @@ fn send_request(agent, ref, req) {
   start(Agent(..agent, idle: Some(0)), ref, complete(req, ref, True))
 }
 
-fn failed(agent: Agent, ref, reason) {
-  chat.from_llm(agent.chat, #(ref, Error(reason)), agent.counter)
-  |> replied(agent)
-}
-
-fn byte_limit(agent: Agent) {
-  settings.limit(agent.settings, "contextBytes", 96_000)
-}
-
-const too_large = "Context too large. Use /clear or shorten the prompt."
-
-fn request(agent: Agent, recent) {
+fn send_chat(agent: Agent, ref, recent) {
   let messages = case agent.summary {
     "" -> recent
     text -> [
@@ -378,55 +377,32 @@ fn request(agent: Agent, recent) {
     ]
   }
   let chat = agent.chat
-  case
-    provider.bounded_request(
-      chat.llm,
-      chat.context,
-      messages,
-      byte_limit(agent),
-      agent.settings.replay_thinking,
-    )
-  {
-    Ok(#(req, 0)) -> Ok(req)
-    _ -> Error(too_large)
-  }
+  let messages =
+    provider.replay_messages(messages, agent.settings.replay_thinking)
+  let req = provider.stream_completion_request(chat.llm, chat.context, messages)
+  send_request(agent, ref, req)
 }
 
 fn prepare(agent: Agent, ref, thread) {
   let recent = list.drop(thread, agent.omitted)
-  let full = request(agent, recent)
-  let threshold = byte_limit(agent) * 3 / 4
-  let below_threshold = case full {
-    Ok(req) -> bit_array.byte_size(req.body) < threshold
-    Error(_) -> False
-  }
+  let limit = settings.limit(agent.settings, "contextTokens", 500_000)
   // Keep the pending input together with the assistant that called its tools.
   let assert chat.Running(run:, ..) = agent.chat.status
   let count = case run.turn.input {
     [llm_chat.ToolResultMessage(..), ..] -> list.length(run.prior) - 1
     _ -> list.length(run.prior)
   }
-  use <- gleam_bool.lazy_guard(below_threshold || count <= agent.omitted, fn() {
-    case full {
-      Ok(req) -> send_request(agent, ref, req)
-      Error(reason) -> failed(agent, ref, reason)
-    }
-  })
-  let #(older, pending) = list.split(recent, count - agent.omitted)
   use <- gleam_bool.lazy_guard(
-    result.is_error(request(Agent(..agent, summary: ""), pending)),
-    fn() { failed(agent, ref, too_large) },
+    agent.context_tokens < limit || count <= agent.omitted,
+    fn() { send_chat(agent, ref, recent) },
   )
+  let #(older, pending) = list.split(recent, count - agent.omitted)
   let transcript =
     agent.summary <> "\n" <> string.join(list.map(older, describe), "\n")
-  case summary_request(agent.chat.llm, transcript, threshold) {
-    Error(reason) -> failed(agent, ref, reason)
-    Ok(req) -> {
-      let id = agent.counter
-      let compacting = Some(Compaction(ref, count, pending))
-      send_request(Agent(..agent, counter: id + 1, compacting:), id, req)
-    }
-  }
+  let req = summary_request(agent.chat.llm, transcript)
+  let id = agent.counter
+  let compacting = Some(Compaction(ref, count, pending))
+  send_request(Agent(..agent, counter: id + 1, compacting:), id, req)
 }
 
 fn describe(message) {
@@ -448,20 +424,12 @@ fn describe(message) {
   }
 }
 
-fn summary_request(llm, text, max) {
+fn summary_request(llm, text) {
   let prompt =
     "Summarize the conversation for the next assistant. Preserve the user's goal, constraints, progress, relevant files and next steps. Be concise. Do not continue the task."
-  let req =
-    provider.stream_completion_request(llm, provider.Context(prompt, []), [
-      llm_chat.UserMessage(text, []),
-    ])
-  use <- gleam_bool.guard(bit_array.byte_size(req.body) <= max, Ok(req))
-  // Halve the transcript, preserving the original goal and latest progress.
-  let keep = string.length(text) / 4
-  use <- gleam_bool.guard(keep < 8, Error("Context too small for compaction"))
-  let shorter =
-    string.slice(text, 0, keep) <> "\n…\n" <> string.slice(text, -keep, keep)
-  summary_request(llm, shorter, max)
+  provider.stream_completion_request(llm, provider.Context(prompt, []), [
+    llm_chat.UserMessage(text, []),
+  ])
 }
 
 // The response of the provider, its body is read as it arrives.

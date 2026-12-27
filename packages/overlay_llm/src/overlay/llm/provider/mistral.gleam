@@ -106,17 +106,21 @@ pub fn stream_completion_request(
 }
 
 pub fn chat_request_encode(model, system_prompt, messages, tools, stream) {
+  json.object(chat_request_fields(model, system_prompt, messages, tools, stream))
+}
+
+pub fn chat_request_fields(model, system_prompt, messages, tools, stream) {
   let messages = list.map(messages, message_encode)
   let messages = case system_prompt {
     "" -> messages
     prompt -> [json_message("system", [text_content(prompt)]), ..messages]
   }
-  json.object([
+  [
     #("model", json.string(model)),
     #("messages", json.preprocessed_array(messages)),
     #("stream", json.bool(stream)),
     #("tools", json.array(tools, tool_encode)),
-  ])
+  ]
 }
 
 fn message_encode(message) {

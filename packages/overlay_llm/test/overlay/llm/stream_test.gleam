@@ -1,4 +1,3 @@
-import gleam/bit_array
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/provider/mistral
@@ -71,23 +70,22 @@ pub fn openai_tools_and_usage_test() {
   assert done.usage == stream.Usage(51, 6)
 }
 
-pub fn budget_keeps_tool_exchange_intact_test() {
-  let llm = provider.Llm(provider.Ollama(ollama.local()), "demo")
-  let context = provider.Context("system", [])
+pub fn replay_keeps_tool_exchange_intact_test() {
   let current = [
     chat.UserMessage("go", []),
     chat.AssistantMessage("thinking", "", []),
     chat.ToolResultMessage("id", "answer", []),
   ]
-  let request = provider.stream_completion_request(llm, context, current)
-  let max = bit_array.byte_size(request.body)
   let history = [
     chat.UserMessage("older", []),
-    chat.AssistantMessage("", "hi", []),
+    chat.AssistantMessage("older thinking", "hi", []),
     ..current
   ]
-  assert provider.bounded_request(llm, context, history, max, True)
-    == Ok(#(request, 2))
-  let assert Error(_) =
-    provider.bounded_request(llm, context, history, max - 1, True)
+  assert provider.replay_messages(history, True) == history
+  assert provider.replay_messages(history, False)
+    == [
+      chat.UserMessage("older", []),
+      chat.AssistantMessage("", "hi", []),
+      ..current
+    ]
 }

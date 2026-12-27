@@ -129,7 +129,7 @@ Only use a key intended for that endpoint. Use HTTPS for remote endpoints.
       "model": "example-model"
     }
   },
-  "limits": { "contextBytes": 96000 },
+  "limits": { "contextTokens": 500000 },
   "replayThinking": true
 }
 ```
@@ -143,13 +143,18 @@ A trusted `.overlay.eyg` can supply its own initial provider, context and custom
 
 ### Session limits
 
-The footer totals input and output tokens when supplied by the provider.
-Earlier complete turns drop from outbound requests first. They remain visible until you clear chat.
+When the latest chat reply's input plus output tokens reach `contextTokens`,
+the TUI summarizes earlier messages before the next request. It keeps the pending
+input and its tool calls together. The full conversation stays visible until cleared.
+
+Set the threshold below the model's context window to leave room for new input,
+tool results and the reply. Providers that omit usage cannot trigger automatic compaction.
+The footer totals tokens across the session, including summary requests.
 Set `replayThinking` to false only if your provider accepts omission of prior reasoning.
 
 | Key under `limits` | Default | Scope |
 | --- | ---: | --- |
-| `contextBytes` | 96000 | serialized request size |
+| `contextTokens` | 500000 | compaction threshold for the latest chat request and reply |
 | `outputChars` | 16000 | per tool for logs and separately for the returned value, keeping both ends of long results |
 | `actionSeconds` | 120 | cooperative time limit for each tool or completion |
 | `idleMs` | 30000 | provider response inactivity |
