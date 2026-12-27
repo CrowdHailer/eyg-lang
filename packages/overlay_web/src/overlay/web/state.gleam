@@ -15,22 +15,18 @@ import overlay/llm/chat as llm
 import overlay/llm/provider
 import overlay/llm/provider/ollama
 import overlay/llm/stream
-import overlay/web/context
 import overlay/web/provider_setup
 import overlay/web/tools
 import pal/system
 import touch_grass/harness/browser as harness
 
 pub type Config {
-  Config(origin: origin.Origin, context: context.Source)
+  Config(origin: origin.Origin)
 }
 
-/// The chat holds the model and the context built from the loaded readme.
 pub type State {
   State(
     provider_setup: provider_setup.State,
-    context_source: context.Source,
-    context: context.Status,
     status: AgentStatus,
     chat: chat.Chat,
     input: String,
@@ -52,24 +48,20 @@ pub type AgentStatus {
 }
 
 pub fn new(config: Config) -> State {
-  let Config(origin:, context:) = config
+  let Config(origin:) = config
   let llm =
     provider.Llm(
       provider: provider.Ollama(ollama.Config(origin:, api_key: None)),
       model: "",
     )
-  let cache = cache.ready()
-  let #(status, cache) = context.load(context, cache)
   State(
     provider_setup: provider_setup.new(),
-    context_source: context,
-    context: status,
     status: Waiting,
-    chat: chat.new(llm, provider_context(origin, status)),
+    chat: chat.new(llm, provider_context(origin)),
     input: "",
     input_error: None,
     origin: origin,
-    cache:,
+    cache: cache.ready(),
     counter: 0,
     expanded: set.new(),
   )
@@ -220,18 +212,7 @@ pub fn update(
         && cache.cursor_status != cache.ReadyToPull
       let stopped_pulling = was_pulling && not_pulling
 
-      let #(context, cache) = case stopped_pulling {
-        True -> context.pulled(state.context, cache)
-        False -> #(state.context, cache)
-      }
-      let context = context.check_fetching(context, cache)
-
-      let conversation =
-        chat.Chat(
-          ..state.chat,
-          context: provider_context(state.origin, context),
-        )
-      let state = State(..state, cache:, context:, chat: conversation)
+      let state = State(..state, cache:)
       case state.status {
         Executing(calls) -> {
           let ctx = current_context(state)
@@ -253,24 +234,14 @@ pub fn update(
 
 /// Send the input with the chat's prompt or follow up.
 fn submit(state: State, send) {
-  case
-    state.provider_setup.configured,
-    state.status,
-    context.loading(state.context)
-  {
-    False, _, _ -> {
+  case state.provider_setup.configured {
+    False -> {
       let provider_setup =
         provider_setup.require_configuration(state.provider_setup)
       #(State(..state, provider_setup:), [])
     }
-    // The readme is part of the system prompt, so a session cannot start
-    // before the context it is for has arrived.
-    True, Waiting, True -> {
-      let state = State(..state, input_error: Some("Context is still loading"))
-      #(state, [])
-    }
     // While the agent is busy a prompt steers it and a follow up waits.
-    True, _, _ -> {
+    True -> {
       let input = string.trim(state.input)
       case send(state.chat, input, state.counter) {
         Error(Nil) -> #(State(..state, input_error: Some("")), [])
@@ -292,8 +263,8 @@ pub fn can_save_provider(state: State) {
 // cache state doesn't update during the eval but needs to resume later if everything fetched at the beginning
 
 fn current_context(state: State) {
-  let State(cache:, counter:, context:, ..) = state
-  tools.Context(cache:, counter:, effects: [], context: context.module(context))
+  let State(cache:, counter:, ..) = state
+  tools.Context(cache:, counter:, effects: [])
 }
 
 /// Pass a reply to the chat and perform the actions it returns.
@@ -341,7 +312,7 @@ fn perform(
 fn run_effects_if_any_remain_to_do(return, state: State) {
   let #(ctx, calls) = return
 
-  let tools.Context(cache:, counter:, effects: inner, context: _) = ctx
+  let tools.Context(cache:, counter:, effects: inner) = ctx
   let effects =
     list.map(
       inner,
@@ -398,14 +369,9 @@ fn completion_request(state: State, thread: llm.History) {
   provider.stream_completion_request(llm, context, thread)
 }
 
-/// The system prompt includes the readme once it has loaded.
-fn provider_context(origin, context) {
+fn provider_context(origin) {
   provider.Context(
-    system_prompt: agent.system_prompt(
-      origin,
-      harness.effects(),
-      context.readme(context),
-    ),
+    system_prompt: agent.system_prompt(origin, harness.effects()),
     tools: agent.tools(),
   )
 }

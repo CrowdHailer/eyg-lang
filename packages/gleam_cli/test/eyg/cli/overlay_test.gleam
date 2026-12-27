@@ -1,6 +1,3 @@
-import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/analysis/type_/isomorphic as t
-import eyg/cli/check
 import eyg/cli/helpers
 import eyg/cli/overlay
 import eyg/interpreter/value
@@ -34,8 +31,7 @@ import touch_grass/source
 //     standard_in: Pass,
 //     standard_out: Pass,
 //     write_file: Pass,
-//   },
-//   context: {}
+//   }
 // }"
 
 pub fn type_check_halts_run_test() {
@@ -43,8 +39,7 @@ pub fn type_check_halts_run_test() {
     source.Code(
       "{
   llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-  policy: {},
-  context: {}
+  policy: {}
 }",
     )
   let assert #(sandbox.Returned(#(Ok(session), state)), _) =
@@ -54,32 +49,6 @@ pub fn type_check_halts_run_test() {
   let assert system.Done(#(Error(reason), _, _)) =
     overlay.check_and_execute(session, code, state)
   echo reason
-}
-
-pub fn setup_generalises_context_types_test() {
-  let input =
-    source.Code(
-      "{
-  llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-  policy: {},
-  context: {items: [], identity: (x) -> { x }}
-}",
-    )
-  let assert #(sandbox.Returned(#(Ok(session), state)), _) =
-    overlay.setup(input, helpers.config, [], [], helpers.state())
-    |> sandbox.run(sandbox.sandbox())
-
-  let assert Ok(source) =
-    source.parse_input(
-      "{integer: context.identity(1), string: context.identity(\"hello\")}",
-      source.Stdin,
-    )
-  let base = infer.pure()
-  let context =
-    infer.Context(..base, env: [#("context", session.context.type_)])
-  let assert system.Done(#(_, type_, [], _)) =
-    check.check_from(source, session.cwd, context, state)
-  assert type_ == t.record([#("integer", t.Integer), #("string", t.String)])
 }
 
 fn filesystem_session(record_gate, path_gate) {
@@ -98,10 +67,7 @@ let path_gate = " <> path_gate <> "
   policy: {
     read_file: record_gate, write_file: record_gate, append_file: record_gate,
     delete_file: path_gate, make_directory: path_gate, read_directory: path_gate
-  },
-  context: {read: (path) -> {
-    perform ReadFile({path, offset: 0, limit: 100})
-  }}
+  }
 }"
   let sandbox =
     sandbox.sandbox()
@@ -162,6 +128,12 @@ pub fn filesystem_policies_resolve_paths_from_source_test() {
       "(lift) -> { Mock(Error(lift.path)) }",
       "(path) -> { Mock(Error(path)) }",
     )
+  let sandbox =
+    sandbox.with_file(
+      sandbox,
+      "/project/lib/read.eyg",
+      "(path) -> { perform ReadFile({path, offset: 0, limit: 100}) }",
+    )
   let assert #(
     sandbox.Returned(#(
       Ok(#(Some(value.Tagged("Error", value.String(path))), _)),
@@ -172,7 +144,7 @@ pub fn filesystem_policies_resolve_paths_from_source_test() {
   ) =
     overlay.check_and_execute(
       session,
-      "context.read(\"./sub/../target\")",
+      "let read = import \"../lib/read.eyg\"\nread(\"./sub/../target\")",
       state,
     )
     |> sandbox.run(sandbox)

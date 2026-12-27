@@ -1,4 +1,3 @@
-import eyg/analysis/type_/binding
 import eyg/analysis/type_/isomorphic as t
 import eyg/interpreter/break
 import eyg/interpreter/cast
@@ -15,16 +14,10 @@ import touch_grass/policy
 
 /// Configuration that is common to any overlay agent, chat or otherwise
 pub type Config(effect, meta) {
-  Config(
-    llm: provider.Llm,
-    policy: policy.Policy(effect, meta),
-    readme: String,
-    context: state.Value(meta),
-  )
+  Config(llm: provider.Llm, policy: policy.Policy(effect, meta))
 }
 
-pub fn type_(rules, level, bindings) {
-  let #(agent_context, bindings) = binding.mono(level, bindings)
+pub fn type_(rules) {
   let ollama =
     t.record([
       #("origin", t.String),
@@ -46,33 +39,21 @@ pub fn type_(rules, level, bindings) {
       ),
       #("model", t.String),
     ])
-  let type_ =
-    t.record([
-      #("llm", llm),
-      #("policy", policy.type_(rules)),
-      #("context", agent_context),
-    ])
-  #(type_, agent_context, bindings)
+  t.record([#("llm", llm), #("policy", policy.type_(rules))])
 }
 
 /// Decode configuration using the host's selected effect interfaces and rules.
-/// Context remains an EYG value for use by agent programs.
 pub fn cast(
   value: state.Value(m),
   rules: List(#(interface.Interface(effect, m), policy.Rule)),
 ) -> Result(Config(effect, m), state.Reason(m)) {
-  case
-    cast.field("llm", cast_llm, value),
-    cast.field("policy", policy.decode_policy(rules, _), value),
-    cast.field("context", cast_context, value)
-  {
-    Ok(llm), Ok(policy), Ok(#(readme, context)) -> {
-      Ok(Config(llm:, policy:, readme:, context:))
-    }
-    Error(reason), _, _ -> Error(reason)
-    Ok(_), Error(reason), _ -> Error(reason)
-    Ok(_), Ok(_), Error(reason) -> Error(reason)
-  }
+  use llm <- result.try(cast.field("llm", cast_llm, value))
+  use policy <- result.try(cast.field(
+    "policy",
+    policy.decode_policy(rules, _),
+    value,
+  ))
+  Ok(Config(llm:, policy:))
 }
 
 // cast is the wrong term, we need a decode API
@@ -119,12 +100,4 @@ fn cast_ollama(
 fn cast_mistral(value) {
   use api_key <- result.try(cast.field("api_key", cast.as_string, value))
   Ok(mistral.Config(api_key:))
-}
-
-fn cast_context(value: state.Value(m)) {
-  case cast.field("readme", cast.as_string, value) {
-    Ok(readme) -> #(readme, value)
-    Error(_) -> #("The context has no readme", value)
-  }
-  |> Ok
 }

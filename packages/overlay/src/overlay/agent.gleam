@@ -28,13 +28,12 @@ import touch_grass/interface
 pub fn system_prompt(
   origin: Origin,
   effects: List(interface.Interface(a, b)),
-  readme: String,
 ) -> String {
   "Answer concisely in Djot. Show code only if requested.
 Call the external run tool to execute EYG. Example arguments:
 {\"code\":\"!int_add(2, 3)\"}
 Never call run inside EYG. Wait for the result.
-Each program starts with only context. Return the value directly.
+Each program starts with an empty scope. Return the value directly.
 Use calls instead of infix operators, newlines instead of semicolons, and braces around every branch body:
 let double = (n) -> { !int_add(n, n) }
 double(21)
@@ -61,11 +60,7 @@ Use perform only for these EYG effects. Policy applies. On denial, report it and
     effects
     |> list.map(describe_effect)
     |> string.join("\n"),
-  ) <> "
-
-# Context
-
-" <> readme
+  )
 }
 
 pub fn describe_effect(effect: interface.Interface(a, b)) -> String {

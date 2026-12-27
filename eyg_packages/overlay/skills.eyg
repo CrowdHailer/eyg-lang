@@ -1,4 +1,4 @@
-// Skills are instructions for specific tasks, loaded into an overlay agent's context.
+// Skills are instructions for specific tasks.
 //
 // A skill is a file `<root>/.agents/skills/<dir>/SKILL.md` with frontmatter:
 //
@@ -108,7 +108,7 @@ let print = (skills) -> {
   match !list_pop(skills) {
     Error(_) -> { "" }
     Ok(_) -> {
-      let intro = "\n\n## Skills\n\nSkills are instructions for specific tasks.\nWhen a task matches a skill description, FIRST read the skill body and follow it exactly.\nThe skills are `context.skills`, a list of `{name, description, path, body}`.\n\n"
+      let intro = "\n\n## Skills\n\nSkills are instructions for specific tasks.\nWhen a task matches a skill description, FIRST read the skill body and follow it exactly.\n\n"
       !list_fold(skills, intro, (skill, acc) -> {
         append(acc, append("- ", append(skill.name, append(": ", append(skill.description, "\n")))))
       })

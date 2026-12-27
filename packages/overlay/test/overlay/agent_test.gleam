@@ -25,13 +25,12 @@ pub fn system_prompt_lists_effects_test() {
       decode: cast.as_unit(_, Nil),
     )
   let origin = origin.https("eyg.run")
-  let prompt = agent.system_prompt(origin, [now], "the readme")
-  assert string.contains(prompt, "\nNow(↑{} ↓Integer)\n")
-  assert string.ends_with(prompt, "the readme")
+  let prompt = agent.system_prompt(origin, [now])
+  assert string.ends_with(prompt, "\nNow(↑{} ↓Integer)")
 }
 
 pub fn execution_example_separates_tool_from_source_test() {
-  let prompt = agent.system_prompt(origin.https("eyg.run"), [], "")
+  let prompt = agent.system_prompt(origin.https("eyg.run"), [])
   assert string.contains(prompt, "{\"code\":\"!int_add(2, 3)\"}")
   assert string.contains(prompt, "Never call run inside EYG")
 }

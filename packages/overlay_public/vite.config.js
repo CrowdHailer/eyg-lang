@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import gleam from 'vite-gleam'
 import { resolve } from 'node:path'
 
-// The hub the page resolves contexts and packages from. Set EYG_HUB to point at
+// The hub the page resolves modules and packages from. Set EYG_HUB to point at
 // a hub running locally.
 const hub = process.env.EYG_HUB ?? 'https://eyg.run'
 function watchGleamDependencies(packagePaths) {

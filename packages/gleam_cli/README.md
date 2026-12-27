@@ -90,7 +90,7 @@ Press `/` for commands.
 | `/chat`    | the same as `/overlay` |
 | `/shell`   | write and run EYG in the structural shell |
 | `/connect` | choose a provider, enter a masked API key and switch to it, clearing chat |
-| `/provider` | choose a provider and clear conversation history. Project context still goes to the new provider |
+| `/provider` | choose a provider and clear conversation history |
 | `/model` | discover models or enter an exact model ID, keeping history |
 | `/check` | check access to the model list without a completion |
 | `/policy` | select read-only, project-write or the trusted project's custom policy |
@@ -139,7 +139,7 @@ EYG writes API keys as plaintext to `~/.local/share/eyg/auth.json` with mode `06
 The file maps each provider ID to an object with `type` set to `api` and a `key` string.
 The paths above are Linux defaults. EYG uses the OS configuration and data directories.
 It does not read OpenCode credentials or write keys to the project.
-A trusted `.overlay.eyg` can supply its own initial provider, context and custom policy.
+A trusted `.overlay.eyg` can supply its own initial provider and custom policy.
 
 ### Session limits
 

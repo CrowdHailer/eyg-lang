@@ -16,11 +16,10 @@ import oas/generator/utils
 import ogre/origin
 import overlay/agent
 import overlay/chat as overlay_chat
-import overlay/helpers.{init, init_default, new_reader, submit_first_prompt}
+import overlay/helpers.{init_default, new_reader, submit_first_prompt}
 import overlay/llm/chat
 import overlay/llm/stream
 import overlay/llm/tool
-import overlay/web/context
 import overlay/web/provider_setup
 import overlay/web/state.{State}
 import overlay/web/tools
@@ -29,8 +28,7 @@ import untethered/ledger/schema
 import untethered/substrate
 
 pub fn init_loads_provider_settings_test() {
-  let config =
-    state.Config(origin: origin.https("eyg.test"), context: context.Default)
+  let config = state.Config(origin: origin.https("eyg.test"))
   let #(state, actions) = state.init(config)
   let assert [system.GetSessionStorageItem("overlay.llm.provider", _), _] =
     actions
@@ -38,8 +36,7 @@ pub fn init_loads_provider_settings_test() {
 }
 
 pub fn provider_setup_selects_new_llm_test() {
-  let config =
-    state.Config(origin: origin.https("eyg.test"), context: context.Default)
+  let config = state.Config(origin: origin.https("eyg.test"))
   let #(state, _) = state.init(config)
   let #(state, actions) =
     state.update(
@@ -56,8 +53,7 @@ pub fn provider_setup_selects_new_llm_test() {
 }
 
 pub fn submit_without_provider_opens_settings_test() {
-  let config =
-    state.Config(origin: origin.https("eyg.test"), context: context.Default)
+  let config = state.Config(origin: origin.https("eyg.test"))
   let #(state, _) = state.init(config)
   let #(state, _) =
     state.update(
@@ -248,17 +244,17 @@ pub fn eval_response_from_llm_test() {
 
 pub fn eval_error_test() {
   let id = "abc"
-  let code = "x"
+  let code = "context"
   let state =
     streaming(init_default(), chat_completion("") |> with_code(id, code))
   let #(state, actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  assert [chat.ToolResultMessage(id, "missing variable 'x'", [])]
+  assert [chat.ToolResultMessage(id, "missing variable 'context'", [])]
     == returned(state)
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
   let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
-  assert #("tool", "missing variable 'x'") == message
+  assert #("tool", "missing variable 'context'") == message
 }
 
 pub fn eval_aborted_test() {
@@ -666,99 +662,6 @@ pub fn incorrect_release_cache_test() {
       ),
     ]
     == returned(state)
-}
-
-pub fn default_context_is_in_scope_test() {
-  let code = "context.readme"
-  let state =
-    streaming(
-      init_default() |> helpers.pulled([]),
-      chat_completion("") |> with_code("abc", code),
-    )
-  assert cache.Pulled == state.cache.cursor_status
-
-  let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-
-  let assert [chat.ToolResultMessage("abc", response, [])] = returned(state)
-  assert string.contains(response, "overlay agent")
-}
-
-pub fn reference_context_test() {
-  let source = ir.record([#("readme", ir.string("hi"))])
-  let cid = helpers.cid_from_tree(source)
-  let config =
-    state.Config(
-      origin: origin.https("eyg.test"),
-      context: context.Reference(cid),
-    )
-  let #(state, actions) = state.init(config)
-  assert context.Fetching([cid], ir.Content(cid)) == state.context
-  let assert [_settings, _pull, system.Fetch(request:, resume: _)] = actions
-  assert "/modules/" <> v1.to_string(cid) == request.path
-
-  let message = state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(source)))
-  let #(state, actions) = state.update(state, message)
-  assert [] == actions
-  assert "hi" == context.readme(state.context)
-}
-
-pub fn cant_submit_while_context_loading_test() {
-  let #(state, _actions) = init(context.Package("foo", None))
-  let #(state, actions) = state.update(state, state.UserUpdatedInput("hello"))
-  assert [] == actions
-
-  let #(state, actions) = state.update(state, state.UserSubmittedPrompt)
-  assert [] == actions
-  assert Some("Context is still loading") == state.input_error
-  assert state.Waiting == state.status
-}
-
-pub fn unknown_package_context_test() {
-  let #(state, _actions) = init(context.Package("foo", None))
-  assert context.Pulling(ir.Package("foo")) == state.context
-
-  let message = state.CacheMessage(cache.PullPackagesCompleted(Ok([])))
-  let #(state, actions) = state.update(state, message)
-  assert [] == actions
-  assert context.Errored("missing reference @foo") == state.context
-  // The session carries on with the default context
-  assert context.default_readme == context.readme(state.context)
-}
-
-pub fn package_context_test() {
-  let context = context.Package("foo", Some(1))
-  let #(state, actions) = init(context)
-  assert context.Pulling(ir.Version("foo", 1)) == state.context
-  // The test init always checks an action for getting LLM info and a pull
-  assert [] == actions
-  let #(sig, key) = new_signatory()
-  let source = ir.record([#("readme", ir.string("hi"))])
-  let cid = helpers.cid_from_tree(source)
-  let entry = publisher.first(sig, key, "foo", cid)
-  let archived = archive_entry(entry, 1)
-  let message = state.CacheMessage(cache.PullPackagesCompleted(Ok([archived])))
-  let #(state, actions) = state.update(state, message)
-  // pulls again as got some values
-  let assert [system.Fetch(request:, resume: _)] = actions
-  assert "/packages/pull" == request.path
-  let message = state.CacheMessage(cache.PullPackagesCompleted(Ok([])))
-  let #(state, actions) = state.update(state, message)
-  let assert context.Fetching(..) = state.context
-
-  let assert [system.Fetch(request:, resume: _)] = actions
-  assert "/modules/" <> v1.to_string(cid) == request.path
-  let message = state.CacheMessage(cache.FetchModuleCompleted(cid, Ok(source)))
-  let #(state, actions) = state.update(state, message)
-  assert [] == actions
-  let assert context.Loaded(_) = state.context
-  assert "hi" == context.readme(state.context)
-
-  // The loaded module, and not the default, is in scope for the agent
-  let state =
-    streaming(state, chat_completion("") |> with_code("abc", "context.readme"))
-  let #(state, _actions) = state.update(state, state.LlmStreamFinished(Ok(Nil)))
-  let assert [chat.ToolResultMessage("abc", response, [])] = returned(state)
-  assert "hi" == response
 }
 
 pub fn follow_up_waits_for_the_agent_test() {

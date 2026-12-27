@@ -4,7 +4,6 @@ import lustre
 import lustre/effect
 import ogre/origin
 import overlay/public/view
-import overlay/web/context
 import overlay/web/state
 import pal/system
 import plinth/browser/location
@@ -14,11 +13,7 @@ pub fn main() -> Nil {
   let app = lustre.application(do_init, do_update, view.render)
   let location = window.location(window.self())
   let assert Ok(origin) = origin.from_string(location.origin(location))
-  let context = case location.search(location) {
-    Ok(search) -> context.from_search(search)
-    Error(Nil) -> context.Default
-  }
-  let config = state.Config(origin:, context:)
+  let config = state.Config(origin:)
   let assert Ok(_runtime) = lustre.start(app, "#app", config)
   Nil
 }

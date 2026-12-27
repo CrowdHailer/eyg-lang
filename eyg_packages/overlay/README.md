@@ -33,14 +33,12 @@ Record update can only overwrite fields, to change a rule overwrite it, i.e. `{f
 
 ## skills
 
-The overlay harness has no concept of skills, they are loaded by the config.
 A skill is a file `<root>/.agents/skills/<dir>/SKILL.md` with `name` and `description` frontmatter.
 
 ```eyg
 let {skills} = import "<path to>/eyg_packages/overlay/index.eyg"
 let found = skills.read(root)
-let readme = !string_append("This project...", skills.print(found))
-// context: {readme, skills: found}
+skills.print(found)
 ```
 
 - `read(root)` every skill under the absolute root as `{name, description, path, body}`.

@@ -54,6 +54,5 @@ let policy = {
     provider: Ollama({origin: "https://ollama.com", api_key: Some(api_key)}),
     model: "glm-5.4:cloud"
   },
-  policy: policy,
-  context: {readme: "Hello, call me sparticus!"}
+  policy: policy
 }

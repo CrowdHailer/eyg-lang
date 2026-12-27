@@ -28,7 +28,6 @@ The `.overlay.eyg` file returns a record with the following fields:
   use `origin: "https://ollama.com"` for Ollama cloud or `"http://localhost:11434"` for a local server,
   `Mistral({api_key: String})` and `OpenAI({base_url: String, api_key: String})` for Chat Completions endpoints.
 - `policy` A record of gate functions for the fields required by the host's effect rules.
-- `context` A record with at least the field `readme`. The readme content is added as context to the agent. The agent is able to access the context by the `context` variable in any programs it runs.
 
 Starting the CLI agent checks the configuration and policy once.
 The required policy fields depend on the host's selected effect rules.
@@ -36,7 +35,6 @@ The required policy fields depend on the host's selected effect rules.
 An example configuration
 
 ```eyg
-let {string} = @standard
 let {api_key} = import ".env.eyg"
 
 
@@ -62,17 +60,12 @@ let policy = {
   write_file: (_) -> { Mock(Error("Writing files is disabled")) }
 }
 
-let skills = @overlay.read_skills(perform CWD({}))
-let readme = perform ReadFile("./README.md")
-let readme = string.append(readme, @overlay.print_skills(skills))
-
 {
   llm: {
     provider: Ollama({origin: "https://ollama.com", api_key: Some(api_key)}),
     model: "glm-5.3:cloud"
   },
-  policy: policy,
-  context: {readme}
+  policy: policy
 }
 ```
 
@@ -159,7 +152,7 @@ A flat representation of types would also be needed.
 
 Add a bedrock client to `overlay_llm`.
 
-Create an `Overlay({llm, policy, context})` effect available in the CLI.
+Create an `Overlay({llm, policy})` effect available in the CLI.
 This would allow users to define scripts and agents of a project in the same `entry.eyg` file.
 Benefits are less files, EYG tries to make structuring using the file system optional.
 It is potentially not necessary as an Overlay agent could be implemented purely in EYG in the future.

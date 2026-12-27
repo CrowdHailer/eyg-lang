@@ -16,7 +16,6 @@ import midas/continuation
 import multiformats/cid/v1
 import ogre/origin
 import overlay/llm/tool
-import overlay/web/context
 import overlay/web/provider_setup
 import overlay/web/state
 
@@ -98,26 +97,21 @@ pub fn submit_first_prompt(prompt) {
   state.update(state, state.UserSubmittedPrompt)
 }
 
-// init default
 pub fn init_default() {
-  let #(state, actions) = init(context.Default)
-  assert [] == actions
-  state
-}
-
-pub fn init(context) {
-  let config = state.Config(origin: origin.https("eyg.test"), context:)
+  let config = state.Config(origin: origin.https("eyg.test"))
   let #(state, actions) = state.init(config)
   let assert [_settings, _pull] = actions
 
-  state.update(
-    state,
-    state.ProviderSetupMessage(provider_setup.SessionSettingsLoaded(
-      "ollama",
-      "qwen3.5:397b",
-      "test-key",
-    )),
-  )
+  let assert #(state, []) =
+    state.update(
+      state,
+      state.ProviderSetupMessage(provider_setup.SessionSettingsLoaded(
+        "ollama",
+        "qwen3.5:397b",
+        "test-key",
+      )),
+    )
+  state
 }
 
 pub fn pulled(state: state.State, releases: List(ir.Release)) -> state.State {

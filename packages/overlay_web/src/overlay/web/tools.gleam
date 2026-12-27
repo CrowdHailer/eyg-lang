@@ -1,5 +1,4 @@
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug as analysis_debug
 import eyg/analysis/type_/binding/error
 import eyg/hub/cache
@@ -29,7 +28,6 @@ pub type Context {
     cache: cache.Cache(Meta),
     counter: Int,
     effects: List(system.Effect(#(Int, state.Value(Meta)))),
-    context: cache.Module(Meta),
   )
 }
 
@@ -70,11 +68,11 @@ fn run_code(ctx: Context, ref: Int, code: String) -> #(Context, Progress) {
   case parser.all_from_string(code) {
     Ok(source) -> {
       let source = ir.map_annotation(source, fn(_) { [] })
-      case check_single(source, ctx.cache, ctx.context) {
+      case check_single(source, ctx.cache) {
         [] -> {
           let #(ctx, output, call) =
             source
-            |> execute(ctx.context)
+            |> expression.execute([])
             |> loop(ctx, [])
           #(ctx, Progress(ref:, output:, call:))
         }
@@ -107,24 +105,13 @@ fn run_code(ctx: Context, ref: Int, code: String) -> #(Context, Progress) {
 fn check_single(
   source: #(ir.Expression(a), a),
   cache: cache.Cache(b),
-  context: cache.Module(_),
 ) -> List(#(a, error.Reason)) {
   let analysis =
     infer.pure()
-    |> with_scope([#("context", context.type_)])
     |> infer.with_effects(interface.types(harness.effects()))
     |> infer.check(source)
     |> cache.infer_sync(cache)
   infer.all_errors(analysis)
-}
-
-// TODO move to infer module
-fn with_scope(
-  context: infer.Context,
-  scope: List(#(String, binding.Poly)),
-) -> infer.Context {
-  let infer.Context(env:, ..) = context
-  infer.Context(..context, env: list.append(scope, env))
 }
 
 pub fn missing_references(errors) {
@@ -302,11 +289,11 @@ pub fn pulled(ctx: Context, progress: Progress) -> #(Context, Progress) {
   case call {
     Pulling(source) -> {
       // TODO move to cache.infer_sync that will gather need to pull and to fetch references
-      case check_single(source, ctx.cache, ctx.context) {
+      case check_single(source, ctx.cache) {
         [] -> {
           let #(ctx, output, call) =
             source
-            |> execute(ctx.context)
+            |> expression.execute([])
             // output should always be empty going into this loop.
             // Maybe output should move into a running state of call
             |> loop(ctx, output)
@@ -330,10 +317,6 @@ pub fn pulled(ctx: Context, progress: Progress) -> #(Context, Progress) {
   }
 }
 
-fn execute(source: ir.Node(Meta), context: cache.Module(Meta)) {
-  expression.execute(source, [#("context", context.value)])
-}
-
 pub fn check_fetching(
   ctx: Context,
   progress: Progress,
@@ -344,11 +327,11 @@ pub fn check_fetching(
       let cids = list.filter(cids, still_fetching(_, ctx.cache))
       case cids {
         [] ->
-          case check_single(source, ctx.cache, ctx.context) {
+          case check_single(source, ctx.cache) {
             [] -> {
               let #(ctx, output, call) =
                 source
-                |> execute(ctx.context)
+                |> expression.execute([])
                 // output should always be empty going into this loop.
                 // Maybe output should move into a running state of call
                 |> loop(ctx, output)

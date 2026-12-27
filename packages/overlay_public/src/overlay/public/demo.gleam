@@ -2,11 +2,10 @@ import ogre/origin
 import overlay/agent
 import overlay/chat
 import overlay/llm/chat as llm
-import overlay/web/context
 import overlay/web/state
 
 fn config() -> state.Config {
-  state.Config(origin: origin.https("eyg.test"), context: context.Default)
+  state.Config(origin: origin.https("eyg.test"))
 }
 
 /// A chat that has run one tool call and answered.

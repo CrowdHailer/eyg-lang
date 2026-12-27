@@ -9,7 +9,6 @@
 //// The other tools could use the same effect logic, this is probably a good idea once we start applying policies for which files can be read.
 
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/analysis/type_/binding
 import eyg/cli/check
 import eyg/cli/internal/config
 import eyg/cli/internal/terminal
@@ -55,7 +54,6 @@ pub type Session(eff) {
     provider_context: provider.Context,
     cwd: String,
     policy: policy.Policy(eff, source.Location),
-    context: cache.Module(source.Location),
     styled: Bool,
   )
 }
@@ -119,14 +117,10 @@ pub fn setup(
     infer.pure()
     // The policy is evaluated outside the policy and can access any effect
     |> infer.with_effects(interface.types(harness))
-  let #(expected, context_type, bindings) =
-    overlay_config.type_(policy_spec, context.level, context.bindings)
-  let context =
-    infer.Context(..context, bindings:)
-    |> infer.with_expected_type(expected)
+    |> infer.with_expected_type(overlay_config.type_(policy_spec))
 
   // TODO this analysis should return updated state
-  use #(_type, _, errors, analysis) <- system.then(check.check_from(
+  use #(_type, _, errors, _) <- system.then(check.check_from(
     source,
     cwd,
     context,
@@ -140,10 +134,6 @@ pub fn setup(
     state,
   )
 
-  let context_poly = {
-    let mono = binding.resolve(context_type, analysis.bindings)
-    binding.gen(mono, 0, analysis.bindings)
-  }
   use #(result, state) <- system.then(execute.block(source, [], state))
   case result {
     Ok(#(Some(user_config), _)) ->
@@ -157,16 +147,11 @@ pub fn setup(
                   config.client.origin,
                   // use the agent harness because the prompt should talk about effects that can't be used
                   list.map(policy_spec, pair.first),
-                  user_config.readme,
                 ),
                 tools: agent.tools(),
               ),
               cwd:,
               policy: user_config.policy,
-              context: cache.Module(
-                value: user_config.context,
-                type_: context_poly,
-              ),
               styled: config.styled,
             )
 
@@ -377,8 +362,7 @@ pub fn start(
       use errors <- system.map(type_check(session, source, eyg_state))
       case errors {
         [] -> {
-          let scope = [#("context", session.context.value)]
-          block.execute(source, scope)
+          block.execute(source, [])
           |> evaluation.await
           |> policy.apply_policy(session.policy, session.cwd)
           |> Ok
@@ -391,14 +375,11 @@ pub fn start(
 }
 
 fn type_check(session: Session(_), source, eyg_state) {
-  let base =
+  let context =
     infer.pure()
     |> infer.with_effects(interface.types(
       dict.values(session.policy) |> list.map(fn(i) { i.interface }),
     ))
-  // this is an infer context
-  let context =
-    infer.Context(..base, env: [#("context", session.context.type_), ..base.env])
   use #(_, _, errors, _) <- system.map(check.check_from(
     source,
     session.cwd,

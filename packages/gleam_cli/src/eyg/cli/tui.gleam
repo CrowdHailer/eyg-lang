@@ -60,7 +60,7 @@ pub fn execute(
       source.Code(
         "{llm:{provider: Ollama({origin: \"http://localhost:11434\", api_key: None({})}),model:\"llama3.2\"}, policy: "
         <> policies.builtin(False)
-        <> ",context:{readme:\"Local project.\"}}",
+        <> "}",
       )
   }
   use #(session, eyg_state) <- promise.await(

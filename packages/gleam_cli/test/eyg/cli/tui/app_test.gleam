@@ -38,8 +38,7 @@ fn session() {
     standard_in: Pass,
     exit: Pass,
     write_file: (_) -> { Mock(Error(\"writes disabled\")) }
-  },
-  context: {}
+  }
 }",
     )
   let effects = computer.effects()
@@ -552,6 +551,11 @@ fn run_code(source) {
     code.run_with_policy(session, source, state, False)
     |> sandbox.run(sandbox.sandbox())
   step
+}
+
+pub fn agent_has_no_implicit_context_test() {
+  let assert code.Returned(result: Error(reason), ..) = run_code("context")
+  assert string.contains(reason, "missing variable 'context'")
 }
 
 pub fn agent_respects_a_mocked_file_write_test() {
