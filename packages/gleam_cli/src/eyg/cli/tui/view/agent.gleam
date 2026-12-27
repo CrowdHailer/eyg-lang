@@ -10,6 +10,7 @@ import eyg/cli/tui/profile
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import javascript/mutable_reference as reference
 import morph/terminal/textarea
 import overlay/chat
@@ -245,20 +246,37 @@ fn yellow() {
   style.default_style() |> style.with_fg(style.Indexed(3))
 }
 
-fn usage(current: agent.Agent) {
-  let count = case current.usage.input + current.usage.output {
-    0 -> ""
-    _ ->
-      " · "
-      <> int.to_string(current.usage.input)
-      <> " in / "
-      <> int.to_string(current.usage.output)
-      <> " out"
+// The latest reply's context against the limit where compaction starts.
+fn context(current: agent.Agent) -> String {
+  let count = case current.compacting {
+    Some(_) -> "compacting…"
+    None ->
+      approximate(current.context_tokens)
+      <> "/"
+      <> approximate(agent.context_limit(current))
+      <> " context"
   }
   case current.omitted {
     0 -> count
     n -> count <> " · " <> int.to_string(n) <> " summarized"
   }
+}
+
+// A token count as 5.3M, 182k or 940.
+fn approximate(n: Int) -> String {
+  case n {
+    _ if n >= 1_000_000 -> million(n)
+    _ if n >= 1000 -> int.to_string(n / 1000) <> "k"
+    _ -> int.to_string(n)
+  }
+}
+
+fn million(n: Int) -> String {
+  let digits = int.to_string(n / 100_000)
+  string.slice(digits, 0, string.length(digits) - 1)
+  <> "."
+  <> string.slice(digits, string.length(digits) - 1, 1)
+  <> "M"
 }
 
 fn identity(agent: Result(agent.Agent, String)) {
@@ -269,7 +287,8 @@ fn identity(agent: Result(agent.Agent, String)) {
       <> profile.label(current.profile, current.chat.llm)
       <> " / "
       <> current.chat.llm.model
-      <> usage(current)
+      <> " · "
+      <> context(current)
     Error(_) -> "No provider"
   }
 }

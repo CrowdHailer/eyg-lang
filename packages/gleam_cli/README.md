@@ -149,7 +149,7 @@ input and its tool calls together. The full conversation stays visible until cle
 
 Set the threshold below the model's context window to leave room for new input,
 tool results and the reply. Providers that omit usage cannot trigger automatic compaction.
-The footer totals tokens across the session, including summary requests.
+The footer shows the latest reply's count against the limit, and `compacting…` while summarizing.
 Set `replayThinking` to false only if your provider accepts omission of prior reasoning.
 
 | Key under `limits` | Default | Scope |

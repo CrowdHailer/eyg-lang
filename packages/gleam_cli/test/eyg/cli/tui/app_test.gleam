@@ -25,7 +25,6 @@ import morph/terminal/textarea
 import overlay/agent as overlay_agent
 import overlay/chat
 import overlay/llm/chat as llm_chat
-import overlay/llm/stream
 import touch_grass/policy
 import touch_grass/source
 
@@ -444,7 +443,8 @@ pub fn compaction_uses_the_latest_input_and_output_tokens_test() {
   let assert Some(_) = chatting(app).compacting
   let assert #(app, [resumed, _]) =
     finish_stream(app, summary, content("recap") <> usage(110, 8))
-  assert chatting(app).usage == stream.Usage(350, 32)
+  // The footer's context resets until the resumed reply arrives.
+  assert chatting(app).context_tokens == 0
   assert chatting(app).omitted == 6
 
   // Retrying the resumed request must not summarize the same history again.
@@ -453,6 +453,7 @@ pub fn compaction_uses_the_latest_input_and_output_tokens_test() {
   assert chatting(app).compacting == None
   let assert #(app, []) =
     finish_stream(app, retry, content("four") <> usage(40, 5))
+  assert string.contains(screen_text(app, 80, 20), "45/100 context")
   let assert #(app, [_, _]) = keys(app, ["e", "enter"])
   assert chatting(app).compacting == None
 }

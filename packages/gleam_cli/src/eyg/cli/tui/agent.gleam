@@ -36,8 +36,7 @@ pub type Agent {
     chat: chat.Chat,
     profile: String,
     settings: settings.Settings,
-    usage: stream.Usage,
-    // Only the latest chat completion measures context. The footer sums all requests.
+    // The latest chat completion's input plus output tokens, shown against the limit.
     context_tokens: Int,
     // Only replace messages in requests. Keep the full chat for scrollback.
     omitted: Int,
@@ -102,7 +101,6 @@ pub fn new(
     chat:,
     profile: "project",
     settings:,
-    usage: stream.zero,
     context_tokens: 0,
     omitted: 0,
     summary: "",
@@ -221,13 +219,12 @@ pub fn update(
       {
         Error(reason) -> update(agent, Thought(ref, Error(reason)))
         Ok(final) -> {
-          let usage = stream.add(agent.usage, final.usage)
           let context_tokens = case agent.compacting {
             None -> final.usage.input + final.usage.output
             Some(_) -> agent.context_tokens
           }
           update(
-            Agent(..agent, usage:, context_tokens:),
+            Agent(..agent, context_tokens:),
             Thought(ref, Ok(final.completion)),
           )
         }
@@ -383,9 +380,14 @@ fn send_chat(agent: Agent, ref, recent) {
   send_request(agent, ref, req)
 }
 
+// Input plus output tokens of the latest reply at which compaction starts.
+pub fn context_limit(agent: Agent) -> Int {
+  settings.limit(agent.settings, "contextTokens", 500_000)
+}
+
 fn prepare(agent: Agent, ref, thread) {
   let recent = list.drop(thread, agent.omitted)
-  let limit = settings.limit(agent.settings, "contextTokens", 500_000)
+  let limit = context_limit(agent)
   // Keep the pending input together with the assistant that called its tools.
   let assert chat.Running(run:, ..) = agent.chat.status
   let count = case run.turn.input {
