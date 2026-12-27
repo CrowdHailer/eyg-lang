@@ -23,7 +23,7 @@ x
 ### Blocks
 
 Multiple `let` statements form a block.
-EYG is expression based and bare statements (without a `let`) are not support.
+EYG is expression based and bare statements (without a `let`) are not supported.
 
 ---
 
@@ -218,7 +218,7 @@ outer(inner(value))
 
 ## Records
 
-Records are ordered collections of named fields, written with `{}`.
+A record is a collection of named fields, written with `{}`.
 
 ```eyg
 let _ = {}
