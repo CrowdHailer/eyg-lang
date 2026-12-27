@@ -1,0 +1,43 @@
+
+let program = (program) -> {
+  {program, arguments: [], directory: ".", environment: []}
+}
+let with_arg = (command, argument) -> {
+  let arguments = @standard.list.append(command.arguments, [argument])
+  {arguments, ..command}
+}
+let run = (command) -> {
+  match perform Exec(command) {
+    Ok(return) -> { return }
+    Error(reason) -> { {exit: -1, output: reason} }
+  }
+}
+let drop_trailing_newline = (output) -> {
+  let invalid = Error("expected one nonempty path followed by a newline")
+  match !string_split_once(output, "\n") {
+    Error(_) -> { invalid }
+    Ok({pre: path, post}) -> {
+      match !equal(post, "") {
+        False(_) -> { invalid }
+        True(_) -> {
+          match !equal(path, "") {
+            True(_) -> { invalid }
+            False(_) -> { Ok(path) }
+          }
+        }
+      }
+    }
+  }
+}
+let which = (executable) -> {
+  let command = with_arg(program("which"), executable)
+  let {exit, output} = run(command)
+  match !equal(exit, 0) {
+    False(_) -> { Error(output) }
+    True(_) -> {
+      drop_trailing_newline(output)
+    }
+  }
+}
+
+{program, with_arg, run, which}

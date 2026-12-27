@@ -27,6 +27,20 @@ let test = (_) -> {
     }
   },
   shell: (_) -> {
+    let exec = import "./internal/exec.eyg"
+    let remove_eyg = (_) -> {
+      match exec.which("eyg") {
+        Ok(path) -> {
+          let command = exec.with_arg(exec.program("rm"), path)
+          let {exit, output} = exec.run(command)
+          match !equal(exit, 0) {
+            True(_) -> { Ok({}) }
+            False(_) -> { Error(output) }
+          }
+        }
+        Error(reason) -> { Error(reason) }
+      }
+    }
     let deps = import "./internal/deps.eyg"
     perform Break({})
   }
