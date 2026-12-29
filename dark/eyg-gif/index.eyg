@@ -18,12 +18,13 @@ let limit = (name, n, min, max) -> {
 
 let options = (args, width, out) -> {
   let initial = {
-    out, width, eyg: "eyg", pending: Flag({}),
+    out, width, cwd: ".", eyg: "eyg", pending: Flag({}),
     preview: False({}), trace: False({}), captions: False({})
   }
   let parsed = !list_fold(args, initial, (arg, opts) -> {
     let done = {pending: Flag({}), ..opts}
     match opts.pending {
+      Cwd(_) -> { {cwd: arg, ..done} }
       Out(_) -> { {out: arg, ..done} }
       Eyg(_) -> { {eyg: arg, ..done} }
       Width(_) -> {
@@ -38,6 +39,7 @@ let options = (args, width, out) -> {
           {name: "--trace", value: {trace: True({}), ..opts}},
           {name: "--captions", value: {captions: True({}), ..opts}},
           {name: "--width", value: {pending: Width({}), ..opts}},
+          {name: "--cwd", value: {pending: Cwd({}), ..opts}},
           {name: "--out", value: {pending: Out({}), ..opts}},
           {name: "--eyg", value: {pending: Eyg({}), ..opts}},
         ]
@@ -79,7 +81,7 @@ let session = (work, opts, columns, rows) -> {
       "-xrm", "XTerm*color1: #ff6868", "-xrm", "XTerm*color2: #81d78a",
       "-xrm", "XTerm*color3: #ffd75f", "-xrm", "XTerm*color5: #d79bff",
       "-xrm", "XTerm*color6: #71d6ef", "-xrm", "XTerm*color12: #82acff",
-      "-e", "tmux", "-S", socket, "new-session", "-s", "shell", opts.eyg, "tui"
+      "-e", "tmux", "-S", socket, "new-session", "-s", "shell", "-c", opts.cwd, opts.eyg, "tui"
     ])
     match opts.captions {
       True(_) -> {
@@ -212,13 +214,18 @@ let record_in = (directory, {name, columns, rows, width, steps}) -> {
     let _ = limit("rows", rows, 3, 38)
     let _ = limit("width", opts.width, 1, 4096)
     let cwd = unwrap(perform CWD({}))
-    let out = match !string_starts_with(opts.out, "/") {
-      True(_) -> { opts.out }
-      False(_) -> { cat([cwd, "/", opts.out]) }
+    let absolute = (path) -> {
+      match !string_starts_with(path, "/") {
+        True(_) -> { path }
+        False(_) -> { cat([cwd, "/", path]) }
+      }
     }
+    let out = absolute(opts.out)
+    let project = absolute(opts.cwd)
+    let _ = unwrap(perform ReadDirectory(project))
     let _ = unwrap(perform MakeDirectory(out))
     let work = line(run(cwd, [], "mktemp", ["-d", "/tmp/eyg-gif.XXXXXXXXXX"]))
-    let terminal = session(work, opts, columns, rows)
+    let terminal = session(work, {cwd: project, ..opts}, columns, rows)
     let result = handle Abort(
       (message, _) -> { Error(message) },
       (_) -> {

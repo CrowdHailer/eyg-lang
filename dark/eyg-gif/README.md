@@ -17,8 +17,13 @@ export PATH="$PWD/packages/gleam_cli/dist:$PATH"
 ```
 
 Use an absolute `PATH` entry so the recorder and the shell it starts both find
-the new binary. The recorder works in a fresh temporary directory with its own
-`HOME`. The recorded commands run real effects.
+the new binary. 
+
+Pass `--cwd path` to select a different project.
+Relative `--cwd` and `--out` paths are both resolved from the caller’s working directory.
+
+Recorded commands run real effects.
+
 
 ## Write a demo
 
