@@ -158,6 +158,7 @@ pub fn init_collection(
     list.filter_map(missing_references, fn(ref) {
       case ref {
         ir.Content(cid) -> Ok(cid)
+        ir.Pinned(release:) -> Ok(release.module)
         _ -> Error(Nil)
       }
     })

@@ -7,6 +7,7 @@ import eyg/ir/tree as ir
 import gleam/crypto
 import gleam/dict
 import gleam/http/response
+import gleam/list
 import gleam/option.{None, Some}
 import midas/continuation
 import morph/editable
@@ -40,6 +41,14 @@ pub fn analyse_reference_test() {
   let #(state, _effects) = state.update(state, message)
 
   let assert [] = errors(state)
+}
+
+pub fn init_collection_fetches_pinned_module_test() {
+  let cid = cid_from_tree(ir.record([#("count", ir.integer(43))]))
+  let state = with_source(ir.get(ir.release("counter", 1, cid), "count"))
+
+  let #(_, actions) = cache.flush(state.cache)
+  assert list.contains(actions, cache.FetchModule(cid))
 }
 
 pub fn insert_reference_test() {
