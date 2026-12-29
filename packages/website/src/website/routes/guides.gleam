@@ -19,7 +19,13 @@ import website/routes/common
 import website/routes/home
 
 pub type Guide {
-  Guide(slug: String, name: String, description: String, document: jot.Document)
+  Guide(
+    slug: String,
+    name: String,
+    description: String,
+    hide: Bool,
+    document: jot.Document,
+  )
 }
 
 fn all(root) -> List(Guide) {
@@ -30,6 +36,7 @@ fn all(root) -> List(Guide) {
 
     use name <- result.try(list.key_find(front, "name"))
     use description <- result.try(list.key_find(front, "description"))
+    let hide = list.key_find(front, "hide") == Ok("true")
     let slug =
       list.key_find(front, "slug")
       |> result.unwrap(
@@ -40,12 +47,16 @@ fn all(root) -> List(Guide) {
         |> string.trim,
       )
 
-    Ok(Guide(slug:, name:, description:, document:))
+    Ok(Guide(slug:, name:, description:, hide:, document:))
   })
 }
 
 pub fn from_repo() {
   all("../../guides")
+}
+
+pub fn visible() {
+  list.filter(from_repo(), fn(guide) { !guide.hide })
 }
 
 pub fn route() {
@@ -109,7 +120,7 @@ fn index_body() {
       ]),
       h.div(
         [a.class("mt-8 grid gap-4 md:grid-cols-2")],
-        list.map(from_repo(), card),
+        list.map(visible(), card),
       ),
     ]),
     components.footer(),

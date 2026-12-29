@@ -348,31 +348,3 @@ match perform Sign({key: key, data: !string_to_binary("message")}) {
 Returns `Result(Binary, String)`. The signature is the raw Ed25519 signature
 binary; invalid key material is returned as `Error(reason)` rather than
 crashing the host runtime.
-
-## Authenticated services
-
-Each of these performs a [spotless](https://hex.pm/packages/spotless) OAuth
-flow the first time it's used and caches the token. The lift / lower shape
-matches `Fetch`, but the request is rewritten to point at the service's API
-host with the bearer token attached.
-
-| Effect | Host |
-|---|---|
-| `GitHub` | `api.github.com` |
-| `Netlify` | `api.netlify.com` |
-| `DNSimple` | `api.dnsimple.com` |
-| `Vimeo` | `api.vimeo.com` |
-
-```eyg
-let request = {
-  method: GET({}),
-  scheme: HTTPS({}),
-  host: "api.github.com",
-  port: None({}),
-  path: "/user",
-  query: None({}),
-  headers: [],
-  body: !string_to_binary("")
-}
-perform GitHub(request)
-```

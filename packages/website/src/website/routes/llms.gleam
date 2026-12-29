@@ -84,7 +84,7 @@ fn source() {
 fn guides_section() {
   [
     ["## Guides", ""],
-    list.map(guides.from_repo(), guide_link),
+    list.map(guides.visible(), guide_link),
     [""],
   ]
   |> list.flatten

@@ -1,6 +1,7 @@
 ---
 name: vimeo
 description: Work with the Vimeo API to manage videos.
+hide: true
 ---
 # Vimeo API Skill
 

@@ -12,11 +12,6 @@ pub const fetch_key = "fetch"
 const fetch_example =
   "{\"0\":\"l\",\"l\":\"$\",\"t\":{\"0\":\"l\",\"l\":\"http\",\"t\":{\"0\":\"l\",\"l\":\"request\",\"t\":{\"0\":\"l\",\"l\":\"request\",\"t\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"request\"},\"f\":{\"0\":\"p\",\"l\":\"Fetch\"}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"n\"},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"f\",\"b\":{\"0\":\"a\",\"a\":{\"0\":\"u\"},\"f\":{\"0\":\"t\",\"l\":\"Error\"}},\"l\":\"_\"},\"f\":{\"0\":\"m\",\"l\":\"Error\"}}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"f\",\"b\":{\"0\":\"l\",\"l\":\"body\",\"t\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"body\"},\"f\":{\"0\":\"b\",\"l\":\"string_from_binary\"}},\"v\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"$\"},\"f\":{\"0\":\"g\",\"l\":\"body\"}}},\"l\":\"$\"},\"f\":{\"0\":\"m\",\"l\":\"Ok\"}}}},\"v\":{\"0\":\"a\",\"a\":{\"0\":\"s\",\"v\":\"/fact\"},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"request\"},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"http\"},\"f\":{\"0\":\"g\",\"l\":\"path\"}}}}},\"v\":{\"0\":\"a\",\"a\":{\"0\":\"s\",\"v\":\"catfact.ninja\"},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"http\"},\"f\":{\"0\":\"g\",\"l\":\"get\"}}}},\"v\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"$\"},\"f\":{\"0\":\"g\",\"l\":\"http\"}}},\"v\":{\"0\":\"@\",\"l\":{\"/\":\"baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja\"},\"p\":\"standard\",\"r\":1}}"
 
-pub const dnsimple_key = "dnsimple"
-
-const dnsimple_example =
-  "{\"0\":\"l\",\"l\":\"operation\",\"t\":{\"0\":\"a\",\"a\":{\"0\":\"v\",\"l\":\"operation\"},\"f\":{\"0\":\"p\",\"l\":\"DNSimple\"}},\"v\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"u\"},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"x\",\"v\":{\"/\":{\"bytes\":\"\"}}},\"f\":{\"0\":\"e\",\"l\":\"body\"}}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"ta\"},\"f\":{\"0\":\"e\",\"l\":\"headers\"}}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"u\"},\"f\":{\"0\":\"t\",\"l\":\"None\"}},\"f\":{\"0\":\"e\",\"l\":\"query\"}}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"s\",\"v\":\"/v2/accounts\"},\"f\":{\"0\":\"e\",\"l\":\"path\"}}},\"f\":{\"0\":\"a\",\"a\":{\"0\":\"a\",\"a\":{\"0\":\"u\"},\"f\":{\"0\":\"t\",\"l\":\"GET\"}},\"f\":{\"0\":\"e\",\"l\":\"method\"}}}}"
-
 pub const predictable_effects_key = "predictable_effects"
 
 pub const predictable_effects_example =
@@ -41,7 +36,6 @@ pub fn all() {
   [
     #(closure_serialization_key, from_source(closure_serialization)),
     #(fetch_key, from_source(fetch_example)),
-    #(dnsimple_key, from_source(dnsimple_example)),
     #(browser_key, from_source(browser_example)),
     #(type_check_key, from_source(type_check_example)),
     #(predictable_effects_key, from_source(predictable_effects_example)),

@@ -1,6 +1,7 @@
 ---
 name: tavily
 description: Work with the Tavily API to perform web searches and retrieve data.
+hide: true
 ---
 # Tavily API Skill
 

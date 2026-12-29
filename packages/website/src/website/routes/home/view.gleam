@@ -304,19 +304,6 @@ pub fn view() {
         True,
       ),
       feature(
-        "Business focused effects",
-        [
-          "An EYG effect can be any external implementation. This effect is at a higher abstraction than a HTTP fetch.",
-          "The web environment can include an OAuth flow and the platform can manage tokens. This keeps your application totally unaware of security tokens",
-        ],
-        element.none(),
-        [
-          example(s, examples.dnsimple_key),
-          caption("Click on error message to jump to error."),
-        ],
-        False,
-      ),
-      feature(
         // "Immutable references",
         // [
         //   "Every program, script or function has a unique reference.",
@@ -333,7 +320,7 @@ pub fn view() {
           Predictable,
         ),
         [example(s, examples.fetch_key)],
-        True,
+        False,
       ),
       feature(
         "Handle effects",
@@ -350,7 +337,7 @@ pub fn view() {
           example(s, examples.predictable_effects_key),
           caption("Click above to run and edit."),
         ],
-        False,
+        True,
       ),
       // feature(
       //   "Cross boundaries",
@@ -392,7 +379,7 @@ pub fn view() {
           Confident,
         ),
         [],
-        True,
+        False,
       ),
       components.footer(),
     ])

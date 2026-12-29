@@ -1,6 +1,7 @@
 ---
 name: netlify
 description: Work with the Netlify API to manage sites and deployments.
+hide: true
 ---
 
 The Netlify API is documented at https://docs.netlify.com/llms.txt

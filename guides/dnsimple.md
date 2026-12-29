@@ -1,6 +1,7 @@
 ---
 name: dnsimple
 description: Work with the DNSimple API to manage domains and integrations.
+hide: true
 ---
 
 The DNSimple API is documented at https://developer.dnsimple.com/llms.txt
