@@ -145,8 +145,8 @@ fn handle_meta(command, scope, defs, state: execute.State) {
     "help" -> help_text
     "scope" -> render_scope(scope)
     "type" | "t" -> type_of(argument, defs, cache.types(state.cache))
-    "" -> "missing command, try :help"
-    _ -> "unknown command :" <> name <> ", try :help"
+    "" -> "missing command, try /help"
+    _ -> "unknown command /" <> name <> ", try /help"
   }
   system.Done(#([Ok(message)], #("", scope, defs, state)))
 }
@@ -155,7 +155,6 @@ pub const help_text =
   "shell commands:
   /help            show this message
   /scope           list the variables in scope
-  /trace           show the stack trace of the most recent error
   /type <expr>     infer and show the type of an expression
   /t <expr>        alias for /type
 an empty line exits the shell"
@@ -187,7 +186,7 @@ pub fn render_scope(scope) -> String {
 /// any modules already fetched into the cache.
 pub fn type_of(argument: String, defs, references) -> String {
   case string.trim(argument) {
-    "" -> "usage: :type <expression>"
+    "" -> "usage: /type <expression>"
     argument ->
       case parser.block_from_string(argument) {
         Error(UnexpectEnd) -> "incomplete expression"

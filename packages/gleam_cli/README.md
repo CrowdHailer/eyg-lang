@@ -49,11 +49,8 @@ eyg script @myscript
 
 ### Start the REPL
 
-Starting the REPL is the default command for the CLI, so run as follows.
-
-```sh
-eyg
-```
+Run `eyg shell` to start the line-based REPL. `eyg` is shorthand for `eyg shell`.
+To load a shell configuration, run `eyg shell entry.eyg`.
 
 Lines beginning with `/` are shell commands rather than EYG source:
 

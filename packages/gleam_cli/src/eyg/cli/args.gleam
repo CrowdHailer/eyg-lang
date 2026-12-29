@@ -25,7 +25,7 @@ pub type Args {
 
 pub fn parse(args) {
   case args {
-    [] -> Shell(None)
+    [] | ["shell"] -> Shell(None)
     ["shell", "-c", code] | ["shell", "--code", code] ->
       Shell(Some(source.Code(code)))
     ["shell", "-"] | ["shell", "--stdin"] -> Shell(Some(source.Stdin))
@@ -111,7 +111,8 @@ pub const help_text =
   "eyg — run EYG programs and interact with the EYG hub
 usage: eyg [<command> [<args>]]
 commands:
-  (no args)              start the shell
+  (no args)              start a shell
+  shell                  start a shell
   shell <file>           start a shell with the file as shell config
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config

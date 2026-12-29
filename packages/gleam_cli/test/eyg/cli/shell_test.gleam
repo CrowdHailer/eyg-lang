@@ -169,7 +169,7 @@ pub fn scope_shows_a_shadowed_name_once_test() {
 }
 
 pub fn type_of_requires_an_expression_test() {
-  assert shell.type_of("", [], dict.new()) == "usage: :type <expression>"
+  assert shell.type_of("", [], dict.new()) == "usage: /type <expression>"
 }
 
 pub fn type_of_integer_test() {
