@@ -8,6 +8,7 @@ import lustre/element/html as h
 import mysig/asset
 import mysig/html
 import mysig/route
+import simplifile
 import website/components
 import website/components/clock
 import website/routes/common
@@ -234,7 +235,14 @@ fn web_editions(editions) {
         )
       asset.done(element.to_document_string(page))
     }
-    #(int.to_string(index), route.Route(index: route.Page(page), items: []))
+    let number = int.to_string(index)
+    let items =
+      list.map(archive.attachments(index), fn(name) {
+        let path = "src/website/routes/news/edition/" <> number <> "/" <> name
+        let assert Ok(bytes) = simplifile.read_bits(path)
+        #(name, route.Route(route.Static(bytes), []))
+      })
+    #(number, route.Route(index: route.Page(page), items:))
   })
 }
 

@@ -100,11 +100,13 @@ fn email() {
       )
       let assert [latest, ..] = archive.published
       let content =
-        element.to_string(edition.render(
+        edition.render(
           latest,
           list.length(archive.published),
           "https://eyg.run/pea.webp",
-        ))
+        )
+        |> element.to_string
+        |> string.replace("src=\"/", "src=\"https://eyg.run/")
       let output = string.replace(template, replace_string, content)
       d.write_file("email.html", <<output:utf8>>)
     }(fn(result) { d.Done(result.map_error(result, snag.new)) })

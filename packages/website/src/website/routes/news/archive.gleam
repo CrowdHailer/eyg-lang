@@ -1,6 +1,104 @@
 import website/routes/news/edition.{Edition}
 
+pub fn attachments(number: Int) -> List(String) {
+  case number {
+    12 -> ["shell.gif", "shell.eyg", "agent.gif", "agent.eyg"]
+    _ -> []
+  }
+}
+
 pub const published = [
+  Edition(
+    date: "2026-12-29",
+    title: "EYG as a shell replacement",
+    content: "
+Using the web EYG shell is really fun.
+Complete type inference and keyboard shortcuts make writing quick scripts fast and with far fewer typos.
+We now get these benefits in the shell running on your computer.
+I now want EYG to replace Bash as my everyday shell.
+
+## Structural editor in the shell
+
+![Writing and running code in the EYG structural shell](/news/editions/12/shell.gif)
+
+Run `eyg tui` with the latest install of the CLI and you will enter a structural shell.
+Working in the TUI is much the same as the web shell; press Enter to run code, variables persist and filesystem effects are available.
+The user experience is much better.
+In no particular order, you now have:
+
+- Syntax highlighting
+- Type narrowing of values in scope
+- Type checking on every key press
+- Generation of match branches based on type
+- Choose from the available fields on a record
+- Jump to the next todo
+- Autocomplete packages from the hub
+- Autocomplete local file imports
+- Choose from variables in scope
+- See the type of the focused expression
+- See command history and a view of effects performed
+
+I've written a post about [a few details of making a statically typed shell](https://crowdhailer.me/2026-12-29/statically-typed-shell).
+*Please share it if you know of an audience that might be interested.*
+
+[Here's a longer video of me using the shell](https://vimeo.com/1241343282).
+
+## Exec effect
+
+The set of effects available on the CLI install now includes `Exec` to run executables on your system.
+This makes the shell available in the CLI much more capable as a daily driver.
+
+It is my explicit goal to make my EYG shell my main shell.
+This comes along with adding `entry.eyg` files to all my repos so that development tasks are immediately available in an EYG shell.
+
+[I recorded a video of me running Gleam tooling from EYG](https://vimeo.com/1257442037).
+
+## Property testing of the structural editor
+
+Now that I am using the structural editor much more frequently, a few inconsistencies have surfaced.
+To fix these, I added [property testing to the editor](https://github.com/CrowdHailer/eyg-lang/blob/main/packages/morph/test/morph/property_test.gleam).
+
+It might not be obvious what has changed but the feeling of using the editor is much nicer.
+For example, moving right then left should return you to the starting position.
+This was mostly true, but with exceptions, for example moving within lists at the end of a block.
+
+It is now a checked property that moving right then left (from any leaf node) brings you back to your starting position.
+
+Another property tested is that inserting an element and immediately deleting it should leave the program unchanged.
+
+Previously, the editor exhibited rather surprising behaviour.
+Inserting an element just before the tail of [1, 2, ..rest] and then deleting it could leave you with [2, 1, ..rest].
+
+The editor now leaves the list unchanged.
+
+## Compiler runs against the spec
+
+The EYG to JavaScript compiler [now runs against the same spec as the interpreter](https://github.com/CrowdHailer/eyg-lang/blob/main/packages/gleam_compiler/test/eyg/compile/spec_test.gleam).
+This has already caught several inconsistencies, including how the compiler handled strings containing HTML characters and line breaks.
+
+## Embedding EYG in Erlang
+
+I gave a lightning talk at [Code BEAM Europe](https://codebeameurope.com/) where I showed off using EYG as a custom shell on a running BEAM node.
+The BEAM offers lots of powerful tools to work with running clusters.
+Directly running Erlang code is the most powerful and therefore risky.
+With EYG as your shell, it's possible to define a set of effects for limited functionality into the runtime
+and still have the full power of a scripting language to work with those effects.
+
+Unfortunately, that talk was not recorded but you can read the [guide](https://eyg.run/guides/embedding-eyg-in-erlang-programs) I created afterwards.
+
+## And to finish
+
+Last time I announced the [EYG Discord](https://discord.gg/RMYjPRgGXE). We are a few friendly folk. Come and say hi.
+
+My agent harness, Overlay, is also available in the latest CLI.
+Run `eyg chat` and type `/` to set up your provider and model.
+
+![Choosing a model and asking Overlay how long README.md is](/news/editions/12/agent.gif)
+
+Overlay uses only EYG scripting to interact with the outside world so it gains all the benefits of controlled side effects.
+However, it is still a side quest, so come chat on Discord if you want any help getting started.
+",
+  ),
   Edition(
     "2026-09-16",
     "We have a Discord and syntax highlighting.",

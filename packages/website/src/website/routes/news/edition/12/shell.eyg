@@ -1,0 +1,77 @@
+let gif = import "../../../../../../../../dark/eyg-gif/index.eyg"
+let {record_shell, key} = gif.in_directory("packages/website/src/website/routes/news/edition/12")
+
+// Each caption spans the whole action, including the result. Typing counts
+// toward the 600 ms a dialog stays open, up to (but not including) Enter.
+let modal_ms = 600
+let tap = (caption, name, ms) -> { key(name, ms, caption, "") }
+let expect = (step, text) -> { {expect: text, ..step} }
+let builtin = tap("Find int_add with Tab completion")
+let add = tap("Fill in the two integer arguments")
+let field = tap("Add record fields")
+let items = tap("Build a list of strings")
+let bind = tap("Define double by adding n to itself")
+let call = tap("Call double from the next entry")
+let message = tap("Write a message with StandardOut")
+let history = tap("Inspect the output in the shell history")
+
+record_shell({
+  name: "shell", columns: 72, rows: 14, width: 1440,
+  steps: [
+    key("Left", 2000, "The EYG shell", "Write EYG"),
+    builtin("j", 340), builtin("i", 140), builtin("Tab", 170),
+    builtin("a", 120), builtin("Tab", 320),
+    expect(builtin("Enter", 930), "(Integer, Integer) -> Integer"),
+
+    expect(add("c", 350), "!int_add(Vacant, Vacant)"),
+    add("n", 0), add("2", 110), add("0", 510), add("Enter", 230),
+    expect(add("Space", 170), "needs: Integer"),
+    add("n", 0), add("2", 90), add("2", 510),
+    expect(add("Enter", 410), "!int_add(20, 22)"),
+    expect(add("Enter", 1050), "= 42"),
+
+    field("r", 150), field("n", 90), field("a", 0), field("m", 160), field("e", 260),
+    field("Enter", 210), field("s", 0), field("E", 120), field("Y", 100), field("G", 400),
+    field("Enter", 240), field("Left", 140),
+    field(">", 120), field("y", 90), field("e", 0), field("a", 150), field("r", 260),
+    field("Enter", 190), field("n", 0), field("2", 100), field("0", 0), field("2", 170), field("6", 340),
+    field("Enter", 220),
+    expect(field("a", 720), "year: Integer"),
+    expect(field("Enter", 840), "= {name: \"EYG\", year: 2026}"),
+
+    items("l", 210), items("s", 0), items("o", 100), items("n", 80), items("e", 470), items("Enter", 170),
+    items(">", 140), items("s", 0), items("t", 90), items("w", 80), items("o", 430), items("Enter", 130),
+    // By the third item the pattern is familiar: just 360 ms in the text box.
+    items(">", 120), items("s", 0), items("t", 80), items("h", 0), items("r", 120),
+    items("e", 0), items("e", 160), items("Enter", 180),
+    expect(items("a", 660), "List(String)"),
+    expect(items("Enter", 810), "= [\"one\", \"two\", \"three\"]"),
+
+    bind("e", 0), bind("d", 90), bind("o", 0), bind("u", 150), bind("b", 80),
+    bind("l", 0), bind("e", 350), bind("Enter", 240),
+    bind("f", 0), bind("n", modal_ms), bind("Enter", 280),
+    bind("j", 140), bind("i", 100), bind("Tab", 100), bind("a", 90), bind("Tab", 200),
+    bind("Enter", 170), bind("c", 220),
+    bind("v", 0), bind("n", modal_ms), bind("Enter", 140), bind("Space", 130),
+    bind("v", 0), bind("n", modal_ms),
+    expect(bind("Enter", 680), "let double = (n) -> !int_add(n, n)"),
+    expect(bind("Enter", 700), "· let double"),
+
+    call("v", 300), call("Tab", 310), call("Enter", 230), call("c", 200),
+    call("n", 0), call("5", 100), call("0", 500),
+    expect(call("Enter", 460), "double(50)"),
+    expect(call("Enter", 1100), "= 100"),
+
+    message("p", 220), message("s", 100), message("t", 110), message("Tab", 140),
+    message("O", 120), message("Tab", 270),
+    expect(message("Enter", 350), "needs: String"),
+    message("s", 0), message("E", 120), message("a", 0), message("t", 160), message("Space", 90),
+    message("y", 100), message("o", 0), message("u", 140), message("r", 110), message("Space", 120),
+    message("g", 100), message("r", 0), message("e", 150), message("e", 80), message("n", 0), message("s", 260),
+    expect(message("Enter", 520), "perform StandardOut(\"Eat your greens\")"),
+
+    expect(history("Enter", 850), "1 effect"),
+    expect(history("Up", 290), "selected history"),
+    expect(history("K", 1490), "✎ Eat your greens"),
+  ]
+})

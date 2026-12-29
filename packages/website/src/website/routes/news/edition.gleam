@@ -300,14 +300,14 @@ pub fn inline(content) {
           ],
           inline(content),
         )
-      jot.Image(destination:, ..) ->
+      jot.Image(destination:, content:, ..) ->
         h.img([
           {
             let assert jot.Url(url) = destination
             a.src(url)
           },
           a.styles([#("max-width", "100%")]),
-          // a.alt(content),
+          a.alt(jot.inner_text(jot.Paragraph(dict.new(), content))),
         ])
       jot.Emphasis(content) -> h.em([], inline(content))
       jot.Strong(content) -> h.strong([], inline(content))

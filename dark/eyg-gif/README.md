@@ -31,15 +31,15 @@ Recorded commands run real effects.
 `eyg tui` that open chat, it dismisses the provider picker and runs `/shell`
 before recording. Use `record` to start on the initial TUI screen instead.
 
-The [agent demo](../../packages/website/src/website/images/agent.eyg) opens `/chat`, selects `glm-5.3:cloud` through
+The [agent demo](../../packages/website/src/website/routes/news/edition/12/agent.eyg) opens `/chat`, selects `glm-5.3:cloud` through
 the TUI's `local` provider and types “How long is README.md?”. Local Ollama
 forwards this model's requests, including tool results, to Ollama Cloud.
 With Ollama signed in and the model listed by `ollama list`, run these commands
 from the repository root to regenerate the GIFs alongside their scripts:
 
 ```sh
-eyg packages/website/src/website/images/shell.eyg --captions
-eyg packages/website/src/website/images/agent.eyg --captions --trace
+eyg packages/website/src/website/routes/news/edition/12/shell.eyg --captions
+eyg packages/website/src/website/routes/news/edition/12/agent.eyg --captions --trace
 ```
 
 The recording follows the live conversation, including errors and retries.

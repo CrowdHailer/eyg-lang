@@ -1,0 +1,60 @@
+let gif = import "../../../../../../../../dark/eyg-gif/index.eyg"
+let {record, key, watch, wait} = gif.in_directory("packages/website/src/website/routes/news/edition/12")
+
+let ask = "Ask about a project file"
+let type = (name, ms) -> { key(name, ms, ask, "") }
+let thinking = wait(8000, 150, "Send the question", "")
+
+// Keep each change to the conversation, including failed calls and retries.
+// Ignore ticks of the thinking spinner when comparing screens.
+let observe = (screen) -> {
+  let {head, tail} = !string_split(screen, "\n")
+  !list_fold([head, ..tail], Frame([]), (line, state) -> {
+    match state {
+      Frame(lines) -> {
+        match !string_starts_with(line, "/ commands · enter send") {
+          True(_) -> { Done({}) }
+          False(_) -> {
+            match !string_starts_with(line, "ctrl+r retry") {
+              True(_) -> { Error("The provider request failed") }
+              False(_) -> {
+                match !string_split_once(line, "thinking…") {
+                  Ok(_) -> { state }
+                  Error(_) -> { Frame([line, ..lines]) }
+                }
+              }
+            }
+          }
+        }
+      }
+      | (_) -> { state }
+    }
+  })
+}
+
+record({
+  name: "agent", columns: 80, rows: 21, width: 1440,
+  steps: [
+    // Older CLIs start with a provider picker; newer ones start in the shell.
+    key("Escape", 0, "", ""),
+    key("/chat", 0, "", "chat with the agent"),
+    key("Enter", 0, "", "EYG agent"),
+    wait(8000, 1400, "The EYG agent has read-only access", "read-only · local /"),
+    key("/model", 800, "Choose a model", "list or type a model"),
+    key("Enter", 1300, "Models available through local Ollama", "glm-5.3:cloud"),
+    key("glm-5.3:cloud", 900, "Select GLM-5.3", "glm-5.3:cloud"),
+    key("Enter", 1400, "GLM-5.3 via local Ollama", "local / glm-5.3:cloud"),
+
+    type("H", 120), type("o", 80), type("w", 90), type("Space", 100),
+    type("l", 90), type("o", 80), type("n", 100), type("g", 110), type("Space", 90),
+    type("i", 90), type("s", 100), type("Space", 140),
+    type("R", 140), type("E", 100), type("A", 90), type("D", 100), type("M", 100), type("E", 140),
+    type(".", 120), type("m", 100), type("d", 130),
+    key("?", 1800, ask, "How long is README.md?"),
+    key("Enter", 200, "Send the question", "thinking"),
+    thinking, thinking, thinking, thinking,
+
+    watch(180000, 1600, "GLM-5.3 at work", observe),
+    wait(8000, 4500, "The agent's response", "enter send"),
+  ]
+})
