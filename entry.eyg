@@ -42,6 +42,35 @@ let test = (_) -> {
       }
     }
     let deps = import "./internal/deps.eyg"
+    // Run with ./entry.eyg prep_newsletter or prep_newsletter({}) in the project shell.
+    let prep_newsletter = (_) -> {
+      let run = (program, arguments) -> {
+        match perform Exec({program, arguments, directory: "packages/website", environment: []}) {
+          Error(reason) -> { !never(perform Abort(reason)) }
+          Ok({exit, output}) -> {
+            match !equal(exit, 0) {
+              True(_) -> { output }
+              False(_) -> {
+                !never(perform Abort(@standard.string.concat([program, " exited ", !int_to_string(exit), ": ", output])))
+              }
+            }
+          }
+        }
+      }
+
+      // The generator prints the subject only after writing a fresh email.html.
+      let output = run("gleam", ["dev", "email"])
+      let subject = match !string_split_once(output, "Subject: ") {
+        Ok({post}) -> { !string_split(post, "\n").head }
+        Error(_) -> { !never(perform Abort(!string_append("Could not generate newsletter: ", output))) }
+      }
+      let _ = run("xclip", ["-selection", "clipboard", "email.html"])
+      let _ = perform StandardOut(@standard.string.concat([
+        "Newsletter HTML copied to the clipboard.\n\n"
+      ]))
+      0
+    }
+
     perform Break({})
   }
 }

@@ -1,6 +1,7 @@
 import argv
 import filepath
 import gleam/bit_array
+import gleam/int
 import gleam/io
 import gleam/javascript/promise
 import gleam/list
@@ -89,6 +90,8 @@ fn routes() {
 const replace_string = "!CONTENT!"
 
 fn email() {
+  let assert [latest, ..] = archive.published
+  let number = list.length(archive.published)
   let task =
     {
       use template <- continuation.try_then(d.read_file(
@@ -98,18 +101,17 @@ fn email() {
         bit_array.to_string(template)
         |> result.replace_error("not a utf8 string"),
       )
-      let assert [latest, ..] = archive.published
       let content =
-        edition.render(
-          latest,
-          list.length(archive.published),
-          "https://eyg.run/pea.webp",
-        )
+        edition.render(latest, number, "https://eyg.run/pea.webp")
         |> element.to_string
         |> string.replace("src=\"/", "src=\"https://eyg.run/")
       let output = string.replace(template, replace_string, content)
       d.write_file("email.html", <<output:utf8>>)
     }(fn(result) { d.Done(result.map_error(result, snag.new)) })
 
-  node.run(task, ".")
+  use written <- promise.map(node.run(task, "."))
+  use Nil <- result.map(written)
+  io.println(
+    "Subject: EYG News #" <> int.to_string(number) <> " — " <> latest.title,
+  )
 }
