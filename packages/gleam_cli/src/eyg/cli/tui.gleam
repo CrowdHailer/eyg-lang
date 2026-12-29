@@ -33,6 +33,7 @@ import touch_grass/harness/computer as harness
 import touch_grass/source
 
 pub fn execute(
+  initial_screen: app.Screen,
   input: Option(source.Input),
   config: config.Config,
 ) -> promise.Promise(Result(Int, String)) {
@@ -53,7 +54,10 @@ pub fn execute(
   use preferences <- promise.try_await(
     promise.resolve(settings.load(config.dirs)),
   )
-  use trusted <- promise.await(trust_project(stdin))
+  use trusted <- promise.await(case initial_screen {
+    app.Shell -> promise.resolve(False)
+    app.Overlay -> trust_project(stdin)
+  })
   let input = case trusted {
     True -> source.File(".overlay.eyg")
     False ->
@@ -73,7 +77,7 @@ pub fn execute(
     )),
   )
   let agent = result.map(session, agent.new(_, eyg_state, preferences))
-  let initial = app.init(agent, state.init(scope, state))
+  let initial = app.init(initial_screen, agent, state.init(scope, state))
   let state =
     mutable_reference.new(case trusted {
       True -> initial

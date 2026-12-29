@@ -64,7 +64,7 @@ fn with_limits(limits) {
   let config =
     settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
   let agent = agent.new(session, eyg_state, config)
-  app.init(Ok(agent), state.init([], h.execute_state()))
+  app.init(app.Overlay, Ok(agent), state.init([], h.execute_state()))
 }
 
 fn input(app, event) {
@@ -103,7 +103,7 @@ fn screen_text(app, width, height) {
   |> string.join("\n")
 }
 
-pub fn starts_with_the_agent_test() {
+pub fn chat_starts_with_the_agent_test() {
   let app = new()
   assert app.screen == app.Overlay
   assert string.contains(screen_text(app, 80, 20), "EYG agent")
@@ -188,7 +188,11 @@ pub fn quit_command_test() {
 
 pub fn unconfigured_agent_test() {
   let app =
-    app.init(Error("no .overlay.eyg"), state.init([], h.execute_state()))
+    app.init(
+      app.Overlay,
+      Error("no .overlay.eyg"),
+      state.init([], h.execute_state()),
+    )
   assert string.contains(screen_text(app, 80, 20), "no .overlay.eyg")
   let #(app, effects) = keys(app, ["h", "enter"])
   assert effects == []

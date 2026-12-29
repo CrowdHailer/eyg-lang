@@ -4,6 +4,7 @@ import touch_grass/source
 pub type Args {
   Shell(Option(source.Input))
   Tui(Option(source.Input))
+  Chat
   Run(input: source.Input)
   Script(input: source.Input, arguments: List(String))
   Eval(input: source.Input)
@@ -38,6 +39,7 @@ pub fn parse(args) {
     ["tui", "#" <> _ as code] | ["tui", "@" <> _ as code] ->
       Tui(Some(source.Code(code)))
     ["tui", file] -> Tui(Some(source.File(file)))
+    ["chat"] -> Chat
     ["run", "-c", code] | ["run", "--code", code] -> Run(source.Code(code))
     ["run", "-"] | ["run", "--stdin"] -> Run(source.Stdin)
     ["run", "#" <> _ as code] | ["run", "@" <> _ as code] ->
@@ -114,11 +116,12 @@ commands:
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config
   shell -c, --code <code>start a shell with inline shell config
-  tui                    chat with the agent, /shell switches to the shell
+  tui                    start the structural shell, /chat switches to the agent
   tui <file>             start a tui with the file as shell config
   tui #<mod>, @<pkg>     start a tui with a module or package as shell config
   tui -, --stdin         start a tui with stdin as shell config
   tui -c, --code <code>  start a tui with inline shell config
+  chat                   chat with the agent, /shell switches to the structural shell
   script <file>          run the script from the provided file
   script -, --stdin      run a script read from stdin
   script -c, --code <code>

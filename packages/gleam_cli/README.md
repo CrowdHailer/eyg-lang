@@ -66,7 +66,10 @@ Lines beginning with `/` are shell commands rather than EYG source:
 
 ### TUI
 
-`eyg tui` starts a chat with the agent.
+`eyg tui` opens the structural shell directly, skipping `.overlay.eyg` and the provider picker.
+Use `/chat` to switch to the agent and `/shell` to switch back.
+
+`eyg chat` starts a chat with the agent.
 If a project has `.overlay.eyg`, press **y** only if you trust it to run with your full user permissions.
 The configuration runs before the agent policy applies. Any other key skips it.
 No project file is required. Without a trusted project file the TUI uses your preferred model,
@@ -109,7 +112,7 @@ Treat the gates as guardrails. They cannot isolate untrusted projects or prevent
 
 ### Provider profiles
 
-Run `eyg tui` in any directory. Choose `local` for Ollama on port 11434.
+Run `eyg chat` in any directory. Choose `local` for Ollama on port 11434.
 For a hosted provider use `/connect`, choose `ollama`, `mistral`, `openai` or a named provider,
 then paste the key and press Enter. Use `/model` to select a model with tool support.
 The picker shows capabilities when advertised. `/check` tests list access only.
@@ -166,7 +169,7 @@ Truncated streams require explicit retry. The TUI retries HTTP 429, 502, 503 or 
 
 ### Structural shell
 
-Run `eyg tui`, then `/shell`, and press `@` on an expression to choose a published package.
+Run `eyg tui` and press `@` on an expression to choose a published package.
 Type its name, use Tab to complete, and Enter to insert its latest release pinned
 to a version and module CID. Esc cancels the picker.
 

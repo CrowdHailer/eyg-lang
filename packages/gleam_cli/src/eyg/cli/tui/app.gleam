@@ -1,4 +1,4 @@
-//// The TUI starts with the agent, `/` opens the commands to switch to the shell and back.
+//// `/` opens the commands to switch between the structural shell and agent chat.
 //// Commands are named after the CLI commands that do the same.
 
 import etui/backend
@@ -56,9 +56,13 @@ pub const commands = [
   #("quit", "leave the TUI"),
 ]
 
-pub fn init(agent: Result(agent.Agent, String), shell: state.State) -> App {
+pub fn init(
+  screen: Screen,
+  agent: Result(agent.Agent, String),
+  shell: state.State,
+) -> App {
   App(
-    screen: Overlay,
+    screen:,
     agent:,
     shell:,
     commands: None,
@@ -385,6 +389,7 @@ pub fn onboard(app: App) {
               ),
             ),
           )
+        Error(_) if app.screen == Shell -> App(..app, agent: Ok(current))
         Error(_) -> provider_picker(App(..app, agent: Ok(current)), current)
       }
     }
