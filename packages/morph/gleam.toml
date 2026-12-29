@@ -2,12 +2,12 @@ name = "morph"
 version = "0.0.0"
 
 [dependencies]
-eyg_parser = { path = "../gleam_parser" }
 gleam_stdlib = ">= 0.44.0 and < 2.0.0"
 eyg_analysis = ">= 3.2.0 and < 4.0.0"
 eyg_hub = { path = "../gleam_hub" }
 eyg_ir = ">= 1.0.0 and < 4.0.0"
 eyg_interpreter = ">= 9.2.0 and < 10.0.0"
+eyg_parser = ">= 0.6.0 and < 1.0.0"
 gleam_json = ">= 3.1.0 and < 4.0.0"
 gleam_x = {path = "../gleam_x"}
 lustre = ">= 5.0.0 and < 6.0.0"
