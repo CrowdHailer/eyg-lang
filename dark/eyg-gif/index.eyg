@@ -2,10 +2,17 @@
 // supplies the text and highlighting in each frame.
 let paste = (text, ms, caption, expect) -> { {input: Paste(text), ms, caption, expect} }
 let key = (name, ms, caption, expect) -> { {input: Key(name), ms, caption, expect} }
+let wait = (timeout, ms, caption, expect) -> { {input: Wait(timeout), ms, caption, expect} }
+let watch = (timeout, ms, caption, observe) -> {
+  {input: Watch({timeout, observe}), ms, caption, expect: ""}
+}
 
 let str = !int_to_string
 let cat = (parts) -> { !list_fold(parts, "", (part, acc) -> { !string_append(acc, part) }) }
 let line = (s) -> { !string_split(s, "\n").head }
+let contains = (text, screen) -> {
+  match !string_split_once(screen, text) { Ok(_) -> { True({}) } Error(_) -> { False({}) } }
+}
 let fail = (message) -> { !never(perform Abort(message)) }
 let unwrap = match { Ok(x) -> { x } Error(message) -> { fail(message) } }
 let limit = (name, n, min, max) -> {
@@ -67,10 +74,11 @@ let session = (work, opts, columns, rows) -> {
   let socket = cat([work, "/tmux.sock"])
   let env = [{key: "HOME", value: work}, {key: "LC_ALL", value: "C.UTF-8"}]
   let tmux = (args) -> { run(work, env, "tmux", ["-S", socket, ..args]) }
+  let send_keys = (keys) -> { tmux(["send-keys", "-t", "shell:", "--", ..keys]) }
 
   // Exec waits for its child. A detached tmux session keeps the private X
   // display alive; the tmux client inside XTerm owns the actual shell PTY.
-  let start = (_) -> {
+  let launch = (_) -> {
     let height = match opts.captions { True(_) -> { !int_add(rows, 1) } False(_) -> { rows } }
     let geometry = cat([str(columns), "x", str(height), "+0+0"])
     let _ = tmux([
@@ -92,14 +100,14 @@ let session = (work, opts, columns, rows) -> {
     }
   }
 
-  let wait = (number, expect) -> {
-    let deadline = !int_add(perform Now({}), 8000)
+  let wait_for = (timeout, number, expect, matches) -> {
+    let deadline = !int_add(perform Now({}), timeout)
     let poll = !fix((again, _) -> {
       let _ = perform Sleep(70)
       let {exit, output} = exec(work, env, "tmux", ["-S", socket, "capture-pane", "-p", "-t", "shell:"])
-      let ready = match !equal(expect, "") {
-        True(_) -> { !equal(exit, 0) }
-        False(_) -> { match !string_split_once(output, expect) { Ok(_) -> { !equal(exit, 0) } Error(_) -> { False({}) } } }
+      let ready = match !equal(exit, 0) {
+        True(_) -> { matches(output) }
+        False(_) -> { False({}) }
       }
       match ready {
         True(_) -> { output }
@@ -119,6 +127,39 @@ let session = (work, opts, columns, rows) -> {
     })
     poll({})
   }
+  let startup = wait_for(8000, 0)
+
+  // Older CLIs open chat, sometimes with the provider picker covering the footer.
+  // Finish switching screens before capturing any of the demo steps.
+  let start = (mode) -> {
+    let _ = launch({})
+    let screen = startup("the TUI", (screen) -> {
+      !list_fold(["Write EYG", "Provider", "/ commands"], False({}), (text, found) -> {
+        match found { True(_) -> { found } False(_) -> { contains(text, screen) } }
+      })
+    })
+    match mode {
+      Tui(_) -> { screen }
+      Shell(_) -> {
+        let screen = match contains("Provider", screen) {
+          True(_) -> {
+            let _ = send_keys(["Escape"])
+            startup("the provider picker to close", (screen) -> {
+              !equal(contains("Provider", screen), False({}))
+            })
+          }
+          False(_) -> { screen }
+        }
+        match contains("Write EYG", screen) {
+          True(_) -> { screen }
+          False(_) -> {
+            let _ = send_keys(["/shell", "Enter"])
+            startup("Write EYG", contains("Write EYG"))
+          }
+        }
+      }
+    }
+  }
 
   let display = (key) -> {
     let entry = line(tmux(["show-environment", "-t", "shell", key]))
@@ -127,20 +168,22 @@ let session = (work, opts, columns, rows) -> {
       Error(_) -> { fail(cat(["No ", key, " on the private display"])) }
     }
   }
-  let send = ({input, caption}) -> {
-    let label = match input {
+  let step = (number, {input, caption, expect}) -> {
+    let {label, timeout} = match input {
+      Watch(_) -> { {label: "", timeout: 8000} }
+      Wait(timeout) -> { {label: "", timeout} }
       Paste(text) -> {
         let _ = unwrap(perform WriteFile({path: cat([work, "/paste"]), contents: !string_to_binary(text)}))
         let _ = tmux(["load-buffer", cat([work, "/paste"])])
         let _ = tmux(["paste-buffer", "-p", "-d", "-t", "shell:"])
-        "Paste"
+        {label: "Paste", timeout: 8000}
       }
       Key(name) -> {
-        let _ = tmux(["send-keys", "-t", "shell:", "--", name])
-        name
+        let _ = send_keys([name])
+        {label: name, timeout: 8000}
       }
     }
-    match opts.captions {
+    let _ = match opts.captions {
       True(_) -> {
         let escape = (text) -> { !string_replace(text, "#", "##") }
         let status = cat([" ", escape(caption), "#[align=right,bold] ", escape(label), " "])
@@ -148,23 +191,20 @@ let session = (work, opts, columns, rows) -> {
       }
       False(_) -> { "" }
     }
+    wait_for(timeout, number, expect, contains(expect))
   }
   let stop = (_) -> {
     // Closing the client lets xterm exit and xvfb-run clean up its display.
     perform Exec({directory: work, environment: env, program: "tmux", arguments: ["-S", socket, "kill-session", "-t", "shell"]})
   }
-  {start, wait, display, send, stop}
+  {start, display, step, stop}
 }
 
 let shoot = (work, terminal, steps, opts) -> {
-  let _ = terminal.start({})
-  let _ = terminal.wait(0, "Write EYG")
   let display = [terminal.display("DISPLAY"), terminal.display("XAUTHORITY")]
   let initial = {number: 0, frames: []}
-  !list_fold(steps, initial, (step, state) -> {
+  let capture = (step, state, screen) -> {
     let number = !int_add(state.number, 1)
-    let _ = terminal.send(step)
-    let screen = terminal.wait(number, step.expect)
     let _ = match opts.trace {
       True(_) -> { perform StandardOut(cat(["--- ", str(number), " ", step.caption, "\n", screen])) }
       False(_) -> { {} }
@@ -182,6 +222,33 @@ let shoot = (work, terminal, steps, opts) -> {
         let _ = run(work, display, "import", ["-silent", "-window", "eyg-gif", file])
         {number, frames: [{file, delay: str(delay)}, ..state.frames]}
       }
+    }
+  }
+  !list_fold(steps, initial, (step, state) -> {
+    let read = (_) -> { terminal.step(!int_add(state.number, 1), step) }
+    match step.input {
+      Watch({timeout, observe}) -> {
+        let deadline = !int_add(perform Now({}), timeout)
+        let loop = !fix((again, state, previous) -> {
+          let screen = read({})
+          match observe(screen) {
+            Done(_) -> { state }
+            Error(reason) -> { fail(cat([reason, "\n", screen])) }
+            Frame(id) -> {
+              let state = match !equal(previous, Some(id)) {
+                True(_) -> { state }
+                False(_) -> { capture(step, state, screen) }
+              }
+              match !int_compare(perform Now({}), deadline) {
+                Lt(_) -> { again(state, Some(id)) }
+                | (_) -> { fail(cat(["Timed out watching the TUI\n", screen])) }
+              }
+            }
+          }
+        })
+        loop(state, None({}))
+      }
+      | (_) -> { capture(step, state, read({})) }
     }
   })
 }
@@ -206,7 +273,7 @@ let encode = (work, output, opts, frames) -> {
   perform StandardOut(cat([gif, "\n"]))
 }
 
-let record_in = (directory, {name, columns, rows, width, steps}) -> {
+let record_in = (directory, mode, {name, columns, rows, width, steps}) -> {
   let script = (args) -> {
     let opts = options(args, width, directory)
     // Keep the entire XTerm window inside the virtual display.
@@ -229,6 +296,7 @@ let record_in = (directory, {name, columns, rows, width, steps}) -> {
     let result = handle Abort(
       (message, _) -> { Error(message) },
       (_) -> {
+        let _ = terminal.start(mode)
         let {frames} = shoot(work, terminal, steps, opts)
         Ok(encode(work, cat([out, "/", name]), opts, frames))
       }
@@ -241,5 +309,8 @@ let record_in = (directory, {name, columns, rows, width, steps}) -> {
   {script}
 }
 
-let in_directory = (directory) -> { {record: record_in(directory), paste, key} }
-{record: record_in("."), paste, key, in_directory}
+let in_directory = (directory) -> {
+  {record: record_in(directory, Tui({})), record_shell: record_in(directory, Shell({})), paste, key, wait, watch}
+}
+let {record, record_shell} = in_directory(".")
+{record, record_shell, paste, key, wait, watch, in_directory}
