@@ -72,11 +72,24 @@ pub fn loop(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
+  drive(return, state, resume_interpreter, lookup_at, allow_effects: True)
+}
+
+// Both loop and pure resolve references.
+// TODO this would better be called loop and loop named effectful
+fn drive(
+  return: evaluation.Evaluation(a, b, source.Location),
+  state: State,
+  resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
+  lookup: fn(ir.Reference, source.Location, State) ->
+    system.Effect(#(Result(Value, Reason), State)),
+  allow_effects allow_effects: Bool,
+) -> system.Effect(#(a, State)) {
   case return {
     evaluation.Done(return) -> system.Done(#(return, state))
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
       use #(outcome, state) <- system.then(case reason {
-        break.UnhandledEffect(label, lift) ->
+        break.UnhandledEffect(label, lift) if allow_effects ->
           case computer.cast(label, lift) {
             Ok(effect) -> {
               use value <- system.map(computer.extrinsic(effect, meta.origin))
@@ -93,11 +106,7 @@ pub fn loop(
               system.Done(#(resume(Error(#(reason, meta, env, k))), state))
           }
         break.UndefinedReference(reference) -> {
-          use #(result, state) <- system.map(lookup(
-            reference,
-            meta.origin,
-            state,
-          ))
+          use #(result, state) <- system.map(lookup(reference, meta, state))
           case result {
             Ok(value) -> #(
               evaluation.then(
@@ -112,7 +121,7 @@ pub fn loop(
 
         _ -> system.Done(#(resume(Error(#(reason, meta, env, k))), state))
       })
-      loop(outcome, state, resume_interpreter)
+      drive(outcome, state, resume_interpreter, lookup, allow_effects:)
     }
   }
 }
@@ -359,22 +368,13 @@ fn pure_loop_with_lookup(
   lookup: fn(ir.Reference, source.Location, State) ->
     system.Effect(#(Result(Value, Reason), State)),
 ) -> system.Effect(#(Result(Value, Debug), State)) {
-  case return {
-    Ok(return) -> system.Done(#(Ok(return), state))
-    Error(#(reason, meta, env, k)) ->
-      case reason {
-        break.UndefinedReference(reference) -> {
-          use value, state <- try_await(
-            lookup(reference, meta, state),
-            meta,
-            env,
-            k,
-          )
-          pure_loop_with_lookup(expression.resume(value, env, k), state, lookup)
-        }
-        _ -> system.Done(#(Error(#(reason, meta, env, k)), state))
-      }
-  }
+  drive(
+    evaluation.await(return),
+    state,
+    expression.resume,
+    lookup,
+    allow_effects: False,
+  )
 }
 
 /// One frame of the runtime stack trace - the failing expression's
