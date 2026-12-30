@@ -52,27 +52,12 @@ pub fn block(source, scope, state) {
   |> loop(state, block.resume)
 }
 
-/// Rebuild a failed reason back into full debug information
-pub fn try_await(
-  result: system.Effect(#(Result(t, Reason), State)),
-  meta: source.Location,
-  env: Env,
-  k: Stack,
-  then: fn(t, State) -> system.Effect(#(Result(r, Debug), State)),
-) -> system.Effect(#(Result(r, Debug), State)) {
-  use #(result, state) <- system.then(result)
-  case result {
-    Ok(value) -> then(value, state)
-    Error(reason) -> system.Done(#(Error(#(reason, meta, env, k)), state))
-  }
-}
-
 pub fn loop(
   return: evaluation.Evaluation(a, b, source.Location),
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, lookup_at, allow_effects: True)
+  drive(return, state, resume_interpreter, allow_effects: True)
 }
 
 // Both loop and pure resolve references.
@@ -81,8 +66,6 @@ fn drive(
   return: evaluation.Evaluation(a, b, source.Location),
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
-  lookup: fn(ir.Reference, source.Location, State) ->
-    system.Effect(#(Result(Value, Reason), State)),
   allow_effects allow_effects: Bool,
 ) -> system.Effect(#(a, State)) {
   case return {
@@ -106,7 +89,11 @@ fn drive(
               system.Done(#(resume(Error(#(reason, meta, env, k))), state))
           }
         break.UndefinedReference(reference) -> {
-          use #(result, state) <- system.map(lookup(reference, meta, state))
+          use #(result, state) <- system.map(lookup(
+            reference,
+            meta.origin,
+            state,
+          ))
           case result {
             Ok(value) -> #(
               evaluation.then(
@@ -121,7 +108,7 @@ fn drive(
 
         _ -> system.Done(#(resume(Error(#(reason, meta, env, k))), state))
       })
-      drive(outcome, state, resume_interpreter, lookup, allow_effects:)
+      drive(outcome, state, resume_interpreter, allow_effects:)
     }
   }
 }
@@ -197,13 +184,8 @@ pub fn lookup(
     ir.Version(package, version) ->
       take_value(lookup_version(package, version, state))
     ir.Pinned(release) -> take_value(lookup_pinned(release, state))
-    ir.Relative(location:) ->
-      lookup_relative(location, origin, state, lookup_at)
+    ir.Relative(location:) -> lookup_relative(location, origin, state)
   }
-}
-
-fn lookup_at(reference, meta: source.Location, state) {
-  lookup(reference, meta.origin, state)
 }
 
 pub fn take_type(in: system.Effect(#(Result(Module, _), State)), errors) {
@@ -301,13 +283,10 @@ fn abort(reason: String) -> break.Reason(m, c) {
   break.UnhandledEffect("Abort", v.String(reason))
 }
 
-/// Evaluate a file module, using the supplied lookup for its dependencies.
-pub fn lookup_relative(
+fn lookup_relative(
   location: String,
   origin: source.Origin,
   state: State,
-  lookup: fn(ir.Reference, source.Location, State) ->
-    system.Effect(#(Result(Value, Reason), State)),
 ) -> system.Effect(#(Result(Value, Reason), State)) {
   use resolved <- system.then(source_io.resolve_filepath(origin, location))
 
@@ -318,10 +297,9 @@ pub fn lookup_relative(
         Ok(code) ->
           case source.parse(code, source.Host(path:)) {
             Ok(source) -> {
-              use #(result, state) <- system.then(pure_loop_with_lookup(
+              use #(result, state) <- system.then(pure_loop(
                 expression.execute(source, []),
                 state,
-                lookup,
               ))
               case result {
                 Ok(value) -> system.Done(#(Ok(value), state))
@@ -359,20 +337,10 @@ pub fn pure_loop(
   return: Result(Value, Debug),
   state: State,
 ) -> system.Effect(#(Result(Value, Debug), State)) {
-  pure_loop_with_lookup(return, state, lookup_at)
-}
-
-fn pure_loop_with_lookup(
-  return: Result(Value, Debug),
-  state: State,
-  lookup: fn(ir.Reference, source.Location, State) ->
-    system.Effect(#(Result(Value, Reason), State)),
-) -> system.Effect(#(Result(Value, Debug), State)) {
   drive(
     evaluation.await(return),
     state,
     expression.resume,
-    lookup,
     allow_effects: False,
   )
 }
