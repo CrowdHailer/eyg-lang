@@ -119,8 +119,17 @@ pub fn chat_request_fields(model, system_prompt, messages, tools, stream) {
     #("model", json.string(model)),
     #("messages", json.preprocessed_array(messages)),
     #("stream", json.bool(stream)),
-    #("tools", json.array(tools, tool_encode)),
+    // TODO create an optional object helper, it's come up several times.
+    ..any("tools", tools, tool_encode)
   ]
+}
+
+// Some servers refuse an empty list.
+fn any(key, items, encode) {
+  case items {
+    [] -> []
+    _ -> [#(key, json.array(items, encode))]
+  }
 }
 
 fn message_encode(message) {
@@ -132,7 +141,7 @@ fn message_encode(message) {
     chat.AssistantMessage(text:, tool_calls:, ..) -> {
       json_message("assistant", [
         text_content(text),
-        #("tool_calls", json.array(tool_calls, tool_call_encode)),
+        ..any("tool_calls", tool_calls, tool_call_encode)
       ])
     }
     chat.ToolResultMessage(tool_call_id:, text:, images: _) ->

@@ -490,7 +490,7 @@ pub fn failed_compaction_can_be_retried_before_resuming_test() {
     keys(app, ["n", "e", "x", "t", "enter"])
   let assert Ok(text) = bit_array.to_string(summary.body)
   assert string.contains(text, "earlier reply")
-  assert string.contains(text, "\"tools\":[]")
+  assert !string.contains(text, "\"tools\"")
   // The provider can still run out of output tokens before finishing.
   let truncated =
     "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n"
