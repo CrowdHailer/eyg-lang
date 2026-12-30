@@ -204,19 +204,6 @@ pub type TurnMessage {
   Processed(ref: Int, return: String)
 }
 
-// TODO move this to a container
-// // doesn't need to be message
-// pub fn run_action(action: RunAction) -> RunMessage {
-//   let provider_llm = todo
-//   let provider_context = todo
-//   case action {
-//     CompleteAfter(thread:) -> {
-//       provider.stream_completion_request(provider_llm, provider_context, thread)
-//       todo
-//     }
-//   }
-// }
-
 pub fn run_handle(
   run: Run,
   message: TurnMessage,
