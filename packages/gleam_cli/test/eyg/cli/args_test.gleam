@@ -1,4 +1,5 @@
 import eyg/cli/args
+import gleam/list
 import gleam/string
 import touch_grass/source
 
@@ -72,6 +73,26 @@ pub fn script_from_cid_with_args_test() {
 
 pub fn script_from_package_test() {
   assert args.Script(source.Code("@standard"), []) == args.parse(["@standard"])
+}
+
+pub fn script_code_with_args_test() {
+  assert args.parse(["script", "-c", "{}", "a", "-"])
+    == args.Script(source.Code("{}"), ["a", "-"])
+}
+
+pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
+  use arguments <- list.each([
+    ["run"],
+    ["run", "a.eyg", "b.eyg"],
+    ["shell", "a.eyg", "b.eyg"],
+    ["script"],
+    ["chat", "a.eyg"],
+    ["fetch"],
+    ["publish", "a"],
+  ])
+  let assert args.InvalidArguments(message) = args.parse(arguments)
+  let assert [command, ..] = arguments
+  assert string.starts_with(message, "usage: eyg " <> command)
 }
 
 pub fn signatory_inspection_commands_test() {

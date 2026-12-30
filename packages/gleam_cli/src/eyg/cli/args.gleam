@@ -25,71 +25,29 @@ pub type Args {
 
 pub fn parse(args) {
   case args {
-    [] | ["shell"] -> Shell(None)
-    ["shell", "-c", code] | ["shell", "--code", code] ->
-      Shell(Some(source.Code(code)))
-    ["shell", "-"] | ["shell", "--stdin"] -> Shell(Some(source.Stdin))
-    ["shell", "#" <> _ as code] | ["shell", "@" <> _ as code] ->
-      Shell(Some(source.Code(code)))
-    ["shell", file] -> Shell(Some(source.File(file)))
-    ["tui"] -> Tui(None)
-    ["tui", "-c", code] | ["tui", "--code", code] ->
-      Tui(Some(source.Code(code)))
-    ["tui", "-"] | ["tui", "--stdin"] -> Tui(Some(source.Stdin))
-    ["tui", "#" <> _ as code] | ["tui", "@" <> _ as code] ->
-      Tui(Some(source.Code(code)))
-    ["tui", file] -> Tui(Some(source.File(file)))
+    [] -> Shell(None)
+    // TODO move to proper args parser
+    ["shell", ..rest] -> optional("shell", rest, Shell)
+    ["tui", ..rest] -> optional("tui", rest, Tui)
+    // TODO should chat have the same options as TUI?
     ["chat"] -> Chat
-    ["run", "-c", code] | ["run", "--code", code] -> Run(source.Code(code))
-    ["run", "-"] | ["run", "--stdin"] -> Run(source.Stdin)
-    ["run", "#" <> _ as code] | ["run", "@" <> _ as code] ->
-      Run(source.Code(code))
-    ["run", file] -> Run(source.File(file))
-    ["eval", "-c", code] | ["eval", "--code", code] -> Eval(source.Code(code))
-    ["eval", "-"] | ["eval", "--stdin"] -> Eval(source.Stdin)
-    ["eval", "#" <> _ as code] | ["eval", "@" <> _ as code] ->
-      Eval(source.Code(code))
-    ["eval", file] -> Eval(source.File(file))
-    ["script", "-c", code, ..arguments]
-    | ["script", "--code", code, ..arguments] ->
-      Script(source.Code(code), arguments)
-    ["script", "-", ..arguments] | ["script", "--stdin", ..arguments] ->
-      Script(source.Stdin, arguments)
-    ["script", "#" <> _ as code, ..arguments]
-    | ["script", "@" <> _ as code, ..arguments] ->
-      Script(source.Code(code), arguments)
-    ["script", file, ..arguments] -> Script(source.File(file), arguments)
-    ["check", "-c", code] | ["check", "--code", code] ->
-      Check(source.Code(code))
-    ["check", "-"] | ["check", "--stdin"] -> Check(source.Stdin)
-    ["check", "#" <> _ as code] | ["check", "@" <> _ as code] ->
-      Check(source.Code(code))
-    ["check", file] -> Check(source.File(file))
-    ["compile", "-c", code] | ["compile", "--code", code] ->
-      Compile(source.Code(code))
-    ["compile", "-"] | ["compile", "--stdin"] -> Compile(source.Stdin)
-    ["compile", "#" <> _ as code] | ["compile", "@" <> _ as code] ->
-      Compile(source.Code(code))
-    ["compile", file] -> Compile(source.File(file))
-    ["parse", "-c", code] | ["parse", "--code", code] ->
-      Parse(source.Code(code))
-    ["parse", "-"] | ["parse", "--stdin"] -> Parse(source.Stdin)
-    ["parse", "#" <> _ as code] | ["parse", "@" <> _ as code] ->
-      Parse(source.Code(code))
-    ["parse", file] -> Parse(source.File(file))
-    ["share", "-c", code] | ["share", "--code", code] ->
-      Share(source.Code(code))
-    ["share", "-"] | ["share", "--stdin"] -> Share(source.Stdin)
-    ["share", file] -> Share(source.File(file))
+    ["run", ..rest] -> required("run", rest, Run)
+    ["script", ..rest] -> script(rest)
+    ["eval", ..rest] -> required("eval", rest, Eval)
+    ["check", ..rest] -> required("check", rest, Check)
+    ["compile", ..rest] -> required("compile", rest, Compile)
+    ["parse", ..rest] -> required("parse", rest, Parse)
+    ["share", ..rest] -> required("share", rest, Share)
     ["fetch", cid] -> Fetch(cid:)
     ["publish", package, file] -> Publish(package:, file:)
     ["signatory", "initial", name] -> SignatoryInitial(name:)
     ["signatory", "list"] -> SignatoryList
     ["signatory", "show", alias] -> SignatoryShow(alias:)
     ["signatory", ..] ->
-      InvalidArguments(
-        "usage: eyg signatory initial <name> | eyg signatory list | eyg signatory show <name>",
+      usage(
+        "signatory initial <name> | eyg signatory list | eyg signatory show <name>",
       )
+    ["chat", ..] -> usage("chat")
     ["overlay"] | ["overlay", "--help"] | ["overlay", "-h"] ->
       InvalidArguments(
         "usage: eyg overlay <file> | eyg overlay -c <code> | eyg overlay -",
@@ -99,11 +57,53 @@ pub fn parse(args) {
     ["overlay", "-"] | ["overlay", "--stdin"] -> Overlay(source.Stdin)
     ["overlay", file] -> Overlay(source.File(file))
     // overlay doesn't support using a release or content reference as auth should not be included
+    ["fetch", ..] -> usage("fetch <cid>")
+    ["publish", ..] -> usage("publish <package> <file>")
     ["help"] | ["--help"] | ["-h"] -> Help
     ["version"] | ["--version"] | ["-V"] -> Version
-    ["#" <> _ as code, ..arguments] | ["@" <> _ as code, ..arguments] ->
-      Script(source.Code(code), arguments)
-    [file, ..arguments] -> Script(source.File(file), arguments)
+    _ -> script(args)
+  }
+}
+
+fn usage(command) {
+  InvalidArguments("usage: eyg " <> command)
+}
+
+fn script(args) {
+  case program(args) {
+    Ok(#(input, arguments)) -> Script(input:, arguments:)
+    Error(Nil) -> usage("script <file> [args...]")
+  }
+}
+
+fn required(command, args, wrap) {
+  case program(args) {
+    Ok(#(input, [])) -> wrap(input)
+    _ ->
+      usage(
+        command
+        <> " <program>\nA program is a file, #<cid>, @<package>, - to read stdin or -c <code>",
+      )
+  }
+}
+
+fn optional(command, args, wrap) {
+  case args {
+    [] -> wrap(None)
+    _ -> required(command, args, fn(input) { wrap(Some(input)) })
+  }
+}
+
+/// The program that a command uses and the arguments that follow it.
+fn program(args) {
+  case args {
+    ["-c", code, ..rest] | ["--code", code, ..rest] ->
+      Ok(#(source.Code(code), rest))
+    ["-", ..rest] | ["--stdin", ..rest] -> Ok(#(source.Stdin, rest))
+    ["#" <> _ as code, ..rest] | ["@" <> _ as code, ..rest] ->
+      Ok(#(source.Code(code), rest))
+    [file, ..rest] -> Ok(#(source.File(file), rest))
+    [] -> Error(Nil)
   }
 }
 
