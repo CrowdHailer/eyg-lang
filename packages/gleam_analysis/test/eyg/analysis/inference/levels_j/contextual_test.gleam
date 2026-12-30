@@ -722,6 +722,79 @@ pub fn first_class_function_with_effects_test() {
   ])
 }
 
+fn check_with_print(source) {
+  let context = j.pure() |> j.with_effect("Print", t.String, t.unit)
+  let assert j.Done(analysis) = j.check(context, parse(source))
+  let reasons = list.map(j.all_errors(analysis), fn(error) { error.1 })
+  #(debug.mono(j.type_(analysis)), reasons)
+}
+
+// An arrow can call a function that came as an earlier argument, or as the
+// reply to an effect. It has the effects of that function, so let must not close
+// its row.
+pub fn let_keeps_the_effects_of_an_earlier_argument_test() {
+  assert check_with_print(
+      "let call = (f, x) -> { f(x) }
+      call",
+    )
+    == #("((6 <..7>) -> 8 <..9>, 6 <..7>) -> 8", [])
+
+  let #(_, reasons) =
+    check_with_print(
+      "let call = (f, x) -> { f(x) }
+      call((x) -> { perform Nope(x) }, \"a\")",
+    )
+  assert reasons == [error.MissingRow("Nope")]
+}
+
+pub fn let_keeps_the_reply_type_of_an_earlier_argument_test() {
+  let #(_, reasons) =
+    check_with_print(
+      "let call = (f, x) -> { f(x) }
+      !int_add(call((x) -> { perform Print(x) }, \"a\"), 1)",
+    )
+  assert reasons == [error.TypeMismatch(t.unit, t.Integer)]
+}
+
+pub fn let_keeps_the_effects_of_a_function_from_a_reply_test() {
+  let #(_, reasons) =
+    check_with_print(
+      "let make = (_) -> {
+        let f = perform Get({})
+        let g = (x) -> { f(x) }
+        g
+      }
+      let go = handle Get(
+        (_, resume) -> { resume((x) -> { perform Nope(x) }) },
+        (_) -> { make({}) }
+      )
+      go(\"a\")",
+    )
+  assert reasons == [error.MissingRow("Nope")]
+}
+
+pub fn an_earlier_argument_can_still_be_called_test() {
+  assert check_with_print(
+      "let call = (f, x) -> { f(x) }
+      {
+        number: call((x) -> { !int_add(x, 1) }, 2),
+        text: call((x) -> { !string_append(x, \"!\") }, \"hi\")
+      }",
+    )
+    == #("{number: Integer, text: String}", [])
+
+  let #(_, reasons) =
+    check_with_print(
+      "let call = (f, x) -> { f(x) }
+      let _ = call((x) -> { perform Print(x) }, \"a\")
+      handle Nope(
+        (value, resume) -> { resume(value) },
+        (_) -> { call((x) -> { perform Nope(x) }, \"a\") }
+      )",
+    )
+  assert reasons == []
+}
+
 // How do I explain in the written word
 pub fn unify_fn_arg_test() {
   "(_) -> {
