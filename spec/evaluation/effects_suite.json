@@ -654,5 +654,63 @@
     "value": {
       "integer": 6
     }
+  },
+  {
+    "name": "performs in sibling arguments",
+    "source": {
+      "0": "a",
+      "f": {
+        "0": "a",
+        "f": {
+          "0": "b",
+          "l": "int_add"
+        },
+        "a": {
+          "0": "a",
+          "f": {
+            "0": "p",
+            "l": "Foo"
+          },
+          "a": {
+            "0": "i",
+            "v": 1
+          }
+        }
+      },
+      "a": {
+        "0": "a",
+        "f": {
+          "0": "p",
+          "l": "Bar"
+        },
+        "a": {
+          "0": "i",
+          "v": 2
+        }
+      }
+    },
+    "effects": [
+      {
+        "label": "Foo",
+        "lift": {
+          "integer": 1
+        },
+        "reply": {
+          "integer": 10
+        }
+      },
+      {
+        "label": "Bar",
+        "lift": {
+          "integer": 2
+        },
+        "reply": {
+          "integer": 20
+        }
+      }
+    ],
+    "value": {
+      "integer": 30
+    }
   }
 ]
