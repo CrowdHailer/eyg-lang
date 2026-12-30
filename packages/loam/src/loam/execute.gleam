@@ -289,40 +289,18 @@ fn lookup_relative(
   state: State,
 ) -> system.Effect(#(Result(Value, Reason), State)) {
   use resolved <- system.then(source_io.resolve_filepath(origin, location))
-
   case resolved {
     Ok(path) -> {
       use code <- system.then(system.read_file(path))
-      case code {
-        Ok(code) ->
-          case source.parse(code, source.Host(path:)) {
-            Ok(source) -> {
-              use #(result, state) <- system.then(pure_loop(
-                expression.execute(source, []),
-                state,
-              ))
-              case result {
-                Ok(value) -> system.Done(#(Ok(value), state))
-                Error(#(reason, _, _, _)) ->
-                  system.Done(#(Error(reason), state))
-              }
-            }
-            Error(reason) ->
-              system.Done(#(
-                Error(abort(
-                  "failed to parse source from location: "
-                  <> location
-                  <> " "
-                  <> string.replace(reason, "\n", " "),
-                )),
-                state,
-              ))
-          }
-        Error(_reason) ->
-          system.Done(#(
-            Error(abort("failed to read module from location: " <> location)),
+      case parse_module(code, path, location) {
+        Ok(source) -> {
+          use #(result, state) <- system.map(pure_loop(
+            expression.execute(source, []),
             state,
           ))
+          #(result.map_error(result, fn(debug) { debug.0 }), state)
+        }
+        Error(reason) -> system.Done(#(Error(abort(reason)), state))
       }
     }
     Error(_) ->
@@ -331,6 +309,16 @@ fn lookup_relative(
         state,
       ))
   }
+}
+
+fn parse_module(code, path, location) {
+  let unread = "failed to read module from location: " <> location
+  use code <- result.try(result.replace_error(code, unread))
+  use reason <- result.map_error(source.parse(code, source.Host(path:)))
+  "failed to parse source from location: "
+  <> location
+  <> " "
+  <> string.replace(reason, "\n", " ")
 }
 
 pub fn pure_loop(
