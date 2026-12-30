@@ -1,5 +1,6 @@
 //// Read source inputs and resolve paths using the local computer.
 
+import eyg/ir/tree as ir
 import filepath
 import gleam/option.{None, Some}
 import gleam/result
@@ -7,14 +8,22 @@ import loam/system
 import touch_grass/file_system
 import touch_grass/source
 
-pub fn read_input(
+/// Read and parse a program.
+/// Returned with the working directory that a relative file path was resolved against.
+pub fn load(
   input: source.Input,
-) -> system.Effect(Result(String, String)) {
-  case input {
+) -> system.Effect(Result(#(ir.Node(source.Location), String), String)) {
+  use cwd <- system.then(system.cwd())
+  use cwd <- system.try(cwd)
+  use input <- system.try(source.normalize_input(cwd, input))
+  use code <- system.map(case input {
     source.File(path:) -> system.read_file(path)
     source.Code(code:) -> system.Done(Ok(code))
     source.Stdin -> system.stdin()
-  }
+  })
+  use code <- result.try(code)
+  use source <- result.map(source.parse_input(code, input))
+  #(source, cwd)
 }
 
 /// Resolve a source-relative path, requesting CWD only for interactive origins.

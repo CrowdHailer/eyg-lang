@@ -106,12 +106,8 @@ pub fn setup(
 ) -> system.Effect(
   #(Result(Session(harness_computer.Effect), String), execute.State),
 ) {
-  use cwd <- system.then(system.cwd())
-  use cwd <- try(cwd, state)
-  use input <- try(source.normalize_input(cwd, input), state)
-  use code <- system.then(source_io.read_input(input))
-  use code <- try(code, state)
-  use source <- try(source.parse_input(code, input), state)
+  use loaded <- system.then(source_io.load(input))
+  use #(source, cwd) <- try(loaded, state)
 
   let context =
     infer.pure()

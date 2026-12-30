@@ -30,12 +30,8 @@ pub fn execute(input, config: config.Config) {
 pub fn read_input(input, state) {
   case input {
     Some(input) -> {
-      use cwd <- system.then(system.cwd())
-      use cwd <- system.try(cwd)
-      use input <- system.try(source.normalize_input(cwd, input))
-      use code <- system.then(source_io.read_input(input))
-      use code <- system.try(code)
-      use source <- system.try(source.parse_input(code, input))
+      use loaded <- system.then(source_io.load(input))
+      use #(source, cwd) <- system.try(loaded)
       let source = ir.apply(ir.apply(ir.select("shell"), source), ir.unit())
       use #(result, state) <- system.map(execute.block(source, [], state))
       case result {

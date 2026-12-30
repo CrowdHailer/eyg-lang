@@ -33,12 +33,8 @@ pub fn upload(
   input: source.Input,
   config: config.Config,
 ) -> system.Effect(Result(v1.Cid, String)) {
-  use cwd <- system.then(system.cwd())
-  use cwd <- system.try(cwd)
-  use input <- system.try(source.normalize_input(cwd, input))
-  use code <- system.then(source_io.read_input(input))
-  use code <- system.try(code)
-  use source <- system.try(source.parse_input(code, input))
+  use loaded <- system.then(source_io.load(input))
+  use #(source, cwd) <- system.try(loaded)
   // TODO deduplicate this between other cli commands
   let #(dir, path) = case source.1.origin {
     source.Host(path:) -> #(filepath.directory_name(path), path)
