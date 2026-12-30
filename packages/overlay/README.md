@@ -14,8 +14,7 @@ This allows all side effects to be managed in the same way.
 
 ## Configuration
 
-
-An example role:
+An example [CLI role](../gleam_cli/README.md#agent-roles):
 
 ```eyg
 let policy = {

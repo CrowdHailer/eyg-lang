@@ -293,10 +293,7 @@ pub fn what_the_code_writes_is_shown_under_it_test() {
 
 pub fn calls_without_ids_keep_separate_logs_across_turns_test() {
   let state =
-    conversation.new(
-      provider.Llm(provider.Ollama(ollama.local()), ""),
-      provider.Context("", []),
-    )
+    conversation.new(provider.Llm(provider.Ollama(ollama.local()), ""))
   let assert Ok(#(state, counter, [agent.CompleteAfter(ref:, ..)])) =
     conversation.prompt(state, "go", 0)
   let response =

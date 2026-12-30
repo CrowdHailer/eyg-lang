@@ -7,19 +7,16 @@ import overlay/llm/provider
 pub type Chat {
   Chat(
     llm: provider.Llm,
-    context: provider.Context,
     tool_result_limit: Int,
     history: chat.History,
     status: ChatStatus,
   )
 }
 
-/// Create a new chat with the initial llm (model and provider)
-/// and context (system prompt and tools).
-pub fn new(llm, context) {
+/// Create a new chat with the initial model and provider.
+pub fn new(llm) {
   Chat(
     llm:,
-    context:,
     tool_result_limit: agent.default_tool_result_limit,
     history: [],
     status: Ready,

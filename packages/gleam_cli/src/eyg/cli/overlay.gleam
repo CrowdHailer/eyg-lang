@@ -9,7 +9,6 @@ import gleam/option.{type Option, None, Some}
 import loam/execute
 import loam/system
 import overlay/agent
-import overlay/llm/provider
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
@@ -26,14 +25,11 @@ fn gates(session: Session) {
   }
 }
 
-pub fn context(session: Session, origin) {
+pub fn system_prompt(session: Session, origin) {
   let effects = policy.interfaces(gates(session))
-  provider.Context(
-    system_prompt: agent.system_prompt(origin, effects)
-      <> "\nActive role: "
-      <> roles.name(session.role),
-    tools: agent.tools(),
-  )
+  agent.system_prompt(origin, effects)
+  <> "\nActive role: "
+  <> roles.name(session.role)
 }
 
 /// The code checked and started with the session's policy, it stops at the first effect the policy passes.

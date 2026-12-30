@@ -57,7 +57,7 @@ pub fn new(config: Config) -> State {
   State(
     provider_setup: provider_setup.new(),
     status: Waiting,
-    chat: chat.new(llm, provider_context(origin)),
+    chat: chat.new(llm),
     input: "",
     input_error: None,
     origin: origin,
@@ -365,13 +365,10 @@ fn stream_next_chunk(reader) {
 }
 
 fn completion_request(state: State, thread: llm.History) {
-  let chat.Chat(llm:, context:, ..) = state.chat
-  provider.stream_completion_request(llm, context, thread)
-}
-
-fn provider_context(origin) {
-  provider.Context(
-    system_prompt: agent.system_prompt(origin, harness.effects()),
-    tools: agent.tools(),
+  provider.stream_completion_request(
+    state.chat.llm,
+    agent.system_prompt(state.origin, harness.effects()),
+    thread,
+    agent.tools(),
   )
 }

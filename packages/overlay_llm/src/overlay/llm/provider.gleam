@@ -35,23 +35,14 @@ pub type Llm {
   Llm(provider: Provider, model: String)
 }
 
-/// The context before a conversation starts
-/// This is loaded once before a conversation starts
-/// Different to agent context that might include skills
-/// This is driven by the shape of API's that separate tools from prompt
-/// 
-/// maybe this is better as chat context
-pub type Context {
-  Context(system_prompt: String, tools: List(tool.Tool))
-}
-
 pub fn completion(
   llm: Llm,
-  context: Context,
+  system_prompt: String,
   history: chat.History,
+  tools: List(tool.Tool),
   fetch: effect.Fetch(t),
 ) -> K(t, Result(chat.Completion(tool.Call), String)) {
-  let request = completion_request(llm, context, history)
+  let request = completion_request(llm, system_prompt, history, tools)
   use response <- continuation.map(fetch(request))
   case response {
     Ok(response) -> completion_response(llm, response)
@@ -67,11 +58,11 @@ pub fn completion(
 
 pub fn completion_request(
   llm: Llm,
-  context: Context,
+  system_prompt: String,
   history: chat.History,
+  tools: List(tool.Tool),
 ) -> Request(BitArray) {
   let Llm(provider:, model:) = llm
-  let Context(system_prompt:, tools:) = context
   case provider {
     OpenAI(config) ->
       openai.completion_request(
@@ -102,11 +93,11 @@ pub fn completion_response(
 
 pub fn stream_completion_request(
   llm: Llm,
-  context: Context,
+  system_prompt: String,
   history: chat.History,
+  tools: List(tool.Tool),
 ) -> Request(BitArray) {
   let Llm(provider:, model:) = llm
-  let Context(system_prompt:, tools:) = context
   case provider {
     OpenAI(config) ->
       openai.completion_request(

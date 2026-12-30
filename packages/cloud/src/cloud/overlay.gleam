@@ -8,38 +8,30 @@ import gleam/list
 import gleam/string
 import midas/continuation
 import midas/effect
-import ogre/origin
 import overlay/agent
 import overlay/llm/chat
 import overlay/llm/provider
 import overlay/llm/tool
 import overlay/tools/run
-import touch_grass/harness/computer
+import touch_grass/policy
 import unixfs/mfs
 
 /// Everything about an agent session that is fixed when it starts.
 pub type Session {
   Session(
     llm: provider.Llm,
-    provider_context: provider.Context,
     fetch: fn(request.Request(BitArray)) ->
       Result(response.Response(BitArray), effect.FetchError),
   )
 }
 
-pub fn setup(hub: origin.Origin, llm: provider.Llm) -> Session {
-  let effects =
-    computer.policy_spec()
-    |> list.map(fn(rule) { rule.0 })
-  let provider_context =
-    provider.Context(
-      system_prompt: agent.system_prompt(hub, effects)
-        <> "\n\nThe working directory is /. Files belong to this conversation and are shared with direct code execution. Relative imports are unavailable; use ReadFile to inspect files. Env reads configured workspace secrets and returns Some(value) or None({}) when missing. Respond using the chat platform's Markdown formatting.",
-      tools: agent.tools(),
-    )
-  Session(llm:, provider_context:, fetch: fn(request) {
-    system.fetch(request)(fn(x) { x })
-  })
+pub fn setup(llm: provider.Llm) -> Session {
+  Session(llm:, fetch: fn(request) { system.fetch(request)(fn(x) { x }) })
+}
+
+fn system_prompt(hub, policy: execute.Policy) {
+  agent.system_prompt(hub, policy.interfaces(policy))
+  <> "\n\nThe working directory is /. Files belong to this conversation and are shared with direct code execution. Relative imports are unavailable; use ReadFile to inspect files. Env reads configured workspace secrets and returns Some(value) or None({}) when missing. Respond using the chat platform's Markdown formatting."
 }
 
 /// History is newest-first, matching the CLI loop. Keep completed tool results
@@ -55,8 +47,9 @@ pub fn inner_loop(
   let completion =
     provider.completion(
       session.llm,
-      session.provider_context,
+      system_prompt(eyg_state.origin, policy),
       list.reverse(history),
+      agent.tools(),
       fn(request) { continuation.return(session.fetch(request)) },
     )(fn(x) { x })
   case completion {

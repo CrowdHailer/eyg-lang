@@ -185,8 +185,5 @@ pub fn only_invalid_tool_calls_test() {
 }
 
 fn new_chat() {
-  chat.new(
-    provider.Llm(provider.Ollama(ollama.local()), ""),
-    provider.Context("", []),
-  )
+  chat.new(provider.Llm(provider.Ollama(ollama.local()), ""))
 }

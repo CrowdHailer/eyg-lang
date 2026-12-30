@@ -90,7 +90,7 @@ pub fn new(
 ) -> Agent {
   let chat =
     chat.Chat(
-      ..chat.new(llm, overlay.context(session, eyg_state.origin)),
+      ..chat.new(llm),
       tool_result_limit: settings.limit(settings, "outputChars", 16_000),
     )
   Agent(
@@ -362,10 +362,16 @@ fn send_chat(agent: Agent, ref, recent) {
       ..recent
     ]
   }
-  let chat = agent.chat
   let messages =
     provider.replay_messages(messages, agent.settings.replay_thinking)
-  let req = provider.stream_completion_request(chat.llm, chat.context, messages)
+  let prompt = overlay.system_prompt(agent.session, agent.eyg_state.origin)
+  let req =
+    provider.stream_completion_request(
+      agent.chat.llm,
+      prompt,
+      messages,
+      agent.tools(),
+    )
   send_request(agent, ref, req)
 }
 
@@ -418,9 +424,12 @@ fn describe(message) {
 fn summary_request(llm, text) {
   let prompt =
     "Summarize the conversation for the next assistant. Preserve the user's goal, constraints, progress, relevant files and next steps. Be concise. Do not continue the task."
-  provider.stream_completion_request(llm, provider.Context(prompt, []), [
-    llm_chat.UserMessage(text, []),
-  ])
+  provider.stream_completion_request(
+    llm,
+    prompt,
+    [llm_chat.UserMessage(text, [])],
+    [],
+  )
 }
 
 // The response of the provider, its body is read as it arrives.

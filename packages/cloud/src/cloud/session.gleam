@@ -50,7 +50,7 @@ pub fn start(
   secrets: Dict(String, String),
   blobs: blobs.Store,
 ) -> actor.StartResult(Subject(Message)) {
-  start_with_session(hub, overlay.setup(hub, llm), secrets, blobs)
+  start_with_session(hub, overlay.setup(llm), secrets, blobs)
 }
 
 pub fn start_with_session(

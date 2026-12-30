@@ -238,10 +238,13 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
   let before = chatting(app).chat
   let app = choose_role(app, "reader", sandbox)
   assert string.contains(screen_text(app, 80, 20), "reader · local")
-  assert string.contains(
-    chatting(app).chat.context.system_prompt,
-    "Active role: reader",
-  )
+  let assert #(_, [system.FetchStream(request, _), _]) =
+    keys(app, ["?", "enter"])
+  let assert Ok(body) = bit_array.to_string(request.body)
+  assert string.contains(body, "Active role: reader")
+  assert !string.contains(body, "Active role: user")
+  assert string.contains(body, "\"name\":\"run\"")
+  assert string.contains(body, "Hello")
   assert write_as_agent(app, sandbox)
     == Ok("Error(\"write_file denied by policy\")")
 
@@ -260,6 +263,11 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
   let app = choose_role(app, "user", sandbox)
   assert chatting(app).session.role == None
   assert write_as_agent(app, sandbox) == Ok("Ok({})")
+  let assert #(_, [system.FetchStream(request, _), _]) =
+    keys(app, ["?", "enter"])
+  let assert Ok(body) = bit_array.to_string(request.body)
+  assert string.contains(body, "Active role: user")
+  assert !string.contains(body, "Active role: reader")
 }
 
 pub fn agent_displays_output_after_the_policy_transforms_it_test() {

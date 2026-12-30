@@ -92,13 +92,7 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       case app.agent, result {
         Active(current), Ok(role) -> {
           let session = overlay.Session(..current.session, role:)
-          let context = overlay.context(session, current.eyg_state.origin)
-          let updated =
-            agent.Agent(
-              ..current,
-              session:,
-              chat: chat.Chat(..current.chat, context:),
-            )
+          let updated = agent.Agent(..current, session:)
           notice(app, updated, "Active role: " <> roles.name(role))
         }
         Active(current), Error(reason) -> notice(app, current, reason)
