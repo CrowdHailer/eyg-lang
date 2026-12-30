@@ -27,11 +27,10 @@ import overlay/llm/provider
 import overlay/llm/stream
 import overlay/llm/tool
 import overlay/terminal
-import touch_grass/harness/computer as harness
 
 pub type Agent {
   Agent(
-    session: overlay.Session(harness.Effect),
+    session: overlay.Session,
     chat: chat.Chat,
     profile: String,
     settings: settings.Settings,
@@ -42,9 +41,6 @@ pub type Agent {
     summary: String,
     compacting: Option(Compaction),
     idle: Option(Int),
-    policy_name: String,
-    trusted: Bool,
-    original: overlay.Session(harness.Effect),
     counter: Int,
     failures: List(String),
     output: Int,
@@ -86,7 +82,7 @@ pub type Message {
 const tick = 100
 
 pub fn new(
-  session: overlay.Session(harness.Effect),
+  session: overlay.Session,
   eyg_state: execute.State,
   settings: settings.Settings,
   profile: String,
@@ -94,7 +90,7 @@ pub fn new(
 ) -> Agent {
   let chat =
     chat.Chat(
-      ..chat.new(llm, session.provider_context),
+      ..chat.new(llm, overlay.context(session, eyg_state.origin)),
       tool_result_limit: settings.limit(settings, "outputChars", 16_000),
     )
   Agent(
@@ -107,9 +103,6 @@ pub fn new(
     summary: "",
     compacting: None,
     idle: None,
-    policy_name: "custom",
-    trusted: True,
-    original: session,
     counter: 0,
     failures: [],
     output: 0,
@@ -341,12 +334,7 @@ fn next(agent: Agent) -> #(Agent, List(system.Effect(Message))) {
           start(
             Agent(..agent, idle: None),
             ref,
-            code.run_with_policy(
-              agent.session,
-              source,
-              agent.eyg_state,
-              agent.policy_name != "custom",
-            )
+            code.run(agent.session, source, agent.eyg_state)
               |> system.map(Ran(ref, _)),
           )
       }
@@ -506,11 +494,5 @@ pub fn clear(current: Agent) {
       current.profile,
       current.chat.llm,
     )
-  Agent(
-    ..fresh,
-    counter: current.counter,
-    trusted: current.trusted,
-    original: current.original,
-    policy_name: current.policy_name,
-  )
+  Agent(..fresh, counter: current.counter)
 }

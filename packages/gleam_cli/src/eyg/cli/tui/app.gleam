@@ -3,14 +3,15 @@
 
 import etui/backend
 import eyg/cli/internal/providers
+import eyg/cli/internal/roles
 import eyg/cli/overlay
 import eyg/cli/tui/agent
-import eyg/cli/tui/policies
 import eyg/cli/tui/state
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import loam/os
 import loam/system
 import morph/terminal/combobox
 import overlay/chat
@@ -20,7 +21,7 @@ pub type App {
   App(
     screen: Screen,
     agent: Agent,
-    provider_dir: String,
+    dirs: os.Directories,
     shell: state.State,
     commands: Option(combobox.Combobox),
     menu: String,
@@ -30,7 +31,6 @@ pub type App {
 }
 
 pub type Agent {
-  PolicyError(String)
   Waiting(reason: String, start: fn(String, provider.Llm) -> agent.Agent)
   Active(agent.Agent)
 }
@@ -43,6 +43,7 @@ pub type Screen {
 pub type Event {
   Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
+  RoleLoaded(Int, Result(Option(roles.Role), String))
   ShellTask(state.Message)
   AgentTask(agent.Message)
 }
@@ -50,7 +51,7 @@ pub type Event {
 pub const commands = [
   #("chat", "chat with the agent"),
   #("shell", "write and run EYG"),
-  #("policy", "switch effect policy"),
+  #("role", "switch agent role"),
   #("model", "list or type a model"),
   #("provider", "switch provider and clear chat"),
   #("check", "test provider connection"),
@@ -62,13 +63,13 @@ pub fn init(
   screen: Screen,
   agent: Agent,
   shell: state.State,
-  provider_dir: String,
+  dirs: os.Directories,
 ) -> App {
   let app =
     App(
       screen:,
       agent:,
-      provider_dir:,
+      dirs:,
       shell:,
       commands: None,
       menu: "Commands",
@@ -84,6 +85,31 @@ pub fn init(
 pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
   case event, app.commands, app.screen {
     Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
+    RoleLoaded(ref, result), Some(_), _
+      if ref == app.discovery && app.menu == "Loading role"
+    -> {
+      let app = App(..app, commands: None)
+      case app.agent, result {
+        Active(current), Ok(role) -> {
+          let session = overlay.Session(..current.session, role:)
+          let context = overlay.context(session, current.eyg_state.origin)
+          let updated =
+            agent.Agent(
+              ..current,
+              session:,
+              chat: chat.Chat(..current.chat, context:),
+            )
+          notice(app, updated, "Active role: " <> roles.name(role))
+        }
+        Active(current), Error(reason) -> notice(app, current, reason)
+        _, _ -> #(app, [])
+      }
+    }
+    RoleLoaded(..), _, _ -> #(app, [])
+    Input(backend.KeyPress("esc"), ..), Some(_), _
+      if app.menu == "Loading role"
+    -> #(App(..app, commands: None), [])
+    Input(_, ..), Some(_), _ if app.menu == "Loading role" -> #(app, [])
     Models(ref, items), Some(box), _
       if ref == app.discovery && app.menu == "Model"
     -> {
@@ -232,7 +258,6 @@ fn picker(app: App, title, items) {
 
 fn select(app: App, menu, value) {
   case app.agent, menu, value {
-    PolicyError(_), _, _ -> #(app, [])
     Active(current), "Commands", "clear" ->
       notice(app, agent.clear(current), "Conversation cleared")
     Active(current), _, _ if current.chat.status != chat.Ready ->
@@ -242,25 +267,24 @@ fn select(app: App, menu, value) {
       select_provider(app, name),
       [],
     )
-    Active(current), "Commands", "policy" -> {
-      let items =
-        list.filter(policies.choices, fn(item) {
-          current.trusted || item.0 != "custom"
-        })
-      #(picker(app, "Policy", items), [])
+    Active(current), "Commands", "role" -> {
+      let directory = roles.directory(app.dirs)
+      case roles.list(directory) {
+        Error(reason) -> notice(app, current, reason)
+        Ok(names) -> {
+          let items = list.map(names, fn(name) { #(name, "") })
+          let items = [#("user", "unrestricted access"), ..items]
+          #(picker(app, "Agent role", items), [])
+        }
+      }
     }
-    Active(current), "Policy", "custom" if !current.trusted ->
-      notice(app, current, "No trusted project configuration")
-    Active(current), "Policy", "read-only" -> apply_policy(app, current, value)
-    Active(_), "Policy", "project-write" | Active(_), "Policy", "custom" -> #(
-      picker(app, "Confirm " <> value, [
-        #("cancel", "keep current access"),
-        #("allow", "grant selected access"),
-      ]),
-      [],
-    )
-    Active(current), "Confirm " <> name, "allow" ->
-      apply_policy(app, current, name)
+    Active(current), "Agent role", name if name != "" -> {
+      let ref = app.discovery + 1
+      let task =
+        roles.load(roles.directory(app.dirs), name, current.eyg_state)
+        |> system.map(RoleLoaded(ref, _))
+      #(picker(App(..app, discovery: ref), "Loading role", []), [task])
+    }
     Active(current), "Commands", "model"
     | Active(current), "Commands", "check"
     -> {
@@ -312,52 +336,9 @@ fn map(effects, wrap) {
   list.map(effects, system.map(_, wrap))
 }
 
-fn apply_policy(app, current: agent.Agent, name) {
-  case policies.prepare(name, current.original.policy) {
-    Error(reason) -> notice(app, current, reason)
-    Ok(policy) ->
-      notice(app, with_policy(current, name, policy), "Policy changed")
-  }
-}
-
-fn with_policy(current: agent.Agent, name, policy) {
-  let description = case name {
-    "read-only" ->
-      "Read non-hidden project files only. No writes, network, env or exec."
-    "project-write" ->
-      "Read, write and append non-hidden project files only. No network, env, delete or exec."
-    _ -> "Use the project's custom gates."
-  }
-  let base = current.original.provider_context
-  let context =
-    provider.Context(
-      ..base,
-      system_prompt: base.system_prompt <> "\nActive policy: " <> description,
-    )
-  let session =
-    overlay.Session(..current.session, policy:, provider_context: context)
-  let updated = chat.Chat(..current.chat, context:)
-  agent.Agent(..current, session:, chat: updated, policy_name: name)
-}
-
-/// A policy can be prepared even when no provider has been configured yet.
-pub fn prepare(session, state, preferences, trusted) {
-  case session {
-    Error(reason) -> PolicyError(reason)
-    Ok(session) -> {
-      use name, llm <- Waiting("Choose a provider with /provider.")
-      let current = agent.new(session, state, preferences, name, llm)
-      case trusted {
-        True -> current
-        False ->
-          with_policy(
-            agent.Agent(..current, trusted: False),
-            "read-only",
-            session.policy,
-          )
-      }
-    }
-  }
+pub fn prepare(cwd, state, preferences) {
+  use name, llm <- Waiting("Choose a provider with /provider.")
+  agent.new(overlay.Session(cwd, None), state, preferences, name, llm)
 }
 
 fn show_chat(app: App) {
@@ -369,13 +350,14 @@ fn show_chat(app: App) {
 }
 
 fn pick_provider(app: App) {
-  case providers.list(app.provider_dir), app.agent {
+  let directory = providers.directory(app.dirs)
+  case providers.list(directory), app.agent {
     Error(reason), _ -> provider_error(app, reason)
     Ok([]), _ ->
       provider_error(
         app,
         "No providers. Create "
-          <> app.provider_dir
+          <> directory
           <> "/local.json, then use /provider.\n{\"provider\":\"ollama\",\"origin\":\"http://localhost:11434\",\"model\":\"llama3.2\"}",
       )
     Ok([name]), Waiting(..) -> select_provider(app, name)
@@ -393,12 +375,11 @@ fn provider_error(app: App, reason) {
     Waiting(..) as pending ->
       App(..app, screen: Overlay, agent: Waiting(..pending, reason:))
     Active(current) -> notice(app, current, reason).0
-    PolicyError(_) -> app
   }
 }
 
 fn select_provider(app: App, name) {
-  case providers.load(app.provider_dir, name), app.agent {
+  case providers.load(providers.directory(app.dirs), name), app.agent {
     Error(reason), _ -> provider_error(app, reason)
     Ok(llm), Waiting(start:, ..) ->
       App(..app, screen: Overlay, agent: Active(start(name, llm)))
@@ -408,7 +389,6 @@ fn select_provider(app: App, name) {
         agent.Agent(..fresh, profile: name, chat: chat.Chat(..fresh.chat, llm:))
       notice(app, updated, "Provider changed. Use /model to discover models.").0
     }
-    _, PolicyError(_) -> app
   }
 }
 

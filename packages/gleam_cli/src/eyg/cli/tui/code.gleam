@@ -4,7 +4,6 @@
 //// The code has no standard input and ends when it exits, rather than the TUI.
 
 import eyg/cli/overlay
-import eyg/cli/tui/policies
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
@@ -26,46 +25,39 @@ pub type Step {
   Returned(result: Result(String, String), state: execute.State)
 }
 
-pub fn run_with_policy(
-  session: overlay.Session(harness.Effect),
+pub fn run(
+  session: overlay.Session,
   code: String,
   state: execute.State,
-  restricted: Bool,
 ) -> system.Effect(Step) {
   use started <- system.then(overlay.start(session, code, state))
   case started {
-    Ok(work) -> perform(work, session, state, restricted)
+    Ok(work) -> perform(work, session.cwd, state)
     Error(reason) -> system.Done(Returned(Error(reason), state))
   }
 }
 
 fn perform(
   return: evaluation.Evaluation(Result(_, execute.Debug), _, source.Location),
-  session: overlay.Session(_),
+  cwd: String,
   state: execute.State,
-  restricted: Bool,
 ) -> system.Effect(Step) {
   case return {
     evaluation.Done(Ok(#(Some(value), _))) ->
       system.Done(Returned(Ok(agent.inspect_result(value)), state))
     evaluation.Done(Ok(#(None, _))) -> system.Done(Returned(Ok(""), state))
     evaluation.Done(Error(#(reason, location, _env, k))) -> {
-      let reason = execute.render_error(reason, location, k, session.cwd)
+      let reason = execute.render_error(reason, location, k, cwd)
       system.Done(Returned(Error(reason), state))
     }
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
       let continue = fn(value, state) {
         evaluation.await(expression.resume(value, env, k))
         |> evaluation.then(resume)
-        |> perform(session, state, restricted)
+        |> perform(cwd, state)
       }
       let fail = fn(reason, state) {
-        perform(
-          resume(Error(#(reason, meta, env, k))),
-          session,
-          state,
-          restricted,
-        )
+        perform(resume(Error(#(reason, meta, env, k))), cwd, state)
       }
       case reason {
         break.UnhandledEffect(label, lift) ->
@@ -85,17 +77,8 @@ fn perform(
               system.Done(Returned(Error(reason), state))
             }
             Ok(effect) -> {
-              case restricted && !policies.allowed(session.cwd, effect) {
-                True ->
-                  system.Done(Returned(Error("Path denied by policy"), state))
-                False -> {
-                  use value <- system.then(computer.extrinsic(
-                    effect,
-                    meta.origin,
-                  ))
-                  continue(value, state)
-                }
-              }
+              use value <- system.then(computer.extrinsic(effect, meta.origin))
+              continue(value, state)
             }
             Error(reason) -> fail(reason, state)
           }

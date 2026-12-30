@@ -34,7 +34,7 @@ pub fn render_app(
     app.Overlay -> {
       let current = case app.agent {
         app.Active(current) -> Ok(current)
-        app.PolicyError(reason) | app.Waiting(reason:, ..) -> Error(reason)
+        app.Waiting(reason:, ..) -> Error(reason)
       }
       agent.render(buffer.buffer_new(screen), screen, current, cache)
     }

@@ -5,6 +5,7 @@ import etui/geometry
 import etui/span
 import etui/style
 import etui/widgets/paragraph
+import eyg/cli/internal/roles
 import eyg/cli/tui/agent
 import gleam/int
 import gleam/list
@@ -14,6 +15,7 @@ import javascript/mutable_reference as reference
 import morph/terminal/textarea
 import overlay/chat
 import overlay/terminal
+import touch_grass/role
 
 type Layout {
   Layout(
@@ -100,7 +102,7 @@ pub fn render(
   |> paragraph.render_styled(log_area, shown)
   |> paragraph.render_styled(draft_area, drafted)
   |> paragraph.render_styled(footer, [
-    dim(identity(agent)),
+    identity(agent),
     dim(hints <> " · ctrl+q quit"),
   ])
 }
@@ -166,7 +168,16 @@ fn conversation(agent: agent.Agent, width) {
   let welcome = case messages {
     [] -> [
       bold("EYG agent"),
-      dim("The agent runs EYG under the active policy. Use /policy to switch."),
+      case agent.session.role {
+        None ->
+          span.line_new([
+            span.span_styled(
+              "The agent has your full access. Use /role to limit it.",
+              yellow(),
+            ),
+          ])
+        Some(_) -> dim("Use /role to switch the agent's role.")
+      },
       dim("Press / for commands."),
     ]
     _ -> []
@@ -271,14 +282,35 @@ fn million(n: Int) -> String {
 
 fn identity(agent: Result(agent.Agent, String)) {
   case agent {
-    Ok(current) ->
-      current.policy_name
-      <> " · "
-      <> current.profile
-      <> " / "
-      <> current.chat.llm.model
-      <> " · "
-      <> context(current)
-    Error(_) -> "No provider"
+    Ok(current) -> {
+      let role = current.session.role
+      let colour = case role {
+        None -> yellow()
+        Some(role) -> {
+          let index = case role.colour {
+            role.Red -> 1
+            role.Green -> 2
+            role.Yellow -> 3
+            role.Blue -> 4
+            role.Magenta -> 5
+            role.Cyan -> 6
+          }
+          style.default_style() |> style.with_fg(style.Indexed(index))
+        }
+      }
+      span.line_new([
+        span.span_styled(roles.name(role), colour),
+        span.span_styled(
+          " · "
+            <> current.profile
+            <> " / "
+            <> current.chat.llm.model
+            <> " · "
+            <> context(current),
+          dimmed(),
+        ),
+      ])
+    }
+    Error(_) -> dim("No provider")
   }
 }

@@ -1,5 +1,6 @@
 //// A provider is named by its JSON file. Listing names does not load any keys.
 
+import eyg/cli/internal/config
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -14,34 +15,13 @@ import overlay/llm/provider/ollama
 import overlay/llm/provider/openai
 import plinthx/node/fs
 import plinthx/node/path
-import simplifile
 
 pub fn directory(dirs: os.Directories) {
   path.join(dirs.config_dir, "eyg/providers")
 }
 
 pub fn list(directory: String) -> Result(List(String), String) {
-  use files <- result.try(case simplifile.read_directory(directory) {
-    Ok(files) -> Ok(files)
-    Error(simplifile.Enoent) -> Ok([])
-    Error(_) -> Error("Cannot list " <> directory)
-  })
-  let names = {
-    use file <- list.filter_map(files)
-    case string.ends_with(file, ".json"), file {
-      False, _ | _, "." <> _ -> Error(Nil)
-      True, _ -> {
-        use stat <- result.try(
-          fs.lstat(path.join(directory, file)) |> result.replace_error(Nil),
-        )
-        case fs.is_file(stat) {
-          True -> Ok(string.drop_end(file, 5))
-          False -> Error(Nil)
-        }
-      }
-    }
-  }
-  Ok(list.sort(names, string.compare))
+  config.file_names(directory, ".json")
 }
 
 /// Only a discovered name can select a file, even when typed into the picker.

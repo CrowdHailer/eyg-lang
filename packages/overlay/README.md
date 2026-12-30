@@ -14,20 +14,11 @@ This allows all side effects to be managed in the same way.
 
 ## Configuration
 
-Configure a [CLI provider](../gleam_cli/README.md#provider-profiles) in `~/.config/eyg/providers`, then run:
 
-```sh
-eyg chat
-```
-
-Only accept the prompt to load `.overlay.eyg` if you trust it. The configuration runs with your permissions before the agent policy applies. Skip it to start with the built-in read-only policy.
-
-The optional `.overlay.eyg` file returns a policy directly. The CLI checks its gates against the host's selected effect rules. Provider credentials and model selection belong to the user's JSON files.
-
-An example configuration
+An example role:
 
 ```eyg
-{
+let policy = {
   append_file: Pass,
   create_key: Pass,
   cwd: Pass,
@@ -48,7 +39,7 @@ An example configuration
   standard_out: (log) -> { Pass(!string_uppercase(log)) },
   write_file: (_) -> { Mock(Error("Writing files is disabled")) }
 }
-
+{colour: Blue({}), policy}
 ```
 
 The overlay harness has no concept of skills or AGENT.md.
@@ -71,7 +62,7 @@ against its available effect interfaces:
   effect descriptions and the harness supplied to type checking, and rejected at runtime.
 
 The CLI's fixed mapping is in
-[`rule_mapping`](../gleam_cli/src/eyg/cli/overlay.gleam). `DecodeJSON`, `EYGParse`,
+[`rule_mapping`](../touch_grass/src/touch_grass/harness/computer.gleam). `DecodeJSON`, `EYGParse`,
 `Hash`, and `Sign` are explicitly unchecked: they deterministically compute from
 supplied values. Signing uses supplied key bytes, not an external key store.
 `Random`, `Flip`, and `CreateKey` use randomness and require gates; `Exit` changes
@@ -90,15 +81,13 @@ Gates are evaluated by the runtime's pure evaluator, which can resolve imports
 but cannot perform effects. Gate failures and invalid decisions are returned to
 the agent with their debug information.
 
-`policy.harness` returns only the decoded policy's selected interfaces. The CLI
+`policy.interfaces` returns only the decoded policy's selected interfaces. The CLI
 checker accepts this harness and builds a closed effect row from it.
 
 ### Conventions
 
-Projects define their own specific rules in an `.overlay.eyg`.
-This allows precise control over what an agent can access.
-A project can define multiple i.e. `.overlay.planner.eyg` that can only read files in this directory
-or `overlay.search.eyg` that can read README files from any directory.
+The filename defines the role name. Two roles can import the same policy helpers.
+Role construction is pure, so use fixed absolute roots instead of `perform CWD({})`.
 
 Secrets can be kept from the agent by adding them to requests in the policy functions.
 A fetch policy can check the request origin and if known add an authorization token.

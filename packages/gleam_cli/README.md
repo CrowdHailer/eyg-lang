@@ -63,21 +63,9 @@ Lines beginning with `/` are shell commands rather than EYG source:
 
 ### TUI
 
-`eyg tui` opens the structural shell directly, skipping `.overlay.eyg` and the provider picker.
-Use `/chat` to switch to the agent and `/shell` to switch back.
 
-`eyg chat` starts the agent with a [provider](#provider-profiles) from your configuration directory.
-If a project has `.overlay.eyg`, press **y** only if you trust it to run with your full user permissions.
-It returns the agent's policy and runs before that policy applies. Any other key skips it.
-Without a trusted policy, the agent starts with read-only project access. The shell runs your own code outside the agent policy.
+**The agent starts as `user` with your full operating system permissions.**
 
-The TUI uses the terminal's alternate screen. Scroll through the conversation with the mouse wheel
-or Page Up and Page Down. Press End to jump back to the latest message.
-The draft stays visible, and quitting restores the shell screen.
-The TUI keeps conversations in memory only. Provider services may have their own retention policies.
-
-Enter sends a message, a message sent while the agent is working steers it.
-Tab sends a follow up, it waits until the agent would otherwise stop.
 Esc stops the agent and Ctrl+R asks again for a reply that failed.
 
 Press `/` for commands.
@@ -89,7 +77,7 @@ Press `/` for commands.
 | `/provider` | list provider files and start a fresh conversation with the selected provider |
 | `/model` | discover models or enter an exact model ID, keeping history |
 | `/check` | check access to the model list without a completion |
-| `/policy` | select read-only, project-write or the trusted project's custom policy |
+| `/role` | choose an agent role or return to unrestricted `user`, keeping history |
 | `/clear` | cancel the turn, forget chat messages and reset usage |
 | `/quit`    | leave the TUI, the same as Ctrl+Q |
 
@@ -98,13 +86,10 @@ In a message, `/` is only a command when the message is empty.
 In the shell, `/` is a command while navigating code.
 
 Switch settings when idle. Press Esc to discard a failed turn first.
-To grant project writes or restore custom gates, choose `allow` on the confirmation screen.
-Built-in policies exclude hidden paths, links, network requests, external programs and environment access.
-Project-write allows writing and appending files. Both profiles still permit standard output and time effects.
-Treat the gates as guardrails. They cannot isolate untrusted projects or prevent concurrent filesystem changes.
 
+### Session limits
 
-
+Set preferences in `~/.config/eyg/eyg.json`:
 
 ```json
 {
@@ -112,8 +97,6 @@ Treat the gates as guardrails. They cannot isolate untrusted projects or prevent
   "replayThinking": true
 }
 ```
-
-### Session limits
 
 When the latest chat reply's input plus output tokens reach `contextTokens`,
 the TUI summarizes earlier messages before the next request. It keeps the pending

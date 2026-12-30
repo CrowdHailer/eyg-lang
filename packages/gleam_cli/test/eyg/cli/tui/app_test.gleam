@@ -2,6 +2,8 @@ import etui/backend
 import etui/buffer as etui_buffer
 import etui/geometry
 import eyg/cli/helpers
+import eyg/cli/internal/providers
+import eyg/cli/internal/roles_test
 import eyg/cli/overlay
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
@@ -11,6 +13,7 @@ import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
+import eyg/interpreter/evaluation
 import gleam/bit_array
 import gleam/dict
 import gleam/http/response
@@ -27,19 +30,20 @@ import overlay/chat
 import overlay/llm/chat as llm_chat
 import overlay/llm/provider
 import overlay/llm/provider/mistral
+import plinthx/node/path
+import simplifile
 import touch_grass/policy
+import touch_grass/role
 import touch_grass/source
 
 fn session() {
   let input =
-    source.Code(
-      "{
+    "{
   standard_out: (text) -> { Pass(!string_append(\"checked: \", text)) },
   standard_in: Pass,
   exit: Pass,
   write_file: (_) -> { Mock(Error(\"writes disabled\")) }
-}",
-    )
+}"
   let effects = computer.effects()
   let rules =
     policy.match_rules(effects, [
@@ -48,10 +52,11 @@ fn session() {
       #("Exit", policy.PolicyField("exit")),
       #("WriteFile", policy.PolicyField("write_file")),
     ])
-  let assert #(sandbox.Returned(#(Ok(session), state)), _) =
-    overlay.setup(input, helpers.config, effects, rules, helpers.state())
-    |> sandbox.run(sandbox.sandbox())
-  #(session, state)
+  let assert evaluation.Done(Ok(gates)) =
+    policy.prepare(input, source.Inline, rules)
+  let session =
+    overlay.Session("/", Some(role.Role("limited", role.Cyan, gates)))
+  #(session, helpers.state())
 }
 
 fn new() {
@@ -69,7 +74,7 @@ fn with_limits(limits) {
     app.Overlay,
     app.Active(agent),
     state.init([], h.execute_state()),
-    "",
+    helpers.config.dirs,
   )
 }
 
@@ -190,15 +195,84 @@ pub fn unconfigured_agent_test() {
   let app =
     app.init(
       app.Overlay,
-      app.PolicyError("no .overlay.eyg"),
+      app.prepare("/", helpers.state(), settings.defaults()),
       state.init([], h.execute_state()),
-      "",
+      helpers.config.dirs,
     )
-  assert string.contains(screen_text(app, 80, 20), "no .overlay.eyg")
+  assert string.contains(screen_text(app, 80, 20), "No providers")
   let #(app, effects) = keys(app, ["h", "enter"])
   assert effects == []
   let #(app, _) = keys(app, ["/", "s", "h", "enter"])
   assert app.screen == app.Shell
+}
+
+fn choose_role(app, name, sandbox) {
+  let assert #(app, []) = keys(app, ["/", "r", "enter"])
+  let assert #(app, [load]) =
+    keys(app, list.append(string.to_graphemes(name), ["enter"]))
+  let assert #(sandbox.Returned(loaded), _) = sandbox.run(load, sandbox)
+  let assert #(app, []) = app.update(app, loaded)
+  app
+}
+
+fn write_as_agent(app, sandbox) {
+  let current = chatting(app)
+  let write =
+    "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
+  let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
+    code.run(current.session, write, current.eyg_state) |> sandbox.run(sandbox)
+  result
+}
+
+pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_test() {
+  use dirs, sandbox <- roles_test.with_roles
+  let directory = providers.directory(dirs)
+  let assert Ok(_) = simplifile.create_directory_all(directory)
+  let assert Ok(_) =
+    simplifile.write(
+      path.join(directory, "local.json"),
+      "{\"provider\":\"ollama\",\"origin\":\"http://localhost:11434\",\"model\":\"local\"}",
+    )
+  let app =
+    app.init(
+      app.Overlay,
+      app.prepare("/project", helpers.state(), settings.defaults()),
+      state.init([], h.execute_state()),
+      dirs,
+    )
+  assert chatting(app).session.role == None
+  assert string.contains(screen_text(app, 80, 20), "user · local")
+  assert write_as_agent(app, sandbox) == Ok("Ok({})")
+
+  let #(app, _) = keys(app, ["h", "i", "enter"])
+  let assert Some(ref) = chatting(app).performing
+  let reply = llm_chat.Completion("", "Hello", [])
+  let #(app, _) = app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+  let before = chatting(app).chat
+  let app = choose_role(app, "reader", sandbox)
+  assert string.contains(screen_text(app, 80, 20), "reader · local")
+  assert string.contains(
+    chatting(app).chat.context.system_prompt,
+    "Active role: reader",
+  )
+  assert write_as_agent(app, sandbox)
+    == Ok("Error(\"write_file denied by policy\")")
+
+  let app = choose_role(app, "broken", sandbox)
+  let assert Some(message) = chatting(app).notice
+  assert string.contains(message, "broken.eyg")
+  assert write_as_agent(app, sandbox)
+    == Ok("Error(\"write_file denied by policy\")")
+  assert chatting(app).chat.history == before.history
+  assert chatting(app).chat.llm == before.llm
+
+  let #(app, _) = keys(app, ["/", "p", "enter", "down", "enter"])
+  assert chatting(app).chat.history == []
+  assert write_as_agent(app, sandbox)
+    == Ok("Error(\"write_file denied by policy\")")
+  let app = choose_role(app, "user", sandbox)
+  assert chatting(app).session.role == None
+  assert write_as_agent(app, sandbox) == Ok("Ok({})")
 }
 
 pub fn agent_displays_output_after_the_policy_transforms_it_test() {
@@ -563,7 +637,7 @@ pub fn a_follow_up_is_sent_after_the_reply_test() {
 fn run_code(source) {
   let #(session, state) = session()
   let assert #(sandbox.Returned(step), _) =
-    code.run_with_policy(session, source, state, False)
+    code.run(session, source, state)
     |> sandbox.run(sandbox.sandbox())
   step
 }

@@ -3,12 +3,9 @@ import etui/buffer
 import etui/geometry
 import etui/input
 import eyg/cli/internal/config
-import eyg/cli/internal/providers
-import eyg/cli/overlay
 import eyg/cli/shell
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
-import eyg/cli/tui/policies
 import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
@@ -22,14 +19,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import javascript/mutable_reference
 import loam/execute
-import loam/platform/computer
 import loam/system
 import plinthx/browser/abort
-import plinthx/node/fs
 import plinthx/node/process
 import plinthx/node/timers.{clear_timeout, set_timeout}
 import plinthx/node/tty
-import touch_grass/harness/computer as harness
 import touch_grass/source
 
 pub fn execute(
@@ -54,30 +48,13 @@ pub fn execute(
   use preferences <- promise.try_await(
     promise.resolve(settings.load(config.dirs)),
   )
-  use trusted <- promise.await(case initial_screen {
-    app.Shell -> promise.resolve(False)
-    app.Overlay -> trust_project(stdin)
-  })
-  let input = case trusted {
-    True -> source.File(".overlay.eyg")
-    False -> source.Code(policies.builtin(False))
-  }
-  use #(session, eyg_state) <- promise.await(
-    system.run(overlay.setup(
-      input,
-      config,
-      computer.effects(),
-      harness.policy_spec(),
-      state,
-    )),
-  )
-  let agent = app.prepare(session, eyg_state, preferences, trusted)
+  use cwd <- promise.try_await(system.run(system.cwd()))
   let initial =
     app.init(
       initial_screen,
-      agent,
+      app.prepare(cwd, state, preferences),
       state.init(scope, state),
-      providers.directory(config.dirs),
+      config.dirs,
     )
   let state = mutable_reference.new(initial)
   let input = mutable_reference.new("")
@@ -310,33 +287,5 @@ fn perform(task, controller) {
       system.run_stream(req, resume, abort.request(active, _))
     }
     _ -> system.run(task)
-  }
-}
-
-fn trust_project(stdin) {
-  case fs.lstat(".overlay.eyg") {
-    Error(_) -> promise.resolve(False)
-    Ok(_) -> {
-      let raw = tty.is_raw(stdin)
-      io.print(
-        "Run .overlay.eyg with full host access? [y/N]  N starts read-only. ",
-      )
-      tty.set_raw_mode(stdin, True)
-      let listeners = mutable_reference.new([])
-      promise.new(fn(resolve) {
-        let text =
-          tty.on_text(stdin, fn(key) { resolve(key == "y" || key == "Y") })
-        let end = tty.on_end(stdin, fn() { resolve(False) })
-        let err = tty.on_read_error(stdin, fn(_) { resolve(False) })
-        let _ = mutable_reference.set(listeners, [text, end, err])
-        Nil
-      })
-      |> promise.map(fn(trusted) {
-        list.each(mutable_reference.get(listeners), fn(remove) { remove() })
-        tty.set_raw_mode(stdin, raw)
-        io.println("")
-        trusted
-      })
-    }
   }
 }

@@ -1,28 +1,28 @@
 import eyg/cli/helpers
 import eyg/cli/overlay
 import eyg/cli/tui/code
+import eyg/interpreter/evaluation
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import loam/sandbox
 import touch_grass/harness/computer
-import touch_grass/interface
 import touch_grass/policy
+import touch_grass/role
 import touch_grass/source
 
 fn run(session, source, state, sandbox) {
   let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run_with_policy(session, source, state, False)
+    code.run(session, source, state)
     |> sandbox.run(sandbox)
   result
 }
 
 pub fn type_check_halts_run_test() {
-  let input = source.Code("{}")
-  let assert #(sandbox.Returned(#(Ok(session), state)), _) =
-    overlay.setup(input, helpers.config, [], [], helpers.state())
-    |> sandbox.run(sandbox.sandbox())
+  let session = overlay.Session("/", None)
   let code = "(_) -> { !int_add(1, \"2\") }"
-  let assert Error(reason) = run(session, code, state, sandbox.sandbox())
+  let assert Error(reason) =
+    run(session, code, helpers.state(), sandbox.sandbox())
   assert string.contains(reason, "type mismatch")
 }
 
@@ -41,20 +41,16 @@ let path_gate = " <> path_gate <> "
   read_file: record_gate, write_file: record_gate, append_file: record_gate,
   delete_file: path_gate, make_directory: path_gate, read_directory: path_gate
 }"
-  let sandbox =
-    sandbox.sandbox()
-    |> sandbox.with_cwd("/project/work")
-    |> sandbox.with_file("/project/lib/agent.eyg", code)
-  let assert #(sandbox.Returned(#(Ok(session), state)), sandbox) =
-    overlay.setup(
-      source.File("/project/lib/agent.eyg"),
-      helpers.config,
-      computer.effects() |> interface.take(list.map(rules, fn(rule) { rule.0 })),
+  let cwd = "/project/work"
+  let assert evaluation.Done(Ok(gates)) =
+    policy.prepare(
+      code,
+      source.Host("/project/lib/agent.eyg"),
       policy.match_rules(computer.effects(), rules),
-      helpers.state(),
     )
-    |> sandbox.run(sandbox)
-  #(session, state, sandbox)
+  let session =
+    overlay.Session(cwd, Some(role.Role("files", role.Green, gates)))
+  #(session, helpers.state(), sandbox.with_cwd(sandbox.sandbox(), cwd))
 }
 
 pub fn filesystem_policies_receive_absolute_paths_test() {

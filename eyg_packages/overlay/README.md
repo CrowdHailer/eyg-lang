@@ -4,23 +4,20 @@ EYG helpers for configuring [overlay agents](../../packages/overlay/README.md).
 
 ## policy
 
-Policies for an overlay agent's `.overlay.eyg`, in the CLI's `Pass`/`Mock` vocabulary.
+Policies for [CLI roles](../../packages/gleam_cli/README.md#agent-roles), in the CLI's `Pass`/`Mock` vocabulary.
 The CLI requires a field for every effect it gates, each helper policy has them all.
 Start from one and overwrite the fields to change.
 File paths given to policies are absolute.
 
 ```eyg
-let {policy} = import "<path to>/eyg_packages/overlay/index.eyg"
-let root = match perform CWD({}) { Ok(cwd) -> { cwd } Error(_) -> { "/" } }
+let policy = import "./shared/policy.eyg"
+let root = "/home/me/notes"
 
-// read anything in the project, never .env.eyg files
-let rules = policy.read_only([root])
-// use every effect but writing files
-let relaxed = {write_file: policy.deny("read only"), ..policy.allow_all}
+{colour: Green({}), policy: policy.read_only([root])}
 ```
 
 - `deny_all` deny every effect that can fail, `Now`, `Sleep`, `StandardOut` and `StandardError` only observe the process so are passed.
-- `allow_all` every effect except `StandardIn`, reading `.env.eyg` files is denied.
+- `allow_all` every effect except `StandardIn`, `Exec` and reading `.env.eyg` files.
 - `read_only(roots)` as `deny_all` and read files and directories under the absolute roots.
 - `read_write(roots)` as `read_only` and write, append, delete and make directories under the roots.
 - `pass`, `deny(reason)` single rules, `deny` mocks an `Error(reason)`.
