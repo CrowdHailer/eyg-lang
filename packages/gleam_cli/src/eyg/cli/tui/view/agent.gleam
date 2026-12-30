@@ -194,10 +194,7 @@ fn conversation(agent: agent.Agent, width) {
       width,
     )
   let notice = case agent.notice {
-    Some(notice) -> [
-      blank(),
-      span.line_new([span.span_styled("■ " <> notice, yellow())]),
-    ]
+    Some(notice) -> [blank(), ..terminal.wrapped("■ ", notice, width, yellow())]
     None -> []
   }
   list.flatten([welcome, lines, notice])

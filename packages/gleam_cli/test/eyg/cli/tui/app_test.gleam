@@ -359,6 +359,16 @@ pub fn long_messages_wrap_between_words_test() {
   assert list.contains(lines, "  word word word word word word word")
 }
 
+pub fn every_line_of_a_notice_is_shown_test() {
+  let app = new()
+  let current =
+    agent.Agent(..chatting(app), notice: Some("error: broken\nhint: fix it"))
+  let app = app.App(..app, agent: Ok(current))
+  let lines = string.split(screen_text(app, 40, 20), "\n")
+  assert list.contains(lines, "■ error: broken")
+  assert list.contains(lines, "  hint: fix it")
+}
+
 fn respond(effect, status, body) {
   let response = response.new(status) |> response.set_body(<<body:utf8>>)
   let assert #(sandbox.Returned(message), _) =
