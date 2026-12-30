@@ -14,12 +14,13 @@ This allows all side effects to be managed in the same way.
 
 ## Configuration
 
-All overlay configuration is managed by EYG programs.
-For example starting the overlay agent in the CLI works as follows
+Start the agent in the CLI from the directory containing `.overlay.eyg`:
 
 ```sh
-eyg overlay path/to/.overlay.eyg
+eyg chat
 ```
+
+Only accept the prompt to load `.overlay.eyg` if you trust it. The configuration runs with your permissions before the agent policy applies. Skip it to start with the built-in read-only policy.
 
 The `.overlay.eyg` file returns a record with the following fields:
 
@@ -157,11 +158,6 @@ This would allow users to define scripts and agents of a project in the same `en
 Benefits are less files, EYG tries to make structuring using the file system optional.
 It is potentially not necessary as an Overlay agent could be implemented purely in EYG in the future.
 Implementing a pure EYG agent is blocked by their not being `Eval` capabilities.
-
-Replace the non interactive terminal implementation with an interactive one.
-This could be built in Gleam with existing TUI libraries but this might not give the control performance required.
-Another option would be to rebuild the the CLI on another technology, opentui is a prefered direction here.
-This would allow a rich Overlay agent UI in the terminal but would also allow reimplementing the structured editor as a TUI.
 
 Limit published reference loading to only trusted publisher, i.e. signatories or trusted content i.e. specific hashes for modules.
 This is potentially not an overlay specific capability

@@ -1,38 +1,20 @@
 import eyg/cli/helpers
 import eyg/cli/overlay
-import eyg/interpreter/value
+import eyg/cli/tui/code
 import gleam/list
-import gleam/option.{Some}
+import gleam/string
 import loam/sandbox
-import loam/system
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
 import touch_grass/source
 
-// const allow_policy =
-//   "
-// {
-//   llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-//   policy: {
-//     append_file: Pass,
-//     create_key: Pass,
-//     cwd: Pass,
-//     delete_file: Pass,
-//     env: Pass,
-//     fetch: Pass,
-//     make_directory: Pass,
-//     now: Pass,
-//     read_directory: Pass,
-//     read_file: Pass,
-//     sign: Pass,
-//     sleep: Pass,
-//     standard_error: Pass,
-//     standard_in: Pass,
-//     standard_out: Pass,
-//     write_file: Pass,
-//   }
-// }"
+fn run(session, source, state, sandbox) {
+  let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
+    code.run_with_policy(session, source, state, False)
+    |> sandbox.run(sandbox)
+  result
+}
 
 pub fn type_check_halts_run_test() {
   let input =
@@ -46,9 +28,8 @@ pub fn type_check_halts_run_test() {
     overlay.setup(input, helpers.config, [], [], helpers.state())
     |> sandbox.run(sandbox.sandbox())
   let code = "(_) -> { !int_add(1, \"2\") }"
-  let assert system.Done(#(Error(reason), _, _)) =
-    overlay.check_and_execute(session, code, state)
-  echo reason
+  let assert Error(reason) = run(session, code, state, sandbox.sandbox())
+  assert string.contains(reason, "type mismatch")
 }
 
 fn filesystem_session(record_gate, path_gate) {
@@ -109,17 +90,8 @@ pub fn filesystem_policies_receive_absolute_paths_test() {
     "perform MakeDirectory(" <> path <> ")",
     "perform ReadDirectory(" <> path <> ")",
   ])
-  let assert #(
-    sandbox.Returned(#(
-      Ok(#(Some(value.Tagged("Error", value.String(path))), _)),
-      _,
-      [],
-    )),
-    _,
-  ) =
-    overlay.check_and_execute(session, code, state)
-    |> sandbox.run(sandbox)
-  assert path == "/project/work/target"
+  assert run(session, code, state, sandbox)
+    == Ok("Error(\"/project/work/target\")")
 }
 
 pub fn filesystem_policies_resolve_paths_from_source_test() {
@@ -134,21 +106,9 @@ pub fn filesystem_policies_resolve_paths_from_source_test() {
       "/project/lib/read.eyg",
       "(path) -> { perform ReadFile({path, offset: 0, limit: 100}) }",
     )
-  let assert #(
-    sandbox.Returned(#(
-      Ok(#(Some(value.Tagged("Error", value.String(path))), _)),
-      _,
-      [],
-    )),
-    _,
-  ) =
-    overlay.check_and_execute(
-      session,
-      "let read = import \"../lib/read.eyg\"\nread(\"./sub/../target\")",
-      state,
-    )
-    |> sandbox.run(sandbox)
-  assert path == "/project/lib/target"
+  let code = "let read = import \"../lib/read.eyg\"\nread(\"./sub/../target\")"
+  assert run(session, code, state, sandbox)
+    == Ok("Error(\"/project/lib/target\")")
 }
 
 pub fn invalid_filesystem_paths_return_an_effect_error_test() {
@@ -157,19 +117,7 @@ pub fn invalid_filesystem_paths_return_an_effect_error_test() {
       "(lift) -> { Mock(Error(lift.path)) }",
       "(path) -> { Mock(Error(path)) }",
     )
-  let assert #(
-    sandbox.Returned(#(
-      Ok(#(Some(value.Tagged("Error", value.String(reason))), _)),
-      _,
-      [],
-    )),
-    _,
-  ) =
-    overlay.check_and_execute(
-      session,
-      "perform ReadFile({path: \"../../../target\", offset: 0, limit: 1})",
-      state,
-    )
-    |> sandbox.run(sandbox)
-  assert reason == "invalid path"
+  let code =
+    "perform ReadFile({path: \"../../../target\", offset: 0, limit: 1})"
+  assert run(session, code, state, sandbox) == Ok("Error(\"invalid path\")")
 }

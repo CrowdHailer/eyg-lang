@@ -44,8 +44,7 @@ pub type Event {
 }
 
 pub const commands = [
-  #("overlay", "chat with the agent"),
-  #("chat", "chat with the agent, the same as /overlay"),
+  #("chat", "chat with the agent"),
   #("shell", "write and run EYG"),
   #("policy", "switch effect policy"),
   #("model", "list or type a model"),
@@ -203,7 +202,7 @@ fn choose(app: App, box, input) {
 
 fn execute(app: App, typed) {
   case command(typed) {
-    Ok(#("overlay", _)) | Ok(#("chat", _)) -> #(App(..app, screen: Overlay), [])
+    Ok(#("chat", _)) -> #(App(..app, screen: Overlay), [])
     Ok(#("shell", _)) -> #(App(..app, screen: Shell), [])
     Ok(#("quit", _)) -> #(App(..app, quit: True), [])
     Ok(#(name, _)) -> select(app, "Commands", name)

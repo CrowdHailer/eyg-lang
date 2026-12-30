@@ -1,5 +1,4 @@
 //// Chat with the overlay agent in the TUI.
-//// The agent uses the same configuration and effect policy as `eyg overlay`.
 //// Actions of the chat are performed one at a time, so the agent's programs never run at the same time.
 //// What the code of a tool call writes is shown under the call as it is written, the agent is given the value it returns.
 //// Each completion is streamed, the reply so far is shown while the llm writes it.

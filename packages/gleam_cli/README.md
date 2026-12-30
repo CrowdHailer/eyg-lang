@@ -86,8 +86,7 @@ Press `/` for commands.
 
 | Command    | Description |
 |------------|-------------|
-| `/overlay` | chat with the agent |
-| `/chat`    | the same as `/overlay` |
+| `/chat`    | chat with the agent |
 | `/shell`   | write and run EYG in the structural shell |
 | `/connect` | choose a provider, enter a masked API key and switch to it, clearing chat |
 | `/provider` | choose a provider and clear conversation history |

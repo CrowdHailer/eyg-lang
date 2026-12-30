@@ -118,13 +118,7 @@ pub fn slash_switches_to_the_shell_and_back_test() {
   assert app.commands == None
   assert string.contains(screen_text(app, 80, 20), "EYG shell")
 
-  let #(app, _) = keys(app, ["/", "o", "enter"])
-  assert app.screen == app.Overlay
-  assert app.commands == None
-}
-
-pub fn chat_is_the_same_as_overlay_test() {
-  let #(app, _) = keys(new(), ["/", "s", "h", "enter", "/", "c", "enter"])
+  let #(app, _) = keys(app, ["/", "c", "h", "a", "t", "enter"])
   assert app.screen == app.Overlay
   assert app.commands == None
 }

@@ -122,7 +122,7 @@ fn unconfigured(reason, width) {
     [blank()],
     terminal.wrapped(
       "",
-      "Configure the agent and its policy in .overlay.eyg in this directory, as for `eyg overlay`.",
+      "Configure the agent and its policy in .overlay.eyg in this directory.",
       width,
       dimmed(),
     ),

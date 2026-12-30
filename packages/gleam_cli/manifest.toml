@@ -83,7 +83,6 @@ eyg_interpreter = { version = ">= 9.2.0 and < 10.0.0" }
 eyg_ir = { version = ">= 3.0.0 and < 4.0.0" }
 eyg_parser = { version = ">= 0.6.0 and < 1.0.0" }
 filepath = { version = ">= 1.1.2 and < 2.0.0" }
-gleam_community_ansi = { version = ">= 1.5.0 and < 2.0.0" }
 gleam_crypto = { version = ">= 1.5.1 and < 2.0.0" }
 gleam_http = { version = ">= 4.3.0 and < 5.0.0" }
 gleam_javascript = { version = ">= 1.0.0 and < 2.0.0" }
