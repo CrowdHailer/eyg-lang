@@ -2,11 +2,10 @@
 //// Commands are named after the CLI commands that do the same.
 
 import etui/backend
+import eyg/cli/internal/providers
 import eyg/cli/overlay
 import eyg/cli/tui/agent
 import eyg/cli/tui/policies
-import eyg/cli/tui/profile
-import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -20,15 +19,20 @@ import overlay/llm/provider
 pub type App {
   App(
     screen: Screen,
-    // Why there is no agent when it could not be configured.
-    agent: Result(agent.Agent, String),
+    agent: Agent,
+    provider_dir: String,
     shell: state.State,
     commands: Option(combobox.Combobox),
     menu: String,
     discovery: Int,
-    secret: Option(#(String, String)),
     quit: Bool,
   )
+}
+
+pub type Agent {
+  PolicyError(String)
+  Waiting(reason: String, start: fn(String, provider.Llm) -> agent.Agent)
+  Active(agent.Agent)
 }
 
 pub type Screen {
@@ -49,7 +53,6 @@ pub const commands = [
   #("policy", "switch effect policy"),
   #("model", "list or type a model"),
   #("provider", "switch provider and clear chat"),
-  #("connect", "save a provider API key"),
   #("check", "test provider connection"),
   #("clear", "forget this conversation"),
   #("quit", "leave the TUI"),
@@ -57,19 +60,25 @@ pub const commands = [
 
 pub fn init(
   screen: Screen,
-  agent: Result(agent.Agent, String),
+  agent: Agent,
   shell: state.State,
+  provider_dir: String,
 ) -> App {
-  App(
-    screen:,
-    agent:,
-    shell:,
-    commands: None,
-    menu: "Commands",
-    discovery: 0,
-    secret: None,
-    quit: False,
-  )
+  let app =
+    App(
+      screen:,
+      agent:,
+      provider_dir:,
+      shell:,
+      commands: None,
+      menu: "Commands",
+      discovery: 0,
+      quit: False,
+    )
+  case screen {
+    Shell -> app
+    Overlay -> show_chat(app)
+  }
 }
 
 pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
@@ -95,7 +104,7 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
         _ -> "Connected. Use /model to select a model."
       }
       case app.agent {
-        Ok(current) -> notice(App(..app, commands: None), current, message)
+        Active(current) -> notice(App(..app, commands: None), current, message)
         _ -> #(app, [])
       }
     }
@@ -103,27 +112,23 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     ShellTask(message), _, _ -> shell(app, state.Task(message))
     AgentTask(message), _, _ ->
       case app.agent {
-        Ok(chatting) -> {
+        Active(chatting) -> {
           let #(chatting, effects) = agent.update(chatting, message)
-          #(App(..app, agent: Ok(chatting)), map(effects, AgentTask))
+          #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
         }
-        Error(_) -> #(app, [])
+        _ -> #(app, [])
       }
-    Input(backend.KeyPress(_) as input, ..), _, _ if app.secret != None ->
-      secret(app, input)
-    Input(backend.Paste(_) as input, ..), _, _ if app.secret != None ->
-      secret(app, input)
     Input(backend.KeyPress(_) as input, ..), Some(box), _
     | Input(backend.Paste(_) as input, ..), Some(box), _
     -> choose(app, box, input)
     Input(backend.KeyPress("/"), ..), None, Overlay ->
       case app.agent {
-        Ok(chatting) ->
+        Active(chatting) ->
           case agent.empty_draft(chatting) {
             True -> #(open(app), [])
             False -> chat(app, "/")
           }
-        Error(_) -> #(open(app), [])
+        _ -> #(open(app), [])
       }
     Input(backend.KeyPress("/"), ..), None, Shell
       if app.shell.mode == state.Navigating
@@ -135,18 +140,16 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     Input(backend.KeyPress(key), ..), None, Overlay -> chat(app, key)
     Input(backend.Paste(text), ..), None, Overlay ->
       case app.agent {
-        Ok(chatting) -> #(
-          App(..app, agent: Ok(agent.paste(chatting, text))),
+        Active(chatting) -> #(
+          App(..app, agent: Active(agent.paste(chatting, text))),
           [],
         )
-        Error(_) -> #(app, [])
+        _ -> #(app, [])
       }
-    Input(backend.MouseScroll(up: True, ..), limit), None, Overlay
-      if app.secret == None
-    -> scroll(app, 3, limit)
-    Input(backend.MouseScroll(up: False, ..), limit), None, Overlay
-      if app.secret == None
-    -> scroll(app, -3, limit)
+    Input(backend.MouseScroll(up: True, ..), limit), None, Overlay ->
+      scroll(app, 3, limit)
+    Input(backend.MouseScroll(up: False, ..), limit), None, Overlay ->
+      scroll(app, -3, limit)
     Input(backend.MouseScroll(..), ..), _, _
     | Input(backend.MousePress(..), ..), _, _
     | Input(backend.MouseRelease(..), ..), _, _
@@ -159,11 +162,13 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
 }
 
 fn scroll(app: App, lines, limit) {
-  let agent =
-    result.map(app.agent, fn(current) {
-      agent.scroll_by(current, lines, limit(current))
-    })
-  #(App(..app, agent:), [])
+  case app.agent {
+    Active(current) -> #(
+      App(..app, agent: Active(agent.scroll_by(current, lines, limit(current)))),
+      [],
+    )
+    _ -> #(app, [])
+  }
 }
 
 fn open(app: App) -> App {
@@ -202,7 +207,7 @@ fn choose(app: App, box, input) {
 
 fn execute(app: App, typed) {
   case command(typed) {
-    Ok(#("chat", _)) -> #(App(..app, screen: Overlay), [])
+    Ok(#("chat", _)) -> #(show_chat(app), [])
     Ok(#("shell", _)) -> #(App(..app, screen: Shell), [])
     Ok(#("quit", _)) -> #(App(..app, quit: True), [])
     Ok(#(name, _)) -> select(app, "Commands", name)
@@ -215,7 +220,7 @@ fn notice(app: App, current: agent.Agent, text) {
     App(
       ..app,
       screen: Overlay,
-      agent: Ok(agent.Agent(..current, notice: Some(text))),
+      agent: Active(agent.Agent(..current, notice: Some(text))),
     ),
     [],
   )
@@ -226,97 +231,75 @@ fn picker(app: App, title, items) {
 }
 
 fn select(app: App, menu, value) {
-  case app.agent {
-    Error(_) -> #(app, [])
-    Ok(current) ->
-      case current.chat.status, menu, value {
-        _, "Commands", "clear" -> {
-          notice(app, agent.clear(current), "Conversation cleared")
-        }
-        chat.Running(..), _, _ | chat.Failed(..), _, _ ->
-          notice(app, current, "Press Esc to stop or discard first")
-        _, "Commands", "policy" -> #(
-          picker(app, "Policy", available(current, policies.choices, "custom")),
-          [],
-        )
-        _, "Policy", "custom"
-        | _, "Provider (clears chat)", "project"
-          if !current.trusted
-        -> notice(app, current, "No trusted project configuration")
-        _, "Policy", "read-only" -> apply_policy(app, current, value)
-        _, "Policy", "project-write" | _, "Policy", "custom" -> #(
-          picker(app, "Confirm " <> value, [
-            #("cancel", "keep current access"),
-            #("allow", "grant selected access"),
-          ]),
-          [],
-        )
-        _, "Confirm " <> name, "allow" -> apply_policy(app, current, name)
-        _, "Commands", "connect" -> #(
-          picker(app, "Connect", profile.connectable(current.settings)),
-          [],
-        )
-        _, "Connect", name -> {
-          case list.key_find(profile.connectable(current.settings), name) {
-            Error(_) -> notice(app, current, "Choose a listed provider")
-            Ok(_) -> #(App(..app, secret: Some(#(name, ""))), [])
-          }
-        }
-        _, "Commands", "provider" -> #(provider_picker(app, current), [])
-        _, "Commands", "model" | _, "Commands", "check" -> {
-          let ref = app.discovery + 1
-          let title = case value {
-            "check" -> "Checking connection"
-            _ -> "Model"
-          }
-          let llm = current.chat.llm
-          let task =
-            system.fetch(provider.models_request(llm.provider))
-            |> system.map(fn(result) {
-              let names = case result {
-                Ok(response) if response.status == 200 ->
-                  provider.models_response(llm.provider, response)
-                  |> result.unwrap([])
-                  |> list.map(profile.model_item)
-                _ -> []
-              }
-              Models(ref, names)
-            })
-          #(picker(App(..app, discovery: ref), title, []), [task])
-        }
-        _, "Model", name if name != "" -> {
-          let llm = provider.Llm(..current.chat.llm, model: name)
-          let updated = chat.Chat(..current.chat, llm:)
-          notice(app, agent.Agent(..current, chat: updated), "Model changed")
-        }
-        _, "Provider (clears chat)", name ->
-          case profile.select(name, current.session.llm, current.settings) {
-            Error(reason) -> notice(app, current, reason)
-            Ok(llm) -> {
-              let fresh = agent.clear(current)
-              notice(
-                app,
-                agent.Agent(
-                  ..fresh,
-                  profile: name,
-                  chat: chat.Chat(..fresh.chat, llm:),
-                ),
-                "Provider changed. Use /model to discover models.",
-              )
-            }
-          }
-        _, _, _ -> #(app, [])
+  case app.agent, menu, value {
+    PolicyError(_), _, _ -> #(app, [])
+    Active(current), "Commands", "clear" ->
+      notice(app, agent.clear(current), "Conversation cleared")
+    Active(current), _, _ if current.chat.status != chat.Ready ->
+      notice(app, current, "Press Esc to stop or discard first")
+    _, "Commands", "provider" -> #(pick_provider(app), [])
+    _, "Provider (clears chat)", name if name != "" -> #(
+      select_provider(app, name),
+      [],
+    )
+    Active(current), "Commands", "policy" -> {
+      let items =
+        list.filter(policies.choices, fn(item) {
+          current.trusted || item.0 != "custom"
+        })
+      #(picker(app, "Policy", items), [])
+    }
+    Active(current), "Policy", "custom" if !current.trusted ->
+      notice(app, current, "No trusted project configuration")
+    Active(current), "Policy", "read-only" -> apply_policy(app, current, value)
+    Active(_), "Policy", "project-write" | Active(_), "Policy", "custom" -> #(
+      picker(app, "Confirm " <> value, [
+        #("cancel", "keep current access"),
+        #("allow", "grant selected access"),
+      ]),
+      [],
+    )
+    Active(current), "Confirm " <> name, "allow" ->
+      apply_policy(app, current, name)
+    Active(current), "Commands", "model"
+    | Active(current), "Commands", "check"
+    -> {
+      let ref = app.discovery + 1
+      let title = case value {
+        "check" -> "Checking connection"
+        _ -> "Model"
       }
+      let llm = current.chat.llm
+      let task =
+        system.fetch(provider.models_request(llm.provider))
+        |> system.map(fn(result) {
+          let names = case result {
+            Ok(response) if response.status == 200 ->
+              provider.models_response(llm.provider, response)
+              |> result.unwrap([])
+              |> list.map(model_item)
+            _ -> []
+          }
+          Models(ref, names)
+        })
+      #(picker(App(..app, discovery: ref), title, []), [task])
+    }
+    Active(current), "Model", name if name != "" -> {
+      let llm = provider.Llm(..current.chat.llm, model: name)
+      let updated = chat.Chat(..current.chat, llm:)
+      notice(app, agent.Agent(..current, chat: updated), "Model changed")
+    }
+    _, _, _ -> #(app, [])
   }
 }
 
 fn chat(app: App, key) {
   case app.agent {
-    Ok(chatting) -> {
+    Active(chatting) -> {
       let #(chatting, effects) = agent.key(chatting, key)
-      #(App(..app, agent: Ok(chatting)), map(effects, AgentTask))
+      #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
     }
-    Error(_) -> #(app, [])
+    _ -> #(app, [])
   }
 }
 
@@ -357,67 +340,86 @@ fn with_policy(current: agent.Agent, name, policy) {
   agent.Agent(..current, session:, chat: updated, policy_name: name)
 }
 
-fn available(current: agent.Agent, items: List(#(String, String)), project) {
-  list.filter(items, fn(item) { current.trusted || item.0 != project })
-}
-
-fn provider_picker(app, current: agent.Agent) {
-  picker(
-    app,
-    "Provider (clears chat)",
-    available(current, profile.choices_for(current.settings), "project"),
-  )
-}
-
-/// Without a trusted project, overlay.setup has already prepared the read-only gates.
-pub fn onboard(app: App) {
-  case app.agent {
-    Error(_) -> app
-    Ok(current) -> {
-      let current = with_policy(current, "read-only", current.session.policy)
-      let current = agent.Agent(..current, trusted: False, profile: "local")
-      case profile.preferred(current.settings, current.session.llm) {
-        Ok(#(name, llm)) ->
-          App(
-            ..app,
-            agent: Ok(
-              agent.Agent(
-                ..current,
-                profile: name,
-                chat: chat.Chat(..current.chat, llm:),
-              ),
-            ),
+/// A policy can be prepared even when no provider has been configured yet.
+pub fn prepare(session, state, preferences, trusted) {
+  case session {
+    Error(reason) -> PolicyError(reason)
+    Ok(session) -> {
+      use name, llm <- Waiting("Choose a provider with /provider.")
+      let current = agent.new(session, state, preferences, name, llm)
+      case trusted {
+        True -> current
+        False ->
+          with_policy(
+            agent.Agent(..current, trusted: False),
+            "read-only",
+            session.policy,
           )
-        Error(_) if app.screen == Shell -> App(..app, agent: Ok(current))
-        Error(_) -> provider_picker(App(..app, agent: Ok(current)), current)
       }
     }
   }
 }
 
-fn secret(app: App, input) {
-  let assert Some(#(name, value)) = app.secret
-  let assert Ok(current) = app.agent
-  let closed = App(..app, secret: None)
-  case input {
-    backend.KeyPress("esc") -> #(closed, [])
-    backend.KeyPress("enter") ->
-      case settings.save(current.settings, name, value) {
-        Error(reason) -> notice(closed, current, "Key not saved: " <> reason)
-        Ok(_) -> select(closed, "Provider (clears chat)", name)
-      }
-    _ -> {
-      let next = case input {
-        backend.Paste(text) -> value <> text
-        backend.KeyPress("backspace") -> string.drop_end(value, 1)
-        backend.KeyPress(key) ->
-          case string.length(key) == 1 {
-            True -> value <> key
-            False -> value
-          }
-        _ -> value
-      }
-      #(App(..app, secret: Some(#(name, next))), [])
-    }
+fn show_chat(app: App) {
+  let app = App(..app, screen: Overlay)
+  case app.agent {
+    Waiting(..) -> pick_provider(app)
+    _ -> app
   }
+}
+
+fn pick_provider(app: App) {
+  case providers.list(app.provider_dir), app.agent {
+    Error(reason), _ -> provider_error(app, reason)
+    Ok([]), _ ->
+      provider_error(
+        app,
+        "No providers. Create "
+          <> app.provider_dir
+          <> "/local.json, then use /provider.\n{\"provider\":\"ollama\",\"origin\":\"http://localhost:11434\",\"model\":\"llama3.2\"}",
+      )
+    Ok([name]), Waiting(..) -> select_provider(app, name)
+    Ok(names), _ ->
+      picker(
+        app,
+        "Provider (clears chat)",
+        list.map(names, fn(name) { #(name, "") }),
+      )
+  }
+}
+
+fn provider_error(app: App, reason) {
+  case app.agent {
+    Waiting(..) as pending ->
+      App(..app, screen: Overlay, agent: Waiting(..pending, reason:))
+    Active(current) -> notice(app, current, reason).0
+    PolicyError(_) -> app
+  }
+}
+
+fn select_provider(app: App, name) {
+  case providers.load(app.provider_dir, name), app.agent {
+    Error(reason), _ -> provider_error(app, reason)
+    Ok(llm), Waiting(start:, ..) ->
+      App(..app, screen: Overlay, agent: Active(start(name, llm)))
+    Ok(llm), Active(current) -> {
+      let fresh = agent.clear(current)
+      let updated =
+        agent.Agent(..fresh, profile: name, chat: chat.Chat(..fresh.chat, llm:))
+      notice(app, updated, "Provider changed. Use /model to discover models.").0
+    }
+    _, PolicyError(_) -> app
+  }
+}
+
+fn model_item(model: provider.Model) {
+  let hint = case model.capabilities {
+    None -> ""
+    Some(features) ->
+      case list.contains(features, "tools") {
+        True -> "tools"
+        False -> "no tools advertised"
+      }
+  }
+  #(model.id, hint)
 }

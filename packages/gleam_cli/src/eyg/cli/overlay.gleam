@@ -16,7 +16,6 @@ import loam/execute
 import loam/source as source_io
 import loam/system
 import overlay/agent
-import overlay/config as overlay_config
 import overlay/llm/provider
 import touch_grass/harness/computer as harness_computer
 import touch_grass/interface
@@ -26,9 +25,6 @@ import touch_grass/source
 /// Everything about a session that is fixed when it starts.
 pub type Session(eff) {
   Session(
-    // These can be removed, they now live on chat.
-    // But it requires cleaning up setup which will probably be done after implementing overlay/coder(code)
-    llm: provider.Llm,
     provider_context: provider.Context,
     cwd: String,
     policy: policy.Policy(eff, source.Location),
@@ -42,7 +38,7 @@ fn try(result, state, then) {
   }
 }
 
-/// Check and evaluate the agent configuration against the host's effect rules.
+/// Check and evaluate the policy. The provider is chosen separately by the user.
 pub fn setup(
   input: source.Input,
   config: config.Config,
@@ -59,7 +55,7 @@ pub fn setup(
     infer.pure()
     // The policy is evaluated outside the policy and can access any effect
     |> infer.with_effects(interface.types(harness))
-    |> infer.with_expected_type(overlay_config.type_(policy_spec))
+    |> infer.with_expected_type(policy.type_(policy_spec))
 
   // TODO this analysis should return updated state
   use #(_type, _, errors, _) <- system.then(check.check_from(
@@ -78,22 +74,20 @@ pub fn setup(
 
   use #(result, state) <- system.then(execute.block(source, [], state))
   case result {
-    Ok(#(Some(user_config), _)) ->
-      case overlay_config.cast(user_config, policy_spec) {
-        Ok(user_config) -> {
+    Ok(#(Some(value), _)) ->
+      case policy.decode_policy(policy_spec, value) {
+        Ok(policy) -> {
           let session =
             Session(
-              llm: user_config.llm,
               provider_context: provider.Context(
                 system_prompt: agent.system_prompt(
                   config.client.origin,
-                  // use the agent harness because the prompt should talk about effects that can't be used
                   list.map(policy_spec, pair.first),
                 ),
                 tools: agent.tools(),
               ),
               cwd:,
-              policy: user_config.policy,
+              policy:,
             )
 
           system.Done(#(Ok(session), state))

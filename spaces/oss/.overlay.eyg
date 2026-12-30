@@ -1,7 +1,7 @@
 
-let {ollama_token, kagi_api_key, hetzner_token} = import ".env.eyg"
+let {kagi_api_key, hetzner_token} = import ".env.eyg"
 
-let policy = @overlay.policy
+let policy = import "../../eyg_packages/overlay/policy.eyg"
 
 let fetch_policy = 
   policy.with_header(
@@ -21,15 +21,7 @@ let fetch_policy =
     )
   )
 
-let policy = {
+{
   fetch: fetch_policy,
   ..policy.allow_all
-}
-
-{
-  llm: {
-    provider: Ollama({origin: "https://ollama.com", api_key: Some(ollama_token)}),
-    model: "glm-5.3:cloud"
-  },
-  policy: policy
 }

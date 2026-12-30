@@ -31,29 +31,17 @@ pub fn render_app(
   cache: agent.Cache,
 ) -> buffer.Buffer {
   let buf = case app.screen {
-    app.Overlay ->
-      agent.render(buffer.buffer_new(screen), screen, app.agent, cache)
+    app.Overlay -> {
+      let current = case app.agent {
+        app.Active(current) -> Ok(current)
+        app.PolicyError(reason) | app.Waiting(reason:, ..) -> Error(reason)
+      }
+      agent.render(buffer.buffer_new(screen), screen, current, cache)
+    }
     app.Shell -> render(app.shell, screen)
   }
-  case app.secret, app.commands {
-    Some(#(name, key)), _ -> {
-      let area = field.centered(screen, 5)
-      let border =
-        block.block_new()
-        |> block.with_border(block.Rounded)
-        |> block.with_title("API key for " <> name, block.Top)
-      let mask = string.repeat("*", int.min(32, string.length(key)))
-      buf
-      |> clear.render(area)
-      |> block.render(area, border)
-      |> paragraph.render_styled(block.inner(area, border), [
-        span.line_new([span.span_plain(mask)]),
-        span.line_new([
-          span.span_plain("Enter saves and clears chat · Esc cancels"),
-        ]),
-      ])
-    }
-    None, Some(box) -> {
+  case app.commands {
+    Some(box) -> {
       let border =
         block.block_new()
         |> block.with_border(block.Rounded)
@@ -65,7 +53,7 @@ pub fn render_app(
       |> block.render(area, border)
       |> combobox.render(block.inner(area, border), box)
     }
-    None, None -> buf
+    None -> buf
   }
 }
 

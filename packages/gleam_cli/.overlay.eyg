@@ -20,8 +20,7 @@ let allow_all = {
     write_file: (value) -> { Pass(value) }
 }
 
-let {api_key} = import ".env.eyg"
-let rules = @overlay.policy
+let rules = import "../../eyg_packages/overlay/policy.eyg"
 
 // The project is the directory the agent runs in. If it is unknown, nothing may be written.
 let project = match perform CWD({}) {
@@ -42,17 +41,9 @@ let only_git = (command) -> {
   }
 }
 
-let policy = {
+{
   exec: only_git,
   write_file: write_in_project("write_file"),
   append_file: write_in_project("append_file"),
   ..allow_all
-}
-
-{
-  llm: {
-    provider: Ollama({origin: "https://ollama.com", api_key: Some(api_key)}),
-    model: "glm-5.4:cloud"
-  },
-  policy: policy
 }

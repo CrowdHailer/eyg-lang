@@ -89,16 +89,18 @@ pub fn new(
   session: overlay.Session(harness.Effect),
   eyg_state: execute.State,
   settings: settings.Settings,
+  profile: String,
+  llm: provider.Llm,
 ) -> Agent {
   let chat =
     chat.Chat(
-      ..chat.new(session.llm, session.provider_context),
+      ..chat.new(llm, session.provider_context),
       tool_result_limit: settings.limit(settings, "outputChars", 16_000),
     )
   Agent(
     session:,
     chat:,
-    profile: "project",
+    profile:,
     settings:,
     context_tokens: 0,
     omitted: 0,
@@ -496,14 +498,19 @@ fn stop(agent: Agent, reason) {
 }
 
 pub fn clear(current: Agent) {
-  let fresh = new(current.session, current.eyg_state, current.settings)
+  let fresh =
+    new(
+      current.session,
+      current.eyg_state,
+      current.settings,
+      current.profile,
+      current.chat.llm,
+    )
   Agent(
     ..fresh,
     counter: current.counter,
-    profile: current.profile,
     trusted: current.trusted,
     original: current.original,
     policy_name: current.policy_name,
-    chat: chat.Chat(..fresh.chat, llm: current.chat.llm),
   )
 }

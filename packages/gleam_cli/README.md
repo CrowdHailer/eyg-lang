@@ -66,12 +66,10 @@ Lines beginning with `/` are shell commands rather than EYG source:
 `eyg tui` opens the structural shell directly, skipping `.overlay.eyg` and the provider picker.
 Use `/chat` to switch to the agent and `/shell` to switch back.
 
-`eyg chat` starts a chat with the agent.
+`eyg chat` starts the agent with a [provider](#provider-profiles) from your configuration directory.
 If a project has `.overlay.eyg`, press **y** only if you trust it to run with your full user permissions.
-The configuration runs before the agent policy applies. Any other key skips it.
-No project file is required. Without a trusted project file the TUI uses your preferred model,
-or opens the provider picker. Press Esc for local Ollama or to run `/connect`.
-The default policy then permits project reads. The shell runs your own code outside the agent policy.
+It returns the agent's policy and runs before that policy applies. Any other key skips it.
+Without a trusted policy, the agent starts with read-only project access. The shell runs your own code outside the agent policy.
 
 The TUI uses the terminal's alternate screen. Scroll through the conversation with the mouse wheel
 or Page Up and Page Down. Press End to jump back to the latest message.
@@ -88,8 +86,7 @@ Press `/` for commands.
 |------------|-------------|
 | `/chat`    | chat with the agent |
 | `/shell`   | write and run EYG in the structural shell |
-| `/connect` | choose a provider, enter a masked API key and switch to it, clearing chat |
-| `/provider` | choose a provider and clear conversation history |
+| `/provider` | list provider files and start a fresh conversation with the selected provider |
 | `/model` | discover models or enter an exact model ID, keeping history |
 | `/check` | check access to the model list without a completion |
 | `/policy` | select read-only, project-write or the trusted project's custom policy |
@@ -106,39 +103,15 @@ Built-in policies exclude hidden paths, links, network requests, external progra
 Project-write allows writing and appending files. Both profiles still permit standard output and time effects.
 Treat the gates as guardrails. They cannot isolate untrusted projects or prevent concurrent filesystem changes.
 
-### Provider profiles
 
-Run `eyg chat` in any directory. Choose `local` for Ollama on port 11434.
-For a hosted provider use `/connect`, choose `ollama`, `mistral`, `openai` or a named provider,
-then paste the key and press Enter. Use `/model` to select a model with tool support.
-The picker shows capabilities when advertised. `/check` tests list access only.
 
-The optional user file `~/.config/eyg/eyg.json` sets a default model with a `provider/model` identifier.
-A model chosen in the TUI lasts for that session.
-Use a separate provider ID for each OpenAI-compatible endpoint.
-Only use a key intended for that endpoint. Use HTTPS for remote endpoints.
 
 ```json
 {
-  "model": "ollama/glm-5.4:cloud",
-  "providers": {
-    "local": { "model": "llama3.2" },
-    "acme": {
-      "settings": { "baseURL": "https://llm.example.org/v1" },
-      "model": "example-model"
-    }
-  },
   "limits": { "contextTokens": 500000 },
   "replayThinking": true
 }
 ```
-
-Following [OpenCode's provider setup](https://opencode.ai/docs/providers/), credentials live separately.
-EYG writes API keys as plaintext to `~/.local/share/eyg/auth.json` with mode `0600`.
-The file maps each provider ID to an object with `type` set to `api` and a `key` string.
-The paths above are Linux defaults. EYG uses the OS configuration and data directories.
-It does not read OpenCode credentials or write keys to the project.
-A trusted `.overlay.eyg` can supply its own initial provider and custom policy.
 
 ### Session limits
 

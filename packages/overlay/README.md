@@ -14,7 +14,7 @@ This allows all side effects to be managed in the same way.
 
 ## Configuration
 
-Start the agent in the CLI from the directory containing `.overlay.eyg`:
+Configure a [CLI provider](../gleam_cli/README.md#provider-profiles) in `~/.config/eyg/providers`, then run:
 
 ```sh
 eyg chat
@@ -22,24 +22,12 @@ eyg chat
 
 Only accept the prompt to load `.overlay.eyg` if you trust it. The configuration runs with your permissions before the agent policy applies. Skip it to start with the built-in read-only policy.
 
-The `.overlay.eyg` file returns a record with the following fields:
-
-- `llm` a record `{provider, model}` matching the `Llm` type in gleam module `overlay/llm/provider`.
-  The providers in the CLI are `Ollama({origin: String, api_key: Option(String)})`,
-  use `origin: "https://ollama.com"` for Ollama cloud or `"http://localhost:11434"` for a local server,
-  `Mistral({api_key: String})` and `OpenAI({base_url: String, api_key: String})` for Chat Completions endpoints.
-- `policy` A record of gate functions for the fields required by the host's effect rules.
-
-Starting the CLI agent checks the configuration and policy once.
-The required policy fields depend on the host's selected effect rules.
+The optional `.overlay.eyg` file returns a policy directly. The CLI checks its gates against the host's selected effect rules. Provider credentials and model selection belong to the user's JSON files.
 
 An example configuration
 
 ```eyg
-let {api_key} = import ".env.eyg"
-
-
-let policy = {
+{
   append_file: Pass,
   create_key: Pass,
   cwd: Pass,
@@ -61,13 +49,6 @@ let policy = {
   write_file: (_) -> { Mock(Error("Writing files is disabled")) }
 }
 
-{
-  llm: {
-    provider: Ollama({origin: "https://ollama.com", api_key: Some(api_key)}),
-    model: "glm-5.3:cloud"
-  },
-  policy: policy
-}
 ```
 
 The overlay harness has no concept of skills or AGENT.md.
@@ -128,15 +109,6 @@ If keeping secrets on the file system the should still be structured, so convent
 The default system prompt is in `src/overlay/agent.gleam`.
 This uses an example to fetch the syntax guide from the hub.
 Using the hub keeps the guide fresh but means it requires network.
-
-## Generators
-
-Add overlay agent configuration to your project.
-This creates configuration and env files.
-
-```sh
-eyg @overlay.generate .
-```
 
 ## Development
 

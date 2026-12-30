@@ -17,13 +17,7 @@ fn run(session, source, state, sandbox) {
 }
 
 pub fn type_check_halts_run_test() {
-  let input =
-    source.Code(
-      "{
-  llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-  policy: {}
-}",
-    )
+  let input = source.Code("{}")
   let assert #(sandbox.Returned(#(Ok(session), state)), _) =
     overlay.setup(input, helpers.config, [], [], helpers.state())
     |> sandbox.run(sandbox.sandbox())
@@ -44,11 +38,8 @@ fn filesystem_session(record_gate, path_gate) {
   let code = "let record_gate = " <> record_gate <> "
 let path_gate = " <> path_gate <> "
 {
-  llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-  policy: {
-    read_file: record_gate, write_file: record_gate, append_file: record_gate,
-    delete_file: path_gate, make_directory: path_gate, read_directory: path_gate
-  }
+  read_file: record_gate, write_file: record_gate, append_file: record_gate,
+  delete_file: path_gate, make_directory: path_gate, read_directory: path_gate
 }"
   let sandbox =
     sandbox.sandbox()

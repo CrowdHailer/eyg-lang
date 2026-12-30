@@ -25,6 +25,8 @@ import morph/terminal/textarea
 import overlay/agent as overlay_agent
 import overlay/chat
 import overlay/llm/chat as llm_chat
+import overlay/llm/provider
+import overlay/llm/provider/mistral
 import touch_grass/policy
 import touch_grass/source
 
@@ -32,13 +34,10 @@ fn session() {
   let input =
     source.Code(
       "{
-  llm: {provider: Mistral({api_key: \"misty_secret\"}), model: \"le-chonk\"},
-  policy: {
-    standard_out: (text) -> { Pass(!string_append(\"checked: \", text)) },
-    standard_in: Pass,
-    exit: Pass,
-    write_file: (_) -> { Mock(Error(\"writes disabled\")) }
-  }
+  standard_out: (text) -> { Pass(!string_append(\"checked: \", text)) },
+  standard_in: Pass,
+  exit: Pass,
+  write_file: (_) -> { Mock(Error(\"writes disabled\")) }
 }",
     )
   let effects = computer.effects()
@@ -63,8 +62,15 @@ fn with_limits(limits) {
   let #(session, eyg_state) = session()
   let config =
     settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
-  let agent = agent.new(session, eyg_state, config)
-  app.init(app.Overlay, Ok(agent), state.init([], h.execute_state()))
+  let llm =
+    provider.Llm(provider.Mistral(mistral.Config("misty_secret")), "le-chonk")
+  let agent = agent.new(session, eyg_state, config, "work", llm)
+  app.init(
+    app.Overlay,
+    app.Active(agent),
+    state.init([], h.execute_state()),
+    "",
+  )
 }
 
 fn input(app, event) {
@@ -81,7 +87,7 @@ fn keys(app, keys) {
 }
 
 fn chatting(app: app.App) {
-  let assert Ok(chatting) = app.agent
+  let assert app.Active(chatting) = app.agent
   chatting
 }
 
@@ -184,8 +190,9 @@ pub fn unconfigured_agent_test() {
   let app =
     app.init(
       app.Overlay,
-      Error("no .overlay.eyg"),
+      app.PolicyError("no .overlay.eyg"),
       state.init([], h.execute_state()),
+      "",
     )
   assert string.contains(screen_text(app, 80, 20), "no .overlay.eyg")
   let #(app, effects) = keys(app, ["h", "enter"])
@@ -357,7 +364,7 @@ pub fn every_line_of_a_notice_is_shown_test() {
   let app = new()
   let current =
     agent.Agent(..chatting(app), notice: Some("error: broken\nhint: fix it"))
-  let app = app.App(..app, agent: Ok(current))
+  let app = app.App(..app, agent: app.Active(current))
   let lines = string.split(screen_text(app, 40, 20), "\n")
   assert list.contains(lines, "■ error: broken")
   assert list.contains(lines, "  hint: fix it")

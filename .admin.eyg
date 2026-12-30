@@ -1,12 +1,2 @@
-
-let {ollama_token} = import "./spaces/oss/.env.eyg"
-
-let policy = @overlay.policy
-
-{
-  llm: {
-    provider: Ollama({origin: "https://ollama.com", api_key: Some(ollama_token)}),
-    model: "glm-5.3:cloud"
-  },
-  policy: policy.allow_all
-}
+let policy = import "./eyg_packages/overlay/policy.eyg"
+policy.allow_all

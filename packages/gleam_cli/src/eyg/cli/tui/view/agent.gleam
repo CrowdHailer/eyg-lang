@@ -6,7 +6,6 @@ import etui/span
 import etui/style
 import etui/widgets/paragraph
 import eyg/cli/tui/agent
-import eyg/cli/tui/profile
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -120,12 +119,6 @@ fn unconfigured(reason, width) {
     [bold("EYG agent"), blank()],
     terminal.wrapped("✘ ", reason, width, red()),
     [blank()],
-    terminal.wrapped(
-      "",
-      "Configure the agent and its policy in .overlay.eyg in this directory.",
-      width,
-      dimmed(),
-    ),
     terminal.wrapped(
       "",
       "Press / for commands, /shell writes and runs EYG.",
@@ -281,7 +274,7 @@ fn identity(agent: Result(agent.Agent, String)) {
     Ok(current) ->
       current.policy_name
       <> " · "
-      <> profile.label(current.profile, current.chat.llm)
+      <> current.profile
       <> " / "
       <> current.chat.llm.model
       <> " · "

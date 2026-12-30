@@ -3,6 +3,7 @@ import etui/buffer
 import etui/geometry
 import etui/input
 import eyg/cli/internal/config
+import eyg/cli/internal/providers
 import eyg/cli/overlay
 import eyg/cli/shell
 import eyg/cli/tui/agent
@@ -18,7 +19,6 @@ import gleam/io
 import gleam/javascript/promise
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 import javascript/mutable_reference
 import loam/execute
@@ -60,12 +60,7 @@ pub fn execute(
   })
   let input = case trusted {
     True -> source.File(".overlay.eyg")
-    False ->
-      source.Code(
-        "{llm:{provider: Ollama({origin: \"http://localhost:11434\", api_key: None({})}),model:\"llama3.2\"}, policy: "
-        <> policies.builtin(False)
-        <> "}",
-      )
+    False -> source.Code(policies.builtin(False))
   }
   use #(session, eyg_state) <- promise.await(
     system.run(overlay.setup(
@@ -76,13 +71,15 @@ pub fn execute(
       state,
     )),
   )
-  let agent = result.map(session, agent.new(_, eyg_state, preferences))
-  let initial = app.init(initial_screen, agent, state.init(scope, state))
-  let state =
-    mutable_reference.new(case trusted {
-      True -> initial
-      False -> app.onboard(initial)
-    })
+  let agent = app.prepare(session, eyg_state, preferences, trusted)
+  let initial =
+    app.init(
+      initial_screen,
+      agent,
+      state.init(scope, state),
+      providers.directory(config.dirs),
+    )
+  let state = mutable_reference.new(initial)
   let input = mutable_reference.new("")
   let timeout = mutable_reference.new(None)
   let cancel_timeout = fn() {
@@ -277,7 +274,7 @@ fn dispatch(events, state, draw, finish, guard, controller) {
     Continue(#(next, effects)) -> {
       let old = mutable_reference.set(state, next)
       case old.agent, next.agent {
-        Ok(before), Ok(after)
+        app.Active(before), app.Active(after)
           if before.performing != None && after.performing == None
         -> cancel_provider(controller)
         _, _ -> Nil
