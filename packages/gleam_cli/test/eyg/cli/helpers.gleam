@@ -1,5 +1,6 @@
 import eyg/cli/internal/client
 import eyg/cli/internal/config
+import eyg/cli/internal/roles
 import eyg/hub/cache
 import eyg/hub/schema
 import eyg/ir/car
@@ -19,6 +20,8 @@ import loam/sandbox
 import midas/continuation
 import multiformats/cid/v1
 import ogre/origin
+import plinthx/node/path
+import simplifile
 
 const eyg_origin = origin.Origin(http.Https, "eyg.run", None)
 
@@ -32,6 +35,38 @@ pub const config: config.Config =
 
 pub fn state() {
   execute.State(eyg_origin, cache.empty())
+}
+
+@external(javascript, "node:fs", "mkdtempSync")
+fn temporary_directory(prefix: String) -> String
+
+pub fn with_config_dir(run) {
+  let assert Ok(cwd) = simplifile.current_directory()
+  let root = temporary_directory(path.join(cwd, "build/config-"))
+  let Nil = run(os.Directories(..config.dirs, config_dir: root))
+  let assert Ok(_) = simplifile.delete(root)
+  Nil
+}
+
+pub fn with_roles(run) {
+  use dirs <- with_config_dir
+  let directory = roles.directory(dirs)
+  let assert Ok(_) = simplifile.create_directory_all(directory)
+  let assert Ok(_) =
+    simplifile.write(
+      path.join(directory, "reader.eyg"),
+      "let p = import \"./shared/policy.eyg\"
+     {colour: Green({}), policy: p.read_only([\"/library\"])}",
+    )
+  let assert Ok(_) = simplifile.write(path.join(directory, "broken.eyg"), "{")
+  // The CLI discovers role files on disk and resolves their imports via Loam.
+  let assert Ok(policy) =
+    simplifile.read("../../eyg_packages/overlay/policy.eyg")
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_cwd("/project")
+    |> sandbox.with_file(path.join(directory, "shared/policy.eyg"), policy)
+  run(dirs, sandbox)
 }
 
 pub fn vacant_cid_response() {

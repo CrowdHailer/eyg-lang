@@ -31,7 +31,7 @@ pub fn render_app(
   cache: agent.Cache,
 ) -> buffer.Buffer {
   let buf = case app.screen {
-    app.Overlay -> {
+    app.Chat -> {
       let current = case app.agent {
         app.Active(current) -> Ok(current)
         app.Waiting(reason:, ..) -> Error(reason)

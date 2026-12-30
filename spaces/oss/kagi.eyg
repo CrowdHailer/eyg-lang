@@ -4,8 +4,8 @@
 // The search endpoint is POST https://kagi.com/api/v1/search. Request bodies
 // and responses are JSON, encoded and decoded with the @json package.
 //
-// This client carries no credentials. The overlay policy attaches the
-// Authorization header for Kagi requests, see `.overlay.eyg`.
+// This client carries no credentials. Configure the role's fetch gate to
+// attach the Authorization header for Kagi requests.
 
 let {http, list} = @standard
 let {encode: encode, decode: decode, parse_bytes: parse_bytes} = @json

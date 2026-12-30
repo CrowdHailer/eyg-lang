@@ -60,10 +60,9 @@ Lines beginning with `/` are shell commands rather than EYG source:
 | `/scope` | list the variables in scope and their values |
 | `/type <expr>`, `/t <expr>` | infer and show the type of an expression |
 
-
 ### TUI
 
-
+`eyg tui` opens the structural shell. `eyg chat` opens the agent.
 **The agent starts as `user` with your full operating system permissions.**
 
 Esc stops the agent and Ctrl+R asks again for a reply that failed.
@@ -86,6 +85,17 @@ In a message, `/` is only a command when the message is empty.
 In the shell, `/` is a command while navigating code.
 
 Switch settings when idle. Press Esc to discard a failed turn first.
+
+#### Agent roles
+
+`/role` lists `~/.config/eyg/policies/<name>.eyg` files. Each returns `{colour, policy}`.
+To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [role](../overlay/README.md#configuration).
+Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
+
+#### Provider profiles
+
+`/provider` lists `~/.config/eyg/providers/<name>.json` files. The filename identifies the subscription.
+Changing providers clears the conversation and keeps the active role.
 
 ### Session limits
 

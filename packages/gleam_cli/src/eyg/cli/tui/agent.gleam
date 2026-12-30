@@ -32,7 +32,7 @@ pub type Agent {
   Agent(
     session: overlay.Session,
     chat: chat.Chat,
-    profile: String,
+    provider_name: String,
     settings: settings.Settings,
     // The latest chat completion's input plus output tokens, shown against the limit.
     context_tokens: Int,
@@ -85,7 +85,7 @@ pub fn new(
   session: overlay.Session,
   eyg_state: execute.State,
   settings: settings.Settings,
-  profile: String,
+  provider_name: String,
   llm: provider.Llm,
 ) -> Agent {
   let chat =
@@ -96,7 +96,7 @@ pub fn new(
   Agent(
     session:,
     chat:,
-    profile:,
+    provider_name:,
     settings:,
     context_tokens: 0,
     omitted: 0,
@@ -491,7 +491,7 @@ pub fn clear(current: Agent) {
       current.session,
       current.eyg_state,
       current.settings,
-      current.profile,
+      current.provider_name,
       current.chat.llm,
     )
   Agent(..fresh, counter: current.counter)

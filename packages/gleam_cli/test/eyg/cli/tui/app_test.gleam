@@ -1,9 +1,7 @@
 import etui/backend
-import etui/buffer as etui_buffer
 import etui/geometry
 import eyg/cli/helpers
 import eyg/cli/internal/providers
-import eyg/cli/internal/roles_test
 import eyg/cli/overlay
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
@@ -71,7 +69,7 @@ fn with_limits(limits) {
     provider.Llm(provider.Mistral(mistral.Config("misty_secret")), "le-chonk")
   let agent = agent.new(session, eyg_state, config, "work", llm)
   app.init(
-    app.Overlay,
+    app.Chat,
     app.Active(agent),
     state.init([], h.execute_state()),
     helpers.config.dirs,
@@ -98,25 +96,12 @@ fn chatting(app: app.App) {
 
 fn screen_text(app, width, height) {
   let area = geometry.rect_new(0, 0, width, height)
-  let screen = view.render_app(app, area, agent_view.cache())
-  int.range(0, height, [], fn(rows, y) {
-    let row =
-      int.range(0, width, "", fn(acc, x) {
-        acc
-        <> etui_buffer.cell_symbol(etui_buffer.get_cell(
-          screen,
-          geometry.Position(x, y),
-        ))
-      })
-    [string.trim_end(row), ..rows]
-  })
-  |> list.reverse
-  |> string.join("\n")
+  view.render_app(app, area, agent_view.cache()) |> h.buffer_text
 }
 
 pub fn chat_starts_with_the_agent_test() {
   let app = new()
-  assert app.screen == app.Overlay
+  assert app.screen == app.Chat
   assert string.contains(screen_text(app, 80, 20), "EYG agent")
 }
 
@@ -130,14 +115,14 @@ pub fn slash_switches_to_the_shell_and_back_test() {
   assert string.contains(screen_text(app, 80, 20), "EYG shell")
 
   let #(app, _) = keys(app, ["/", "c", "h", "a", "t", "enter"])
-  assert app.screen == app.Overlay
+  assert app.screen == app.Chat
   assert app.commands == None
 }
 
 pub fn escape_closes_the_commands_test() {
   let #(app, _) = keys(new(), ["/", "esc"])
   assert app.commands == None
-  assert app.screen == app.Overlay
+  assert app.screen == app.Chat
 }
 
 pub fn slash_in_a_message_is_text_test() {
@@ -192,12 +177,13 @@ pub fn quit_command_test() {
 }
 
 pub fn unconfigured_agent_test() {
+  use dirs <- helpers.with_config_dir
   let app =
     app.init(
-      app.Overlay,
+      app.Chat,
       app.prepare("/", helpers.state(), settings.defaults()),
       state.init([], h.execute_state()),
-      helpers.config.dirs,
+      dirs,
     )
   assert string.contains(screen_text(app, 80, 20), "No providers")
   let #(app, effects) = keys(app, ["h", "enter"])
@@ -225,7 +211,8 @@ fn write_as_agent(app, sandbox) {
 }
 
 pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_test() {
-  use dirs, sandbox <- roles_test.with_roles
+  use dirs, sandbox <- helpers.with_roles
+  let sandbox = sandbox.with_file(sandbox, "/project/out", "original")
   let directory = providers.directory(dirs)
   let assert Ok(_) = simplifile.create_directory_all(directory)
   let assert Ok(_) =
@@ -235,7 +222,7 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
     )
   let app =
     app.init(
-      app.Overlay,
+      app.Chat,
       app.prepare("/project", helpers.state(), settings.defaults()),
       state.init([], h.execute_state()),
       dirs,

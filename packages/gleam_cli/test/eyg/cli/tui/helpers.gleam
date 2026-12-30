@@ -87,9 +87,13 @@ pub fn drain(state, effects, sandbox) {
   }
 }
 
-/// The characters on screen, one trimmed row per line.
 pub fn screen_text(state, width, height) {
-  let screen = view.render(state, geometry.rect_new(0, 0, width, height))
+  view.render(state, geometry.rect_new(0, 0, width, height)) |> buffer_text
+}
+
+/// The characters on screen, one trimmed row per line.
+pub fn buffer_text(screen) {
+  let geometry.Size(width, height) = etui_buffer.area(screen).size
   int.range(0, height, [], fn(rows, y) {
     let row =
       int.range(0, width, "", fn(acc, x) {

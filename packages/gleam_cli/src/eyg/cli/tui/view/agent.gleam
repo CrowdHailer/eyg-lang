@@ -302,7 +302,7 @@ fn identity(agent: Result(agent.Agent, String)) {
         span.span_styled(roles.name(role), colour),
         span.span_styled(
           " · "
-            <> current.profile
+            <> current.provider_name
             <> " / "
             <> current.chat.llm.model
             <> " · "

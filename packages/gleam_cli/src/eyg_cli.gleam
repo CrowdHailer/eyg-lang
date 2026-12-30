@@ -69,7 +69,7 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
       panic as "handled above"
     args.Shell(input) -> shell.execute(input, config) |> system.run()
     args.Tui(input) -> tui.execute(app.Shell, input, config)
-    args.Chat -> tui.execute(app.Overlay, None, config)
+    args.Chat -> tui.execute(app.Chat, None, config)
     args.Run(input:) -> run.execute(input, config) |> system.run()
     args.Script(input:, arguments:) ->
       script.execute(input, arguments, config) |> system.run()

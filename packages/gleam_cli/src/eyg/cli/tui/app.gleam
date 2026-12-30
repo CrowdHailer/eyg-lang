@@ -36,7 +36,7 @@ pub type Agent {
 }
 
 pub type Screen {
-  Overlay
+  Chat
   Shell
 }
 
@@ -78,7 +78,7 @@ pub fn init(
     )
   case screen {
     Shell -> app
-    Overlay -> show_chat(app)
+    Chat -> show_chat(app)
   }
 }
 
@@ -147,7 +147,7 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     Input(backend.KeyPress(_) as input, ..), Some(box), _
     | Input(backend.Paste(_) as input, ..), Some(box), _
     -> choose(app, box, input)
-    Input(backend.KeyPress("/"), ..), None, Overlay ->
+    Input(backend.KeyPress("/"), ..), None, Chat ->
       case app.agent {
         Active(chatting) ->
           case agent.empty_draft(chatting) {
@@ -159,12 +159,12 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     Input(backend.KeyPress("/"), ..), None, Shell
       if app.shell.mode == state.Navigating
     -> #(open(app), [])
-    Input(backend.KeyPress("pageup"), limit), None, Overlay ->
+    Input(backend.KeyPress("pageup"), limit), None, Chat ->
       scroll(app, 10, limit)
-    Input(backend.KeyPress("pagedown"), limit), None, Overlay ->
+    Input(backend.KeyPress("pagedown"), limit), None, Chat ->
       scroll(app, -10, limit)
-    Input(backend.KeyPress(key), ..), None, Overlay -> chat(app, key)
-    Input(backend.Paste(text), ..), None, Overlay ->
+    Input(backend.KeyPress(key), ..), None, Chat -> chat(app, key)
+    Input(backend.Paste(text), ..), None, Chat ->
       case app.agent {
         Active(chatting) -> #(
           App(..app, agent: Active(agent.paste(chatting, text))),
@@ -172,9 +172,9 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
         )
         _ -> #(app, [])
       }
-    Input(backend.MouseScroll(up: True, ..), limit), None, Overlay ->
+    Input(backend.MouseScroll(up: True, ..), limit), None, Chat ->
       scroll(app, 3, limit)
-    Input(backend.MouseScroll(up: False, ..), limit), None, Overlay ->
+    Input(backend.MouseScroll(up: False, ..), limit), None, Chat ->
       scroll(app, -3, limit)
     Input(backend.MouseScroll(..), ..), _, _
     | Input(backend.MousePress(..), ..), _, _
@@ -245,7 +245,7 @@ fn notice(app: App, current: agent.Agent, text) {
   #(
     App(
       ..app,
-      screen: Overlay,
+      screen: Chat,
       agent: Active(agent.Agent(..current, notice: Some(text))),
     ),
     [],
@@ -342,7 +342,7 @@ pub fn prepare(cwd, state, preferences) {
 }
 
 fn show_chat(app: App) {
-  let app = App(..app, screen: Overlay)
+  let app = App(..app, screen: Chat)
   case app.agent {
     Waiting(..) -> pick_provider(app)
     _ -> app
@@ -373,7 +373,7 @@ fn pick_provider(app: App) {
 fn provider_error(app: App, reason) {
   case app.agent {
     Waiting(..) as pending ->
-      App(..app, screen: Overlay, agent: Waiting(..pending, reason:))
+      App(..app, screen: Chat, agent: Waiting(..pending, reason:))
     Active(current) -> notice(app, current, reason).0
   }
 }
@@ -382,11 +382,15 @@ fn select_provider(app: App, name) {
   case providers.load(providers.directory(app.dirs), name), app.agent {
     Error(reason), _ -> provider_error(app, reason)
     Ok(llm), Waiting(start:, ..) ->
-      App(..app, screen: Overlay, agent: Active(start(name, llm)))
+      App(..app, screen: Chat, agent: Active(start(name, llm)))
     Ok(llm), Active(current) -> {
       let fresh = agent.clear(current)
       let updated =
-        agent.Agent(..fresh, profile: name, chat: chat.Chat(..fresh.chat, llm:))
+        agent.Agent(
+          ..fresh,
+          provider_name: name,
+          chat: chat.Chat(..fresh.chat, llm:),
+        )
       notice(app, updated, "Provider changed. Use /model to discover models.").0
     }
   }
