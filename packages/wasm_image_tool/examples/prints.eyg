@@ -1,0 +1,50 @@
+// Make three prints of each photo and arrange them on a contact sheet.
+let filters = ["sepia", "edges", "pop"]
+let join = (a, b) -> { !string_append(a, b) }
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort("Expected UTF-8 text")) }
+  }
+}
+
+let image_tool = (tool, arguments) -> {
+  let output = check(perform WasiExec({
+    module: tool,
+    arguments,
+    directory: ".",
+    stdin: !string_to_binary("")
+  }))
+  let _ = perform StandardOut(text(output.stdout))
+  let _ = perform StandardError(text(output.stderr))
+  match !equal(output.exit, 0) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(join("image-tool exited ", !int_to_string(output.exit)))) }
+  }
+}
+
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(join(reason, "\n"))
+  Error(reason)
+}, (_) -> {
+  let tool = check(perform ReadFile({path: "image-tool.wasm", offset: 0, limit: 33554433}))
+  let photos = check(perform ReadDirectory("photos"))
+  let _ = check(perform MakeDirectory("out"))
+  let prints = !list_fold(photos, [], (photo, prints) -> {
+    let name = !string_split(photo.name, ".").head
+    let preview = join("out/", join(name, "-preview.png"))
+    let _ = image_tool(tool, ["thumbnail", join("photos/", photo.name), preview, "240"])
+    !list_fold(filters, prints, (filter, prints) -> {
+      let out = join("out/", join(name, join("-", join(filter, ".png"))))
+      let _ = image_tool(tool, ["filter", filter, preview, out])
+      [out, ..prints]
+    })
+  })
+  let ordered = !list_fold(prints, [], (item, acc) -> { [item, ..acc] })
+  let _ = image_tool(tool, ["contact", "out/contact.png", "3", "240", ..ordered])
+  Ok("out/contact.png")
+})
