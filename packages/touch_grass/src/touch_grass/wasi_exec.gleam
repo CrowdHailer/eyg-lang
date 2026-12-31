@@ -8,8 +8,11 @@
 import eyg/analysis/type_/isomorphic as t
 import eyg/interpreter/cast
 import eyg/interpreter/value as v
+import gleam/bit_array
 import gleam/dict
+import gleam/int
 import gleam/result.{try}
+import multiformats/cid/v1
 
 pub const label = "WasiExec"
 
@@ -24,6 +27,53 @@ pub type Input {
 
 pub type Output {
   Output(exit: Int, stdout: BitArray, stderr: BitArray)
+}
+
+/// The same budgets are used on both hosts, including when replaying a box.
+pub type Limits {
+  Limits(fuel: Int, max_memory: Int, max_output: Int, max_write: Int)
+}
+
+pub const default_limits =
+  Limits(
+    fuel: 2_000_000_000,
+    max_memory: 268_435_456,
+    max_output: 8_388_608,
+    max_write: 33_554_432,
+  )
+
+pub fn check_module(module: BitArray) -> Result(Nil, String) {
+  case bit_array.byte_size(module) > 33_554_432 {
+    True -> Error("Module exceeds 32 MiB")
+    False -> Ok(Nil)
+  }
+}
+
+/// A trusted CLI mount. The helper opens this directory before guest code runs.
+pub fn local_arguments(directory, limits, args) {
+  command("--directory", directory, limits, args)
+}
+
+pub fn arguments(root: v1.Cid, limits: Limits, args: List(String)) {
+  command("--root", bit_array.base16_encode(v1.to_bytes(root)), limits, args)
+}
+
+/// Only arguments following `--` are under the guest's control.
+fn command(flag: String, mount: String, limits: Limits, args: List(String)) {
+  [
+    flag,
+    mount,
+    "--fuel",
+    int.to_string(limits.fuel),
+    "--max-memory",
+    int.to_string(limits.max_memory),
+    "--max-output",
+    int.to_string(limits.max_output),
+    "--max-write",
+    int.to_string(limits.max_write),
+    "--",
+    ..args
+  ]
 }
 
 pub fn lift() {
