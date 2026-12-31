@@ -6,7 +6,6 @@ import gleam/bool
 import gleam/list
 import gleam/result
 import gleam/string
-import loam/exec as host
 import touch_grass/exec
 import touch_grass/wasi_exec
 
@@ -30,7 +29,7 @@ pub fn run(input: wasi_exec.Input) -> Result(wasi_exec.Output, String) {
   let program = envoy.get("EYG_WASI_RUN") |> result.unwrap("eyg-wasi-run")
   let command = exec.Input(program, args, "/", [])
   let request = <<size:32, input.module:bits, input.stdin:bits>>
-  use #(status, output, stderr) <- result.try(host.run_binary(
+  use #(status, output, stderr) <- result.try(run_binary(
     command,
     request,
     max_buffer,
@@ -47,3 +46,12 @@ pub fn run(input: wasi_exec.Input) -> Result(wasi_exec.Output, String) {
       }
   }
 }
+
+/// Private helpers take binary input and keep the two output streams separate.
+@external(javascript, "./wasm_ffi.mjs", "runBinary")
+pub fn run_binary(
+  input: exec.Input,
+  stdin: BitArray,
+  max_buffer: Int,
+  timeout_ms: Int,
+) -> Result(#(Int, BitArray, BitArray), String)

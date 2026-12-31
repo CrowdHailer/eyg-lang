@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
-import { BitArray$BitArray, Result$Ok, Result$Error } from "../gleam.mjs";
-import { Output$Output } from "../../touch_grass/touch_grass/exec.mjs";
+import { BitArray$BitArray, Result$Ok, Result$Error } from "../../gleam.mjs";
 
 function execute(input, options, output) {
   try {
@@ -18,12 +17,6 @@ function execute(input, options, output) {
   } catch (error) {
     return Result$Error(error.message);
   }
-}
-
-export function run(input) {
-  return execute(input, {
-    stdio: ["inherit", "pipe", "pipe"], encoding: "utf8", maxBuffer: Infinity,
-  }, (exit, stdout, stderr) => Output$Output(exit, stdout + stderr));
 }
 
 export function runBinary(input, stdin, maxBuffer, timeout) {

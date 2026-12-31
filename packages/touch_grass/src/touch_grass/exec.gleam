@@ -32,7 +32,11 @@ pub type Output {
 }
 
 pub fn lift() {
-  t.record([
+  t.Record(fields())
+}
+
+pub fn fields() {
+  t.rows([
     #("program", t.String),
     #("arguments", t.List(t.String)),
     #("directory", t.String),

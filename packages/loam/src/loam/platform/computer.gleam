@@ -9,6 +9,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import kryptos/eddsa
+import loam/platform/wasi_exec as wasm
 import loam/source as source_io
 import loam/system
 import midas/effect as host_effect
@@ -33,6 +34,7 @@ import touch_grass/flip
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/now
+import touch_grass/process
 import touch_grass/random
 import touch_grass/sleep
 import touch_grass/source
@@ -56,12 +58,30 @@ pub fn effects() -> interface.Harness(computer.Effect, meta) {
 /// extension out of the shared computer harness and policy-driven agents.
 pub fn cli_effects() {
   let commands =
-    list.map(effects(), touch_grass.map(_, fn(input) { extrinsic(input, _) }))
+    list.append(
+      list.map(effects(), touch_grass.map(_, fn(input) { extrinsic(input, _) })),
+      list.map(
+        process.effects(),
+        touch_grass.map(_, fn(input) { child(input, _) }),
+      ),
+    )
   let wasi =
     touch_grass.map(touch_grass.wasi_exec(), fn(input) {
-      fn(origin) { system.map(run_wasi(origin, input), wasi_exec.encode) }
+      fn(origin) { system.map(wasm.run(origin, input), wasi_exec.encode) }
     })
   [wasi, ..commands]
+}
+
+fn child(input, origin) {
+  let run = fn(input) { system.Process(input, system.Done) }
+  let command = case input {
+    process.Spawn(command, inherit, pipes) -> {
+      use command <- resolve_command(origin, command)
+      run(process.Spawn(command, inherit, pipes))
+    }
+    _ -> run(input)
+  }
+  system.map(command, process.encode)
 }
 
 pub fn extrinsic(
@@ -118,20 +138,18 @@ pub fn extrinsic(
   }
 }
 
-fn run_wasi(origin, input: wasi_exec.Input) {
-  use path <- system.then(source_io.resolve_filepath(origin, input.directory))
-  use directory <- system.try(path)
-  system.WasiExec(wasi_exec.Input(..input, directory:), system.Done)
-}
-
 /// Run a program in a directory relative to the source.
 pub fn exec(origin: source.Origin, input: exec.Input) {
+  resolve_command(origin, input, system.exec)
+}
+
+fn resolve_command(origin, input: exec.Input, run) {
   use directory <- system.then(source_io.resolve_filepath(
     origin,
     input.directory,
   ))
   use directory <- system.try(directory)
-  system.exec(exec.Input(..input, directory:))
+  run(exec.Input(..input, directory:))
 }
 
 pub fn make_directory(origin: source.Origin, path: String) {

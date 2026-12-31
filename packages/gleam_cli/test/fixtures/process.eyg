@@ -1,0 +1,28 @@
+// Keep both ends open across effects and use a binary delimiter.
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let expect = (actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort("wrong process reply")) }
+  }
+}
+let dir = check(perform TemporaryDirectory({}))
+let process = check(perform Spawn({
+  program: "/bin/sh",
+  arguments: ["-c", "printf '%s' \"$HOME$TAG\" >&2; echo >&2; exec cat <&3 >&4"],
+  directory: dir,
+  inherit_environment: False({}),
+  environment: [{key: "TAG", value: "isolated"}],
+  pipes: [{fd: 3, read: False({})}, {fd: 4, read: True({})}]
+}))
+let tag = check(perform ProcessRead({process, fd: 2, until: 10, timeout: 3000, limit: 10}))
+let _ = expect(tag, !string_to_binary("isolated"))
+let _ = check(perform ProcessWrite({process, fd: 3, content: !binary_from_integers([255, 0, 42, 0])}))
+let read = (_) -> { check(perform ProcessRead({process, fd: 4, until: 0, timeout: 3000, limit: 1})) }
+let _ = expect(read({}), !binary_from_integers([255]))
+let _ = expect(read({}), !binary_from_integers([42]))
+let _ = check(perform ProcessStop(process))
+check(perform DiscardTemporaryDirectory(dir))

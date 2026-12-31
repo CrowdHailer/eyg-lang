@@ -219,3 +219,6 @@ on disk. This includes creating or truncating a file when opening it.
   Clock values are zero. Random bytes repeat and are unsuitable for secrets.
 - The CLI applies [runner limits](../packages/wasi_runner/README.md)
   on fuel, memory, file growth and output.
+
+Use `Exec` for a trusted installed host command in the CLI. It shares its
+launcher with `Spawn` and keeps its own policy gate.
