@@ -1,11 +1,12 @@
 import cloud/access/policy as box_policy
+import cloud/beam/box_session
 import cloud/box/browser
 import cloud/compute
 import cloud/compute/box
-import cloud/compute/browsing
 import cloud/compute/ephemeral
 import cloud/compute/execute
 import cloud/compute/platform
+import cloud/compute/resources
 import cloud/helpers
 import cloud/overlay
 import cloud/storage/data/terminals
@@ -86,7 +87,8 @@ pub fn policy_rewrites_before_worker_and_browser_files_use_box_storage_test() {
         }
       }",
     )
-  let send = fn(request) {
+  let send = fn(action) {
+    let assert box_session.Browser(request) = action
     let record = fn(fields) { v.Record(dict.from_list(fields)) }
     let fields = case request {
       v.Tagged("Navigate", v.String("https://allowed.test")) -> [
@@ -294,8 +296,8 @@ pub fn overlay_returns_screenshot_as_image_test() {
 pub fn terminal_browser_policy_before_worker_test() {
   let assert Ok(code) = simplifile.read("policy.eyg")
   let dispatch = fn(source) {
-    let scope = browsing.from_policy(source, helpers.context(), helpers.hub())
-    browsing.dispatch(
+    let scope = resources.from_policy(source, helpers.context(), helpers.hub())
+    resources.dispatch(
       scope,
       "Browser",
       v.Tagged("PageInfo", v.unit()),
@@ -309,7 +311,7 @@ pub fn terminal_browser_policy_before_worker_test() {
     == Ok(platform.Resume(v.error(v.String("Browser policy unavailable"))))
   assert check("(_) -> { Mock(Error(\"denied\")) }")
     == Ok(platform.Resume(v.error(v.String("denied"))))
-  let assert Ok(platform.Wait(terminals.Browse(Some(request)))) =
+  let assert Ok(platform.Wait(terminals.Browse(Some(box_session.Browser(request))))) =
     check("(_) -> { Pass(Navigate(\"https://example.com\")) }")
   assert request == v.Tagged("Navigate", v.String("https://example.com"))
   assert check("123")

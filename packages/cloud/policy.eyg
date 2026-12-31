@@ -27,6 +27,9 @@ let pass = (input) -> { Pass(input) }
   read_file: pass,
   // Files a module reads and writes are checked by the gates above.
   wasi_exec: pass,
+  // The host must also grant each permission independently.
+  screen_capture: pass,
+  screen_input: pass,
   sleep: pass,
   standard_in: pass,
   standard_error: pass,

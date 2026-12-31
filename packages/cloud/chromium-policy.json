@@ -1,0 +1,8 @@
+{
+  "AllowFileSelectionDialogs": false,
+  "PrintingEnabled": false,
+  "BrowserSignin": 0,
+  "DefaultFileSystemReadGuardSetting": 2,
+  "DefaultFileSystemWriteGuardSetting": 2,
+  "URLBlocklist": ["file://*", "chrome://*", "devtools://*", "view-source:*"]
+}

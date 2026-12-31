@@ -1,6 +1,6 @@
 //// The cloud adapter for Overlay's sequential completion/tool loop.
 
-import cloud/beam/browser_port
+import cloud/beam/box_session
 import cloud/compute/execute
 import cloud/system
 import eyg/interpreter/value as v
@@ -59,7 +59,7 @@ pub fn inner_loop(
   files: mfs.Entry,
   emit: fn(execute.Output) -> Nil,
 ) -> #(chat.History, execute.State, mfs.Entry) {
-  use send <- browser_port.with_session
+  use send <- box_session.with_session
   turn(session, eyg_state, policy, history, files, emit, send)
 }
 

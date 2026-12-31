@@ -8,14 +8,17 @@ import cloud/storage/data/terminals
 import cloud/wasm_fixture
 import envoy
 import gleam/bytes_tree
+import gleam/dynamic/decode
 import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/http/response
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/string
 import mist
+import pog
 import reki
 import unixfs/mfs
 
@@ -436,4 +439,62 @@ pub fn browser_checkpoints_record_only_markers_test() {
       Nil
     }
   }
+}
+
+pub fn screen_terminal_test() {
+  case
+    envoy.get("EYG_BROWSER_FIXTURE"),
+    envoy.get("EYG_SCREEN_CAPTURE"),
+    envoy.get("EYG_SCREEN_INPUT")
+  {
+    Ok("1"), Ok("1"), Ok("1") -> screen_terminal()
+    _, _, _ -> Nil
+  }
+}
+
+fn screen_terminal() {
+  let context = helpers.context()
+  let assert Pointer(id:, sequence: Some(sequence)) = attached_terminal(context)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(id), context, helpers.hub())
+  let code =
+    "
+    let _ = perform Browser(Navigate(\"http://1.1.1.1/\"))
+    let _ = perform Browser(Evaluate(\"customer.style='position:fixed;left:10px;top:80px;width:250px;height:100px'\"))
+    let _ = perform Sleep(250)
+    let width = match perform Screen(Capture({})) {
+      Ok(frame) -> { !int_to_string(frame.width) }
+      Error(reason) -> { reason }
+    }
+    let _ = perform Screen(Click({x: 90, y: 220}))
+    let _ = perform Screen(Type(\"Box\"))
+    let _ = perform Sleep(250)
+    match perform Browser(Evaluate(\"customer.value\")) {
+      Ok(page) -> { !string_append(width, !string_append(\" \", page.text)) }
+      Error(reason) -> { reason }
+    }"
+  let assert Ok(_) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let status = await_idle(worker, 3000)
+  let assert Ok(history) = storage.terminal_history(context, id)
+  let assert Ok(#(head, terminals.CheckpointCommitted(_, _, next))) =
+    list.last(history)
+  assert next == terminals.Concluded(Ok("1280 \"Box\""))
+  assert status == terminal.Status(False, head)
+  let assert Ok(#(_, replayed)) = terminal.replay(history)
+  assert replayed == #(head, False)
+
+  // Check raw JSON. The decoder discards any extra fields in these markers.
+  // Each of the three Browser and three Screen calls must leave two empty markers.
+  let assert Ok(markers) =
+    "SELECT count(*) FROM organisation_events
+     WHERE organisation = $1 AND entity_type = 'terminal' AND entity_id = $2
+       AND (payload->'next' = '{\"key\":\"browser\",\"data\":{}}'
+         OR payload->'receipt' = '{\"key\":\"browsed\",\"data\":{}}')"
+    |> pog.query
+    |> pog.parameter(pog.text(context.organisation))
+    |> pog.parameter(pog.text(id))
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(context.conn)
+  assert markers.rows == [12]
 }

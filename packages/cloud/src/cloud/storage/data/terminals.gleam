@@ -1,3 +1,4 @@
+import cloud/beam/box_session
 import cloud/box/browser
 import gleam/bit_array
 import gleam/dynamic/decode
@@ -153,7 +154,7 @@ pub type Action {
   Fetch(request: request.Request(BitArray))
   Sleep(milliseconds: Int)
   // Only the live task has the request. A replay must never repeat a click.
-  Browse(request: Option(browser.Value))
+  Browse(request: Option(box_session.Request))
 }
 
 pub fn next_to_json(next: Next) {

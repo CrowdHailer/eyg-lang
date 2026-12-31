@@ -1,7 +1,7 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
-import cloud/beam/browser_port
+import cloud/beam/box_session
 import cloud/compute/effects
 import cloud/compute/platform
 import cloud/storage/blobs
@@ -122,7 +122,7 @@ pub fn run(
   root: mfs.Entry,
   emit: fn(Output) -> Nil,
 ) -> #(Result(String, String), State, mfs.Entry, List(String)) {
-  use send <- browser_port.with_session
+  use send <- box_session.with_session
   let #(outcome, state, root, output) =
     run_tool(code, state, policy, root, emit, send)
   #(
@@ -153,7 +153,7 @@ pub fn call(function, input, state: State, policy: Policy, root, emit) {
 
 /// Preserve the result of a trigger while applying the normal effect policy.
 pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
-  use send <- browser_port.with_session
+  use send <- box_session.with_session
   let returned =
     block.call(
       function,
@@ -177,10 +177,10 @@ fn drive(returned, state, policy, root, emit, send) {
       case interface.cast(harness, label, input) {
         Ok(effects.Computer(effect)) ->
           perform_effect(effect, label, state, root, emit)
-        Ok(effects.Browser(command)) -> #(
-          Ok(effects.browse(command, send)),
-          root,
-        )
+        Ok(effects.Browser(_) as action) | Ok(effects.Screen(_) as action) -> {
+          let response = effects.session_request(action) |> result.try(send)
+          #(Ok(effects.session_result(response)), root)
+        }
         Ok(effects.WasiExec(input)) -> {
           let check = check_file(policy, state, meta)
           case

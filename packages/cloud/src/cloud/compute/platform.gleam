@@ -92,8 +92,8 @@ pub fn check_file(
 // TODO add in history inline effects
 pub fn perform(effect: effects.Effect, from) {
   case effect {
-    effects.Browser(_) -> Unimplemented
-    // Handled by browsing.dispatch.
+    // Handled by resources.dispatch.
+    effects.Browser(_) | effects.Screen(_) -> Unimplemented
     effects.WasiExec(input) ->
       case resolve_from(from, input.directory) {
         Ok(path) ->

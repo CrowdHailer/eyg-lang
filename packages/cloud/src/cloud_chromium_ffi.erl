@@ -1,7 +1,7 @@
 %% One trusted evaluator per browser. The port and any unread bytes are
 %% process-local and never cross a submission boundary.
 -module(cloud_chromium_ffi).
--export([perform/3, open/2, close/1]).
+-export([perform/3, open/3, close/1]).
 
 perform(Dir, Proxy, {spawn, {input, <<"chromium">>, Args, Dir, _}, false,
                      [{pipe, 3, false}, {pipe, 4, true}]}) ->
@@ -46,13 +46,21 @@ read(Port, Chunk, Acc, Left, Deadline) ->
 
 %% The session manager owns the port so even a killed evaluator gets a
 %% graceful shutdown. Only the evaluator can request this fixed executable.
-open(Dir, Args) ->
+open(Dir, Args, Display) ->
     Program = os:find_executable(os:getenv("EYG_CHROMIUM", "chromium")),
     Home = unicode:characters_to_list(Dir),
     %% Chromium adds a private subdirectory and SingletonSocket below
     %% TMPDIR. Keep its Unix socket path below the platform limit.
     Temp = case byte_size(Dir) > 55 of true -> "/tmp"; false -> Home end,
-    Env = [{"HOME", Home}, {"TMPDIR", Temp}, {"PATH", os:getenv("PATH")}],
+    X11 = case Display of
+        {<<>>, <<>>} ->
+            true = lists:member(<<"--headless">>, Args),
+            [];
+        {Name, Authority} ->
+            true = lists:member(<<"--ozone-platform=x11">>, Args),
+            [{"DISPLAY", binary_to_list(Name)}, {"XAUTHORITY", unicode:characters_to_list(Authority)}]
+    end,
+    Env = [{"HOME", Home}, {"TMPDIR", Temp}, {"PATH", os:getenv("PATH")} | X11],
     Unset = [{K, false} || {K, _} <- os:env(), not lists:keymember(K, 1, Env)],
     %% nouse_stdio connects the Erlang port directly to child fds 3 and 4.
     open_port({spawn_executable, Program},

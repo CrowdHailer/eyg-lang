@@ -4,9 +4,9 @@
 //// What do we do to show the break 
 
 import cloud/compute/box
-import cloud/compute/browsing
 import cloud/compute/execute
 import cloud/compute/platform
+import cloud/compute/resources
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data/terminals
@@ -103,7 +103,7 @@ pub fn start(
           hub:,
           box_id:,
           policy:,
-          browser: browsing.new(context, hub),
+          runtime: resources.new(context, hub, box_id),
         ),
         scope: [],
         history: [],
@@ -184,7 +184,7 @@ pub type Context {
     hub: origin.Origin,
     box_id: String,
     policy: execute.Policy,
-    browser: browsing.Scope,
+    runtime: resources.Scope,
   )
 }
 
@@ -346,7 +346,7 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
               label,
               input,
               meta,
-              browsing.dispatch(context.browser, label, _, meta),
+              resources.dispatch(context.runtime, label, _, meta),
             )
           case effect {
             Ok(effect) -> {
@@ -449,7 +449,7 @@ fn finish(outcome, state: Worker, segment: Segment) {
   let finished = state.finished + 1
   let idle_timer = schedule_idle_timeout(state.self, finished)
   let context =
-    Context(..state.context, browser: browsing.close(state.context.browser))
+    Context(..state.context, runtime: resources.close(state.context.runtime))
   Worker(..state, context:, history:, finished:, waiting: [], idle_timer:)
 }
 
@@ -495,14 +495,14 @@ fn advance(step, state: Worker, segment: Segment) -> Worker {
     }
     Failed(debug) -> history.Exception(debug) |> finish(state, segment)
     Waiting(action, env, k) -> {
-      let #(pid, browser) =
+      let #(pid, runtime) =
         terminal.run_action(
           action,
-          state.context.browser,
+          state.context.runtime,
           state.self,
           Completed,
         )
-      let context = Context(..state.context, browser:)
+      let context = Context(..state.context, runtime:)
       let task = terminal.Task(pid:, env:, k:, cached: segment.cached)
       Worker(..state, context:, task: Some(#(task, segment)))
     }

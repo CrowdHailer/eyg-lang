@@ -23,6 +23,7 @@ pub fn start(
   root: String,
   dir: String,
   proxy: String,
+  display: #(String, String),
 ) -> Result(Session, String) {
   let config =
     v.Record(
@@ -37,10 +38,23 @@ pub fn start(
     driver.load(root)
     |> result.replace_error("Browser driver modules unavailable"),
   )
-  use start <- result.try(field(module, "start"))
+  let mode = case display {
+    #("", _) -> v.Tagged("Headless", v.unit())
+    #(name, authority) ->
+      v.Tagged(
+        "X11",
+        v.Record(
+          dict.from_list([
+            #("name", v.String(name)),
+            #("authority", v.String(authority)),
+          ]),
+        ),
+      )
+  }
+  use start <- result.try(field(module, "start_on"))
   use step <- result.try(field(module, "step"))
   use state <- result.try(
-    driver.call(start, [config], host(dir, proxy))
+    driver.call(start, [config, mode], host(dir, proxy))
     |> result.replace_error("Cannot start Chromium."),
   )
   case state {

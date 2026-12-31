@@ -1,23 +1,17 @@
 -module(cloud_browser_ffi).
 -behaviour(gen_server).
--export([start/0, send/2, close/1, with_session/1]).
+-export([start/1, send/2, close/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -define(COMMAND_MS, 25000).
 -define(IDLE_MS, 120000).
 
 %% Keep both ports with the session owner so a blocked evaluator can be cancelled.
--record(session, {port, dir, evaluator, browser, pending = idle, timer}).
+-record(session, {port, dir, evaluator, browser, display, pending = idle, timer}).
 
-start() ->
-    {ok, Pid} = gen_server:start(?MODULE, self(), []),
+start(Display) ->
+    {ok, Pid} = gen_server:start(?MODULE, {self(), Display}, []),
     Pid.
-
-with_session(Run) ->
-    Pid = start(),
-    try Run(fun(Request) -> send(Pid, Request) end)
-    after close(Pid)
-    end.
 
 send(Pid, Request) ->
     try gen_server:call(Pid, Request, ?COMMAND_MS + 1000)
@@ -33,10 +27,10 @@ close(Pid) ->
     try gen_server:stop(Pid, normal, 3500) catch exit:_ -> ok end,
     nil.
 
-init(Owner) ->
+init({Owner, Display}) ->
     process_flag(trap_exit, true),
     monitor(process, Owner),
-    {ok, ready}.
+    {ok, {ready, Display}}.
 
 %% A local process-owned lock per slot is released even on a crash.
 claim(0) -> false;
@@ -50,23 +44,23 @@ limit() ->
         _ -> 0
     end.
 
-handle_call(Request, From, ready) ->
+handle_call(Request, From, {ready, Display} = Ready) ->
     case claim(limit()) of
         false ->
-            {stop, normal, {error, <<"Browser capacity reached">>}, ready};
+            {stop, normal, {error, <<"Browser capacity reached">>}, Ready};
         true ->
             try open_host() of
                 {Port, Dir} ->
                     Parent = self(),
-                    Worker = spawn_link(fun() -> initialize(Parent, Dir) end),
-                    handle_call(Request, From, #session{port = Port, dir = Dir, evaluator = Worker})
+                    Worker = spawn_link(fun() -> initialize(Parent, Dir, Display) end),
+                    handle_call(Request, From, #session{port = Port, dir = Dir, display = Display, evaluator = Worker})
             catch error:_ ->
-                {stop, normal, {error, unavailable()}, ready}
+                {stop, normal, {error, unavailable()}, Ready}
             end
     end;
 handle_call({launch, Args}, {Worker, _},
-            #session{browser = undefined, dir = Dir, evaluator = Worker} = State) ->
-    try cloud_chromium_ffi:open(Dir, Args) of
+            #session{browser = undefined, dir = Dir, display = Display, evaluator = Worker} = State) ->
+    try cloud_chromium_ffi:open(Dir, Args, Display) of
         Browser -> {reply, Browser, State#session{browser = Browser}}
     catch error:_ -> stop(unavailable(), State)
     end;
@@ -119,7 +113,7 @@ stop(Reason, #session{pending = Pending} = State) ->
     end,
     {stop, normal, State}.
 
-terminate(_, ready) -> ok;
+terminate(_, {ready, _}) -> ok;
 terminate(_, #session{port = Port, dir = Dir, evaluator = Worker, browser = Browser}) ->
     Ref = monitor(process, Worker),
     exit(Worker, kill),
@@ -137,11 +131,11 @@ cleanup(Dir, N) ->
     end.
 
 %% Selective receive leaves the first command queued until the host is ready.
-initialize(Parent, Dir) ->
+initialize(Parent, Dir, Display) ->
     put(?MODULE, Parent),
     receive
         {config, Config} ->
-            try 'cloud@beam@driver_session':start(root(), Dir, Config) of
+            try 'cloud@beam@driver_session':start(root(), Dir, Config, Display) of
                 {ok, State} -> evaluate(Parent, State);
                 {error, _} = Error -> Parent ! {self(), Error}
             catch _:_ -> Parent ! {self(), {error, unavailable()}}

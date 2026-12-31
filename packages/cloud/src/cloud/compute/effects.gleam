@@ -1,7 +1,8 @@
 //// The Cloud harness extends the portable computer interfaces.
 
-import cloud/beam/browser_port
+import cloud/beam/box_session
 import cloud/box/browser
+import envoy
 import eyg/interpreter/cast
 import eyg/interpreter/value as v
 import gleam/list
@@ -10,12 +11,14 @@ import touch_grass
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/screen
 import touch_grass/wasi_exec
 
 pub type Effect {
   Computer(computer.Effect)
   WasiExec(wasi_exec.Input)
   Browser(browser.Command)
+  Screen(screen.Command)
 }
 
 fn extensions() {
@@ -30,9 +33,14 @@ fn rules(extensions: List(#(interface.Interface(Effect, a), String))) {
     list.map(computer.policy_spec(), fn(rule) {
       #(touch_grass.map(rule.0, Computer), rule.1)
     })
+  // ByVariant omits the effect when neither gate is present.
+  let display = #(
+    touch_grass.map(screen.interface(), Screen),
+    policy.ByVariant("Capture", "screen_capture", "screen_input"),
+  )
   list.append(
     list.map(extensions, fn(item) { #(item.0, policy.PolicyField(item.1)) }),
-    common,
+    [display, ..common],
   )
 }
 
@@ -53,16 +61,37 @@ pub fn all() -> interface.Harness(Effect, meta) {
   list.map(policy_spec(), fn(rule) { rule.0 })
 }
 
-pub fn browse(
-  command: browser.Command,
-  send: browser_port.Send,
-) -> browser.Value {
-  browser.request(command)
-  |> result.try(send)
-  |> browser_result
+/// Validate before acquiring a session or recording a terminal pause.
+pub fn session_request(effect: Effect) -> Result(box_session.Request, String) {
+  case effect {
+    Browser(command) ->
+      result.map(browser.request(command), box_session.Browser)
+    Screen(command) -> screen_request(command)
+    Computer(_) | WasiExec(_) -> Error("Invalid browser request")
+  }
 }
 
-pub fn browser_result(result: Result(browser.Value, String)) -> browser.Value {
+fn screen_request(
+  command: screen.Command,
+) -> Result(box_session.Request, String) {
+  let #(permission, action) = case screen.is_capture(command) {
+    True -> #("EYG_SCREEN_CAPTURE", "capture")
+    False -> #("EYG_SCREEN_INPUT", "input")
+  }
+  case envoy.get(permission) {
+    Ok("1") -> {
+      use _ <- result.try(screen.request(command))
+      case command {
+        screen.Move(x, y) | screen.Click(x, y) if x >= 1280 || y >= 720 ->
+          Error("Screen coordinates outside display")
+        _ -> Ok(box_session.Screen(command))
+      }
+    }
+    _ -> Error("Screen " <> action <> " denied")
+  }
+}
+
+pub fn session_result(result: Result(browser.Value, String)) -> browser.Value {
   case result {
     Ok(v.Tagged("Ok", v.Record(_)) as answer)
     | Ok(v.Tagged("Error", v.String(_)) as answer) -> answer

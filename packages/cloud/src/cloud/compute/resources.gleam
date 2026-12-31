@@ -1,8 +1,7 @@
-//// Browser state belongs to a submission, never the organisation, the
-//// terminal's persistent EYG scope, or its recorded checkpoints.
+//// A submission owns its resource session. Only the live worker knows
+//// how to acquire its box's display. No request is replayed from storage.
 
-import cloud/beam/browser_port
-import cloud/box/browser
+import cloud/beam/box_session
 import cloud/compute/effects
 import cloud/compute/execute
 import cloud/compute/platform
@@ -22,14 +21,18 @@ import touch_grass/source
 pub opaque type Scope {
   Scope(
     gate: Result(#(execute.Policy, execute.State), String),
-    session: Option(browser_port.Session),
+    start: fn() -> box_session.Session,
+    session: Option(box_session.Session),
   )
 }
 
-pub fn new(context: storage.Context, hub) {
-  simplifile.read("policy.eyg")
-  |> result.map_error(simplifile.describe_error)
-  |> from_policy(context, hub)
+pub fn new(context: storage.Context, hub, box_id: String) {
+  let scope =
+    simplifile.read("policy.eyg")
+    |> result.map_error(simplifile.describe_error)
+    |> from_policy(context, hub)
+  let organisation = context.organisation
+  Scope(..scope, start: fn() { box_session.start_box(organisation, box_id) })
 }
 
 pub fn from_policy(
@@ -37,7 +40,11 @@ pub fn from_policy(
   context: storage.Context,
   hub,
 ) {
-  Scope(gate: result.try(code, load(_, context, hub)), session: None)
+  Scope(
+    gate: result.try(code, load(_, context, hub)),
+    start: box_session.start,
+    session: None,
+  )
 }
 
 fn load(code, context: storage.Context, hub) {
@@ -48,10 +55,10 @@ fn load(code, context: storage.Context, hub) {
 }
 
 /// Existing terminal effects keep their box-relative path and secret semantics.
-/// Only the new Browser effect goes through this additional policy gate.
+/// Browser and Screen share this additional policy gate and the same session.
 pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
   case label {
-    "Browser" -> {
+    "Browser" | "Screen" -> {
       let decision = {
         use #(gate, state) <- result.try(scope.gate)
         let #(action, _) =
@@ -64,17 +71,13 @@ pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
         Ok(policy.Resume(value)) -> Ok(platform.Resume(value))
         Ok(policy.Perform(interface, rewritten)) -> {
           use action <- result.map(interface.decode(rewritten))
-          case action {
-            effects.Browser(command) ->
-              case browser.request(command) {
-                Ok(request) -> platform.Wait(terminals.Browse(Some(request)))
-                Error(reason) -> platform.Resume(v.error(v.String(reason)))
-              }
-            effects.Computer(_) | effects.WasiExec(_) -> platform.Unimplemented
+          case effects.session_request(action) {
+            Ok(request) -> platform.Wait(terminals.Browse(Some(request)))
+            Error(reason) -> platform.Resume(v.error(v.String(reason)))
           }
         }
         _ ->
-          Ok(platform.Resume(v.error(v.String("Browser policy unavailable"))))
+          Ok(platform.Resume(v.error(v.String(label <> " policy unavailable"))))
       }
     }
     _ ->
@@ -87,13 +90,13 @@ pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
 
 /// The terminal owns the session. Short-lived asynchronous tasks borrow it.
 pub fn acquire(scope: Scope) {
-  let session = option.lazy_unwrap(scope.session, browser_port.start)
+  let session = option.lazy_unwrap(scope.session, scope.start)
   #(Scope(..scope, session: Some(session)), session)
 }
 
 pub fn close(scope: Scope) {
   case scope.session {
-    Some(session) -> browser_port.close(session)
+    Some(session) -> box_session.close(session)
     None -> Nil
   }
   Scope(..scope, session: None)
