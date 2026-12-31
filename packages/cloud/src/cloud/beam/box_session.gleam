@@ -36,7 +36,7 @@ pub fn screen(session, command) {
 pub type Request {
   Browser(Value)
   Screen(screen.Command)
-  SpawnWasm(blobs.Store, mfs.Entry, wasi_exec.Input, wasm.Check)
+  SpawnWasm(blobs.Store, mfs.Entry, wasi_exec.Input, wasm.Check, window: Bool)
   Process(process.Request)
 }
 
@@ -46,6 +46,7 @@ fn spawn_guest(
   executable: String,
   args: List(String),
   module: BitArray,
+  window: Bool,
   respond: fn(BitArray) -> Result(#(BitArray, wasm.Access), String),
 ) -> Result(process.Response, String)
 
@@ -69,7 +70,7 @@ pub fn with_session(run: fn(fn(Request) -> Result(Value, String)) -> a) -> a {
 
 pub fn send(session, request) {
   case request {
-    SpawnWasm(store, root, input, check) -> {
+    SpawnWasm(store, root, input, check, window) -> {
       let response = {
         use #(program, args, respond) <- result.try(wasm.interactive(
           store,
@@ -77,7 +78,7 @@ pub fn send(session, request) {
           input,
           check,
         ))
-        spawn_guest(session, program, args, input.module, respond)
+        spawn_guest(session, program, args, input.module, window, respond)
       }
       Ok(process.encode(response))
     }

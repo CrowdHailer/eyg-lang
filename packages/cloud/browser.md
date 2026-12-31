@@ -250,10 +250,11 @@ There is no live-view endpoint.
 
 ## Which screen can a program see?
 
-By default, Chromium is headless and both Screen permissions are off.
+By default, Chromium is headless and all display permissions are off.
 `Browser(Screenshot({}))` captures the page viewport under the Browser
 policy. `Screen(Capture({}))` captures the entire virtual display, including
-browser controls. It returns a 1280 × 720 PNG in `frame.content`.
+browser controls and any visible WASI windows. It returns a 1280 × 720
+PNG in `frame.content`.
 
 ### Enable Screen on a Cloud replica
 
@@ -265,24 +266,27 @@ Choose the grants on the Cloud host, then restart the replica.
 | --- | --- | --- |
 | `EYG_SCREEN_CAPTURE=1` | `screen_capture` | `Capture({})` |
 | `EYG_SCREEN_INPUT=1` | `screen_input` | `Move({x, y})`, `Click({x, y})`, `Type(text)`, `Press(key)` |
+| `EYG_WINDOW=1` | `window` | `SpawnWindow({module, arguments, directory})` for an approved WASI guest |
 
-The shipped policy passes both through to the host checks. With a named
+The shipped policy passes these through to the host checks. With a named
 policy, include only the gates needed. A missing gate denies that permission.
 For example, to allow observation and deny Screen input, grant only
 `EYG_SCREEN_CAPTURE=1` and set `screen_capture: pass` in the policy.
-A rewrite cannot cross from one permission to the other. These grants
-only govern Screen. **Also restrict Browser when a program must be
+A Screen rewrite cannot cross from one permission to the other.
+**Also restrict Browser when a program must be
 read-only**. Browser has its own screenshot, form input and script commands.
 
-With either grant enabled, the first approved Browser or Screen command
-starts a private Xvfb server for that box submission. The first Browser
-command independently starts Chromium and its proxy. Screen works on an
-empty display even without Chromium installed. `EYG_DISPLAY_LIMIT` limits
-simultaneous displays per replica (default 2, 0 disables displays). Cloud ignores the host display. Xvfb listens only locally and uses
+With any display grant enabled, the first approved Browser, Screen or
+SpawnWindow request starts a private Xvfb server for that box submission.
+Only Browser starts Chromium and its proxy. Screen and WASI windows can
+use the display independently of Chromium. `EYG_DISPLAY_LIMIT` limits
+simultaneous displays per replica (default 2, 0 disables displays).
+Cloud ignores the host display. Xvfb listens only locally and uses
 fresh Xauthority credentials. Concurrent boxes never share a display.
 On one replica a second terminal cannot acquire the same box display while
 the first is using it. Direct and scheduled runs have private sessions.
-The display is discarded with the browser, including on halt or timeout.
+The session releases the display, browser and guests on completion, halt
+or timeout.
 No display or login persists between submissions.
 
 For example, submit the following after enabling capture. The file is
@@ -310,8 +314,23 @@ including the address bar. The release installs a [managed Chromium
 policy](chromium-policy.json) disabling local file selection and local URLs.
 Install equivalent restrictions on custom hosts. Keep desktop input off
 unless all applications on the display are trusted with one another.
-Xvfb isolates displays, not host files or the network. Keep the Chromium
-sandbox and host egress restrictions in place. Cloud has no native shell.
+Xvfb isolates displays. Keep the Chromium sandbox and host egress
+restrictions in place to protect files and the network. Cloud has no
+native shell.
+
+### Running a WASI window
+
+The image includes the [WASI runner](../wasi_runner/README.md). Enable
+only `EYG_WINDOW=1` to let an approved guest draw and receive events
+inside its own window. The guest receives no X11 credentials and cannot
+capture or inject input into other windows. Its window can overlap them,
+so only combine applications you trust to share a display.
+
+The `spawn_wasm` and `wasi_exec` gates must approve the same module,
+arguments and directory. Grant the [process operations](../../guides/wasi_exec.md#interactive-commands)
+the program uses. See [guest windows](../../guides/wasi_exec.md#guest-windows)
+for the API and the [local tests](./CONTRIBUTING.md#browser-and-tests)
+for a terminal running a panel alongside Chromium.
 
 ### Passing pixels to WASI
 

@@ -152,7 +152,6 @@ pub fn isolated_boxes_test() {
   // Attempt this while a second browser slot is still available.
   let overlap = box_session.start_box("org", "first")
   let assert Error(_) = box_session.screen(overlap, screen.Capture)
-  box_session.close(overlap)
 
   let second = open_box("second", "blue")
   process.sleep(250)
@@ -163,8 +162,8 @@ pub fn isolated_boxes_test() {
   assert value(first) == "\"One\""
   assert value(second) == "\"Two\""
   box_session.close(first)
-  let replacement = box_session.start_box("org", "first")
-  let _ = capture(replacement)
-  box_session.close(replacement)
+  // A busy display is recoverable within the requesting session.
+  let _ = capture(overlap)
+  box_session.close(overlap)
   box_session.close(second)
 }

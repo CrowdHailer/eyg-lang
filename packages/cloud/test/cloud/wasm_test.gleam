@@ -5,6 +5,7 @@ import cloud/helpers
 import cloud/storage
 import cloud/wasm
 import cloud/wasm_fixture
+import envoy
 import eyg/hub/cache
 import eyg/interpreter/value as v
 import gleam/dict
@@ -555,4 +556,66 @@ pub fn spawning_cannot_bypass_wasi_exec_test() {
     "Error",
     v.String("WasiExec policy denied spawning this module"),
   ))) = answer
+}
+
+pub fn window_permissions_test() {
+  let context = helpers.context()
+  let #(root, _) = setup(context, "window.wasm")
+  let assert Ok(default) = simplifile.read("policy.eyg")
+  let deny = fn(policy, gate) {
+    string.replace(
+      policy,
+      gate <> ": pass",
+      gate <> ": (_) -> { Mock(Error(\"denied\")) }",
+    )
+  }
+  let run = fn(policy, program) {
+    let assert #(Ok(gates), state) =
+      execute.load_policy(policy, source.Host("policy.eyg"), state(context))
+    execute.run(program, state, gates, root, fn(_) { Nil }).0
+  }
+  let request = fn(effect) {
+    wasm_fixture.load(
+      "window.wasm",
+      "perform "
+        <> effect
+        <> "({module, arguments: [\"--window\"], directory: \"/project\"})",
+    )
+  }
+  let spawn = request("SpawnWindow")
+  // Guest arguments cannot turn an ordinary SpawnWasm into a GUI process.
+  let assert Ok(trap) = run(default, request("SpawnWasm"))
+  assert string.contains(trap, "eyg_window")
+  assert run(deny(default, "window"), spawn) == Ok("Error(\"denied\")")
+  assert run(deny(default, "wasi_exec"), spawn)
+    == Ok("Error(\"WasiExec policy denied spawning this module\")")
+  case envoy.get("EYG_WINDOW") {
+    Ok("1") -> {
+      assert run(deny(default, "spawn_wasm"), spawn)
+        == Ok("Error(\"SpawnWasm policy denied spawning this module\")")
+      let restricted =
+        default
+        |> deny("browser")
+        |> deny("screen_capture")
+        |> deny("screen_input")
+      let code = "
+        let check = match {
+          Ok(v) -> { v }
+          Error(reason) -> { !never(perform Abort(reason)) }
+        }
+        handle Abort((reason, _) -> { reason }, (_) -> {
+          let process = check(" <> spawn <> ")
+          let ready = check(perform ProcessRead({process, fd: 1, until: 10, timeout: 12000, limit: 64}))
+          let _ = check(perform ProcessStop(process))
+          match !string_from_binary(ready) {
+            Ok(text) -> { text }
+            Error(_) -> { \"bad encoding\" }
+          }
+        })"
+      assert run(restricted, code) == Ok("ready")
+    }
+    _ -> {
+      assert run(default, spawn) == Ok("Error(\"Window denied\")")
+    }
+  }
 }

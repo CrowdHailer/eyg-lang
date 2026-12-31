@@ -23,11 +23,14 @@ Compose substitutions. Keep production credentials in a separate, ignored
 Install Go 1.22+ and sandbox-capable Chromium. Debian packages are
 `chromium` and `chromium-sandbox`. Use an ordinary user. On macOS set
 `EYG_CHROMIUM` to the Chrome executable inside the application bundle.
-From `packages/cloud`, build the network proxy and local test gateway.
+From `packages/cloud`, build the [WASI runner](#wasi-commands), network
+proxy and local test gateway.
 
 ```sh
 export EYG_CHROMIUM="$(command -v chromium)"
 test -x "$EYG_CHROMIUM"
+(cd ../wasi_runner && cargo build --locked)
+export EYG_WASI_RUN="$PWD/../wasi_runner/target/debug/eyg-wasi-run"
 mkdir -p build/bin
 (cd ../egress && CGO_ENABLED=0 go build -o ../cloud/build/bin/eyg-egress .)
 (cd ../egress && go build -o ../cloud/build/bin/eyg-fixture ./integration)
@@ -37,14 +40,15 @@ build/bin/eyg-fixture gleam test --target erlang
 gleam run
 ```
 
-To exercise Screen on Linux, install `xvfb` and run these additional steps
-from the same shell. The helper creates isolated displays. Leave the
-permissions unset to continue using headless Chromium.
+To exercise Screen and WASI windows on Linux, install `xvfb` and run these
+additional steps from the same shell after stopping `gleam run`. The helper
+creates isolated displays. Leave all three permissions unset to continue
+using headless Chromium.
 
 ```sh
 (cd ../screen && go test ./... && CGO_ENABLED=0 go build -o ../cloud/build/bin/eyg-screen .)
 export EYG_SCREEN="$PWD/build/bin/eyg-screen"
-export EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1
+export EYG_WINDOW=1 EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1
 build/bin/eyg-fixture gleam test --target erlang
 gleam run
 ```
@@ -53,7 +57,10 @@ The API listens on port 8080 by default. Use `PORT=3000 gleam run` to
 change it. The wrapper runs tests with a local upstream browser proxy,
 checks that private resources were blocked and exits. The tests cover
 the EYG session, file transfers, terminal cancellation and a PNG stored
-in the box. For unrelated work leave `EYG_CHROMIUM` unset and run
+in the box. With all three grants the terminal also runs a
+[WASI panel alongside Chromium](../../dark/screen/alongside.eyg) and tests
+focus changes, typing and screen captures. The test installs the guest in
+the box for you. For unrelated work leave `EYG_CHROMIUM` unset and run
 `gleam test` directly. Set `EYG_BROWSER_ROOT` to the repository root if
 launching outside `packages/cloud`.
 
@@ -67,8 +74,7 @@ Adding `--volumes` deletes the local database and all local bucket contents.
 
 Cloud tests use the same [WASI runner](../wasi_runner/README.md) as the CLI.
 From this directory install it with `cargo install --locked --path ../wasi_runner`.
-For a development build use `(cd ../wasi_runner && cargo build --locked)` and
-`export EYG_WASI_RUN="$PWD/../wasi_runner/target/debug/eyg-wasi-run"`.
+The development build above uses `EYG_WASI_RUN` to select the local binary.
 The Cloud Dockerfile builds a release binary. No Rust toolchain is needed
 in the running container. See the [effect guide](../../guides/wasi_exec.md)
 for loading modules, policy checks and testing locally.

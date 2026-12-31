@@ -323,6 +323,9 @@ See the [complete CLI test](../dark/screen/README.md).
 - On Linux install [eyg-screen](../packages/screen/README.md), set
   `EYG_WINDOW=1` and select a disposable X11 display with
   `EYG_SCREEN_DISPLAY` (for example `:1`).
+- In [Cloud](../packages/cloud/browser.md#running-a-wasi-window), set
+  `EYG_WINDOW=1` on the host and grant `window` in addition to the
+  interactive command gates. The box session supplies a private display.
 
 Window access is independent of Screen capture, Screen input and Browser.
 The guest uses the [`eyg_window` extension](../packages/wasi_runner/README.md#optional-window-for-a-wasi-guest)

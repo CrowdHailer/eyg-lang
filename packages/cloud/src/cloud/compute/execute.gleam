@@ -177,11 +177,16 @@ fn drive(returned, state, policy, root, emit, send) {
       case interface.cast(harness, label, input) {
         Ok(effects.Computer(effect)) ->
           perform_effect(effect, label, state, root, emit)
-        Ok(effects.SpawnWasm(input)) -> {
+        Ok(effects.SpawnWasm(input, window)) -> {
           let response = {
-            use _ <- result.try(effects.authorize_spawn(policy, input, meta))
+            use _ <- result.try(effects.authorize_spawn(
+              policy,
+              input,
+              window,
+              meta,
+            ))
             let check = check_file(policy, state, meta)
-            send(box_session.SpawnWasm(state.blobs, root, input, check))
+            send(box_session.SpawnWasm(state.blobs, root, input, check, window))
           }
           #(Ok(effects.session_result(response)), root)
         }

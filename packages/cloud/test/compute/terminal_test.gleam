@@ -20,6 +20,7 @@ import gleam/string
 import mist
 import pog
 import reki
+import simplifile
 import unixfs/mfs
 
 pub fn can_use_effects_test() {
@@ -497,4 +498,43 @@ fn screen_terminal() {
     |> pog.returning(decode.at([0], decode.int))
     |> pog.execute(context.conn)
   assert markers.rows == [12]
+}
+
+// Run the same program as the direct CLI in a real box. Only the terminal
+// supplies the directory and browser handler. The module bytes come from S3.
+pub fn window_and_browser_test() {
+  let enabled =
+    list.all(
+      [
+        "EYG_BROWSER_FIXTURE",
+        "EYG_WINDOW",
+        "EYG_SCREEN_INPUT",
+        "EYG_SCREEN_CAPTURE",
+      ],
+      fn(name) { envoy.get(name) == Ok("1") },
+    )
+  case enabled {
+    False -> Nil
+    True -> {
+      let context = helpers.context()
+      let box = wasm_fixture.with_module(context, "/project", "window.wasm")
+      let assert Ok(code) = simplifile.read("../../dark/screen/alongside.eyg")
+      let assert Ok(Pointer(id:, sequence: Some(seq))) =
+        compute.attach_terminal(context, box)
+      let assert Ok(actor.Started(data: worker, ..)) =
+        terminal.start_worker(terminal.InitArgs(id), context, helpers.hub())
+      let code =
+        wasm_fixture.load(
+          "window.wasm",
+          string.trim(code) <> "(\"/project\", module)",
+        )
+      let assert Ok(_) =
+        process.call(worker, 10_000, terminal.SubmitCode(_, seq, code))
+      let _ = await_idle(worker, 6000)
+      let assert Ok(history) = storage.terminal_history(context, id)
+      let assert Ok(#(_, terminals.CheckpointCommitted(_, _, result))) =
+        list.last(history)
+      assert result == terminals.Concluded(Ok("Ok({})"))
+    }
+  }
 }

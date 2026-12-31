@@ -184,7 +184,7 @@ jobs:
       - name: Run package tests
         run: |
           if [ "${{matrix.package}}" = cloud ]; then
-            export EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1
+            export EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1 EYG_WINDOW=1
             "$RUNNER_TEMP/eyg-fixture" gleam test
           else
             gleam test

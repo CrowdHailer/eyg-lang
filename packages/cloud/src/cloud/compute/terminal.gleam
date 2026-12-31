@@ -250,13 +250,14 @@ fn run_loop(
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
-                platform.SpawnWasm(input) -> {
+                platform.SpawnWasm(input, window) -> {
                   let request =
                     box_session.SpawnWasm(
                       context.blobs,
                       root,
                       input,
                       wasm.allow_all,
+                      window,
                     )
                   #(
                     Waiting(terminals.SessionCommand(Some(request)), env, k),

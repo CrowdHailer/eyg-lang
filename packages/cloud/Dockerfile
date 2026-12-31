@@ -40,7 +40,7 @@ FROM erlang:28-slim
 WORKDIR /app
 # Keep the Chromium sandbox enabled.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates chromium chromium-sandbox fonts-liberation xvfb \
+    ca-certificates chromium chromium-sandbox fonts-liberation tini xvfb \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -m 1777 /tmp/.X11-unix \
     && useradd --create-home cloud
@@ -52,5 +52,6 @@ COPY --from=browser --chmod=u=rwX,go=rX / /app/browser/
 # Screen input can reach native UI. Keep file pickers and local URLs disabled.
 COPY --chmod=644 packages/cloud/chromium-policy.json /etc/chromium/policies/managed/eyg.json
 USER cloud
-ENTRYPOINT ["/app/entrypoint.sh"]
+# Reap orphaned helpers when a session is cancelled.
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/entrypoint.sh"]
 CMD ["run"]

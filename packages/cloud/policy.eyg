@@ -28,6 +28,7 @@ let pass = (input) -> { Pass(input) }
   // Files a module reads and writes are checked by the gates above.
   wasi_exec: pass,
   spawn_wasm: pass,
+  window: pass,
   process_read: pass,
   process_write: pass,
   process_stop: pass,

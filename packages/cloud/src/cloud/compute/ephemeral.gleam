@@ -385,7 +385,7 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
                   |> loop(context, segment)
                 }
                 platform.Wait(action) -> Waiting(action, env, k)
-                platform.SpawnWasm(input) -> {
+                platform.SpawnWasm(input, window) -> {
                   case box.head(context.storage, context.box_id) {
                     Ok(#(_, _, root)) -> {
                       let check = platform.check_file(context.policy, meta)
@@ -395,6 +395,7 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
                           root,
                           input,
                           check,
+                          window,
                         )
                       Waiting(terminals.SessionCommand(Some(request)), env, k)
                     }

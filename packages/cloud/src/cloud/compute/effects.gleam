@@ -25,7 +25,7 @@ pub type Effect {
   WasiExec(wasi_exec.Input)
   Browser(browser.Command)
   Screen(screen.Command)
-  SpawnWasm(wasi_exec.Input)
+  SpawnWasm(wasi_exec.Input, window: Bool)
   Process(process.Request)
 }
 
@@ -42,7 +42,11 @@ fn extensions() {
       #(touch_grass.map(effect, Process), gate)
     })
   [
-    #(touch_grass.map(spawn_wasm.interface(), SpawnWasm), "spawn_wasm"),
+    #(
+      touch_grass.map(spawn_wasm.interface(), SpawnWasm(_, False)),
+      "spawn_wasm",
+    ),
+    #(touch_grass.map(spawn_wasm.window(), SpawnWasm(_, True)), "window"),
     #(touch_grass.map(touch_grass.wasi_exec(), WasiExec), "wasi_exec"),
     #(touch_grass.map(browser.interface(), Browser), "browser"),
     ..channels
@@ -89,7 +93,8 @@ pub fn session_request(effect: Effect) -> Result(box_session.Request, String) {
       result.map(browser.request(command), box_session.Browser)
     Screen(command) -> screen_request(command)
     Process(action) -> Ok(box_session.Process(action))
-    Computer(_) | WasiExec(_) | SpawnWasm(_) -> Error("Invalid browser request")
+    Computer(_) | WasiExec(_) | SpawnWasm(..) ->
+      Error("Invalid browser request")
   }
 }
 
@@ -126,23 +131,31 @@ pub fn session_result(result: Result(browser.Value, String)) -> browser.Value {
 
 /// A process grant never circumvents the module and directory restrictions
 /// on foreground execution. Secondary gates must permit the exact request.
-pub fn authorize_spawn(gates, input: wasi_exec.Input, meta) {
+pub fn authorize_spawn(gates, input: wasi_exec.Input, window: Bool, meta) {
   use <- bool.guard(
     result.map(mfs.resolve_path([], input.directory), mfs.path_to_string)
       != Ok(input.directory),
     Error("Expected a canonical guest directory"),
   )
-  let value =
-    v.Record(
-      dict.from_list([
-        #("module", v.Binary(input.module)),
-        #("directory", v.String(input.directory)),
-        #("arguments", v.LinkedList(list.map(input.arguments, v.String))),
-        #("stdin", v.Binary(<<>>)),
-      ]),
-    )
-  case policy.decide(gates, "WasiExec", value, meta) {
-    evaluation.Done(policy.Perform(_, checked)) if checked == value -> Ok(Nil)
-    _ -> Error("WasiExec policy denied spawning this module")
+  let fields =
+    dict.from_list([
+      #("module", v.Binary(input.module)),
+      #("directory", v.String(input.directory)),
+      #("arguments", v.LinkedList(list.map(input.arguments, v.String))),
+    ])
+  let allow = fn(label, value) {
+    case policy.decide(gates, label, value, meta) {
+      evaluation.Done(policy.Perform(_, checked)) if checked == value -> Ok(Nil)
+      _ -> Error(label <> " policy denied spawning this module")
+    }
+  }
+  use _ <- result.try(allow(
+    "WasiExec",
+    v.Record(dict.insert(fields, "stdin", v.Binary(<<>>))),
+  ))
+  case window, envoy.get("EYG_WINDOW") {
+    False, _ -> Ok(Nil)
+    True, Ok("1") -> allow("SpawnWasm", v.Record(fields))
+    True, _ -> Error("Window denied")
   }
 }

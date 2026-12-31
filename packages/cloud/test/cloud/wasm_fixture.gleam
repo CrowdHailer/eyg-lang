@@ -6,9 +6,13 @@ import unixfs/mfs
 
 /// A fresh box with an empty directory and the echo command.
 pub fn box(context, directory) {
+  with_module(context, directory, "echo.wasm")
+}
+
+pub fn with_module(context, directory, name) {
   let assert Ok(module) =
-    simplifile.read_bits("../wasi_runner/fixtures/echo.wasm")
-  let assert Ok(bin) = mfs.path("/bin/echo.wasm")
+    simplifile.read_bits("../wasi_runner/fixtures/" <> name)
+  let assert Ok(bin) = mfs.path("/bin/" <> name)
   let assert Ok(path) = mfs.path(directory)
   let assert Ok(stored) =
     storage.run(context, {

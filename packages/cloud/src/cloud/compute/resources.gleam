@@ -61,6 +61,7 @@ pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
     "Browser"
     | "Screen"
     | "SpawnWasm"
+    | "SpawnWindow"
     | "ProcessRead"
     | "ProcessWrite"
     | "ProcessStop" -> {
@@ -77,8 +78,8 @@ pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
         Ok(#(gate, policy.Perform(interface, rewritten))) -> {
           use action <- result.map(interface.decode(rewritten))
           case action {
-            effects.SpawnWasm(guest) ->
-              platform.approved_spawn(gate, guest, meta)
+            effects.SpawnWasm(guest, window) ->
+              platform.approved_spawn(gate, guest, window, meta)
             _ ->
               case effects.session_request(action) {
                 Ok(request) ->

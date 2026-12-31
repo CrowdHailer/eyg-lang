@@ -2,7 +2,7 @@
 %% making a call. Only trusted child processes receive display credentials.
 -module(cloud_session_ffi).
 -behaviour(gen_server).
--export([start/0, start_box/2, close/1, screen/2, browser/2, with_session/1, spawn_guest/5, io/3]).
+-export([start/0, start_box/2, close/1, screen/2, browser/2, with_session/1, spawn_guest/6, io/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -record(state, {key, port, dir, display, browser, pending, guests = #{}, remaining = 200}).
@@ -32,8 +32,8 @@ browser(Pid, Command) ->
     end.
 
 %% Keep the session responsive while the guest is starting or a read blocks.
-spawn_guest(Session, Exe, Args, Module, Respond) ->
-    case call(Session, {guest, Exe, Args, Module, Respond}) of
+spawn_guest(Session, Exe, Args, Module, Window, Respond) ->
+    case call(Session, {guest, Exe, Args, Module, Window, Respond}) of
         {ok, {Id, Pid}} ->
             case cloud_guest_ffi:await_ready(Pid) of
                 {ok, nil} -> {ok, {text, Id}};
@@ -65,8 +65,19 @@ init({Owner, Key}) ->
     {ok, #state{key = Key}, ?IDLE}.
 
 %% The server owns both locks, so crashes also release them.
-reserve(undefined) -> true;
-reserve(Key) -> global:set_lock({{?MODULE, box, Key}, self()}, [node()], 0).
+reserve(undefined) -> claim(limit());
+reserve(Key) ->
+    Lock = {{?MODULE, box, Key}, self()},
+    case global:set_lock(Lock, [node()], 0) of
+        false -> false;
+        true ->
+            %% Capacity refusals must not close unrelated headless guests
+            %% or keep a box locked while the caller handles the error.
+            case claim(limit()) of
+                true -> true;
+                false -> global:del_lock(Lock, [node()]), false
+            end
+    end.
 
 claim(0) -> false;
 claim(N) ->
@@ -78,18 +89,30 @@ limit() ->
         _ -> 0
     end.
 
+display_enabled() -> grants() =/= [] orelse os:getenv("EYG_WINDOW") =:= "1".
+
 grants() ->
     [Arg || {Setting, Arg} <- [{"EYG_SCREEN_CAPTURE", "capture"}, {"EYG_SCREEN_INPUT", "input"}],
             os:getenv(Setting) =:= "1"].
 
 handle_call(_, _, #state{pending = Pending} = State) when Pending =/= undefined ->
     {reply, {error, <<"Display busy">>}, State, 12000};
-handle_call({guest, _, _, _, _}, _, #state{guests = Guests} = State) when map_size(Guests) >= 4 ->
+handle_call({guest, _, _, _, _, _}, _, #state{guests = Guests} = State) when map_size(Guests) >= 4 ->
     {reply, {error, <<"WASI process limit reached">>}, State, ?IDLE};
-handle_call({guest, Exe, Args, Module, Respond}, _, #state{guests = Guests} = State) ->
-    Id = binary:encode_hex(crypto:strong_rand_bytes(16)),
-    Pid = cloud_guest_ffi:start(Exe, [<<"--interactive">> | Args], [], Module, Respond),
-    {reply, {ok, {Id, Pid}}, State#state{guests = Guests#{Id => Pid}}, ?IDLE};
+handle_call({guest, Exe, Args, Module, false, Respond}, _, State) ->
+    start_guest(Exe, Args, [], Module, Respond, State);
+handle_call({guest, Exe, Args, Module, true, Respond} = Request, From, State) ->
+    case {os:getenv("EYG_WINDOW"), State#state.port} of
+        {"1", undefined} -> allocate(Request, From, State);
+        {"1", _} ->
+            %% Only the trusted window adapter gets X credentials. No WASI
+            %% environment, socket or display-wide operations are provided.
+            Env = [{"DISPLAY", State#state.display},
+                   {"XAUTHORITY", filename:join(State#state.dir, "Xauthority")},
+                   {"EYG_SCREEN", os:find_executable(os:getenv("EYG_SCREEN", "eyg-screen"))}],
+            start_guest(Exe, [<<"--window">> | Args], Env, Module, Respond, State);
+        _ -> {reply, {error, <<"Window denied">>}, State, ?IDLE}
+    end;
 handle_call({guest_handle, Id, Remove}, _, #state{guests = Guests} = State) ->
     case maps:find(Id, Guests) of
         {ok, Pid} ->
@@ -100,8 +123,8 @@ handle_call({guest_handle, Id, Remove}, _, #state{guests = Guests} = State) ->
 handle_call(browser, _, #state{browser = Browser} = State) when is_pid(Browser) ->
     {reply, {ok, Browser}, State, ?IDLE};
 handle_call(browser, From, #state{port = undefined} = State) ->
-    case grants() of
-        [] -> start_browser({<<>>, <<>>}, State);
+    case display_enabled() of
+        false -> start_browser({<<>>, <<>>}, State);
         _ -> allocate(browser, From, State)
     end;
 handle_call(browser, _, #state{display = Name, dir = Dir} = State) ->
@@ -114,13 +137,18 @@ handle_call({screen, Line}, From, #state{port = Port, remaining = N} = State) ->
     true = port_command(Port, [Line, <<"\n">>]),
     {noreply, State#state{pending = From, remaining = N - 1}, 12000}.
 
+start_guest(Exe, Args, Env, Module, Respond, #state{guests = Guests} = State) ->
+    Id = binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Pid = cloud_guest_ffi:start(Exe, [<<"--interactive">> | Args], Env, Module, Respond),
+    {reply, {ok, {Id, Pid}}, State#state{guests = Guests#{Id => Pid}}, ?IDLE}.
+
 start_browser(Display, State) ->
     Browser = cloud_browser_ffi:start(Display),
     {reply, {ok, Browser}, State#state{browser = Browser}, ?IDLE}.
 
 allocate(Request, From, #state{key = Key} = State) ->
-    case grants() =/= [] andalso reserve(Key) andalso claim(limit()) of
-        false -> {stop, normal, {error, <<"Display unavailable">>}, State};
+    case display_enabled() andalso reserve(Key) of
+        false -> {reply, {error, <<"Display unavailable">>}, State, ?IDLE};
         true ->
             try open_display() of
                 {Port, Dir} ->
