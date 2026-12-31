@@ -14,20 +14,28 @@ import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/dict.{type Dict}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import touch_grass/file_system
 import touch_grass/interface
 import touch_grass/source
 
-/// Require a user-supplied gate in the named field or
-/// expose the effect without a user-supplied gate.
+/// Select the policy function that controls a host effect.
 pub type Rule {
   PolicyField(String)
+  /// Route one tag to its own gate and all other tags to a second gate.
+  /// A gate cannot rewrite a request into the other group.
+  ByVariant(tag: String, matching: String, other: String)
   Unchecked
 }
 
 pub type Condition(meta) {
   Gated(state.Value(meta))
+  VariantGates(
+    tag: String,
+    matching: Option(state.Value(meta)),
+    other: Option(state.Value(meta)),
+  )
   Unrestricted
 }
 
@@ -67,25 +75,23 @@ pub fn match_rules(
 }
 
 pub fn type_(rules: List(#(interface.Interface(_, _), Rule))) {
-  let fields =
-    list.filter_map(rules, fn(rule) {
-      let #(interface, rule) = rule
-      case rule {
-        PolicyField(field) ->
-          Ok(#(
-            field,
-            t.Fun(
-              interface.lift_type,
-              t.Empty,
-              t.union([
-                #("Pass", interface.lift_type),
-                #("Mock", interface.lower_type),
-              ]),
-            ),
-          ))
-        Unchecked -> Error(Nil)
-      }
-    })
+  let fields = {
+    use #(interface, rule) <- list.flat_map(rules)
+    let gate =
+      t.Fun(
+        interface.lift_type,
+        t.Empty,
+        t.union([
+          #("Pass", interface.lift_type),
+          #("Mock", interface.lower_type),
+        ]),
+      )
+    case rule {
+      PolicyField(field) -> [#(field, gate)]
+      ByVariant(_, matching, other) -> [#(matching, gate), #(other, gate)]
+      Unchecked -> []
+    }
+  }
   t.record(fields)
 }
 
@@ -140,21 +146,26 @@ pub fn decode_policy(
   rules: List(#(interface.Interface(_, _), Rule)),
   value: state.Value(_),
 ) {
-  use fields <- result.map(
-    list.try_map(rules, fn(rule) {
-      let #(interface, rule) = rule
-      let name = interface.name
-      case rule {
-        PolicyField(field) ->
-          case cast.field(field, Ok, value) {
-            Ok(gate) -> Ok(#(name, Interface(interface, Gated(gate))))
-            Error(reason) -> Error(reason)
-          }
-        Unchecked -> Ok(#(name, Interface(interface, Unrestricted)))
+  use policy, #(interface, rule) <- list.try_fold(rules, dict.new())
+  let add = fn(condition) {
+    Ok(dict.insert(policy, interface.name, Interface(interface, condition)))
+  }
+  case rule {
+    PolicyField(field) -> {
+      use gate <- result.try(cast.field(field, Ok, value))
+      add(Gated(gate))
+    }
+    ByVariant(tag, matching, other) -> {
+      use fields <- result.try(cast.as_record(value))
+      let matching = option.from_result(dict.get(fields, matching))
+      let other = option.from_result(dict.get(fields, other))
+      case matching, other {
+        None, None -> Ok(policy)
+        _, _ -> add(VariantGates(tag, matching, other))
       }
-    }),
-  )
-  dict.from_list(fields)
+    }
+    Unchecked -> add(Unrestricted)
+  }
 }
 
 /// The decision of running a policy function.
@@ -249,11 +260,27 @@ pub fn decide(
   meta: meta,
 ) -> evaluation.Evaluation(Action(meta, eff), state.Value(meta), meta) {
   case dict.get(policy, label) {
-    Ok(Interface(interface, Gated(gate))) -> {
-      use returned <- evaluation.map(
-        evaluation.await(expression.call(gate, [#(input, meta)])),
-      )
-      action_from_outcome(returned, interface, meta)
+    Ok(Interface(interface, Gated(gate))) ->
+      apply_gate(gate, interface, input, meta)
+    Ok(Interface(interface, VariantGates(tag, matching, other))) -> {
+      let selected = case input {
+        v.Tagged(name, _) if name == tag -> matching
+        v.Tagged(_, _) -> other
+        _ -> None
+      }
+      case selected {
+        None -> evaluation.Done(Unavailable)
+        Some(gate) -> {
+          use action <- evaluation.map(apply_gate(gate, interface, input, meta))
+          case input, action {
+            v.Tagged(before, _), Perform(_, v.Tagged(after, _))
+              if { before == tag } == { after == tag }
+            -> action
+            _, Perform(..) -> Unavailable
+            _, _ -> action
+          }
+        }
+      }
     }
     Ok(Interface(interface, Unrestricted)) ->
       evaluation.Done(Perform(interface, input))
@@ -262,7 +289,10 @@ pub fn decide(
   }
 }
 
-fn action_from_outcome(returned, interface, meta) {
+fn apply_gate(gate, interface, input, meta) {
+  use returned <- evaluation.map(
+    evaluation.await(expression.call(gate, [#(input, meta)])),
+  )
   case returned {
     Ok(value) ->
       case decision_from_value(value) {
