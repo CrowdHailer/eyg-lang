@@ -1,0 +1,141 @@
+// A minimal Solid-style observer. Track and Changed are handled here in EYG.
+let read = (cell) -> {
+  let _ = perform Track(cell.id)
+  cell.value
+}
+
+let write = (cell, value) -> {
+  match !equal(cell.value, value) {
+    True(_) -> { cell }
+    False(_) -> {
+      let _ = perform Changed(cell.id)
+      {value, ..cell}
+    }
+  }
+}
+
+let observe = (render, state) -> {
+  handle Track((id, resume, deps) -> {
+    resume({})([id, ..deps])
+  }, (_) -> {
+    let view = render(state)
+    let _ = perform Draw(view)
+    let finish = (deps) -> { deps }
+    finish
+  })([])
+}
+
+// Multiple writes in one batch invalidate the observer at most once.
+let batch = (deps, change) -> {
+  handle Changed((id, resume, dirty) -> {
+    let dirty = !list_fold(deps, dirty, (dep, was_dirty) -> {
+      match !equal(id, dep) {
+        True(_) -> { True({}) }
+        False(_) -> { was_dirty }
+      }
+    })
+    resume({})(dirty)
+  }, (_) -> {
+    let state = change({})
+    let finish = (dirty) -> { {state, dirty} }
+    finish
+  })(False({}))
+}
+
+let render = (state) -> {
+  let line = read(state.line)
+  let ticks = read(state.ticks)
+  let data = match read(state.visible) {
+    True(_) -> { read(state.data) }
+    False(_) -> { Hidden({}) }
+  }
+  {line, ticks, data}
+}
+
+let commit = (state, ref, value) -> {
+  match !equal(state.data.value, Pending(ref)) {
+    True(_) -> { {data: write(state.data, value), ..state} }
+    False(_) -> { state }
+  }
+}
+
+let resource = (request, state, code) -> {
+  match !equal(code, "r") {
+    True(_) -> {
+      let _ = match state.data.value {
+        Pending(ref) -> { perform Stop(ref) }
+        | (_) -> { {} }
+      }
+      let ref = perform Start((_) -> { Fetched(perform Fetch(request)) })
+      {data: write(state.data, Pending(ref)), ..state}
+    }
+    False(_) -> {
+      match !equal(code, "c") {
+        True(_) -> {
+          match state.data.value {
+            Pending(ref) -> {
+              let _ = perform Stop(ref)
+              {data: write(state.data, Cancelled({})), ..state}
+            }
+            | (_) -> { state }
+          }
+        }
+        False(_) -> { state }
+      }
+    }
+  }
+}
+
+let clock = (_) -> { Tick(perform Sleep(1000)) }
+
+let change = (request, event, state) -> {
+  match event {
+    Reply({ref, result}) -> {
+      match result {
+        Fetched(reply) -> { commit(state, ref, Complete(reply)) }
+        Tick(_) -> {
+          let _ = perform Start(clock)
+          {ticks: write(state.ticks, !int_add(state.ticks.value, 1)), ..state}
+        }
+      }
+    }
+    Down({ref, reason}) -> { commit(state, ref, Failed(reason)) }
+    Key(code) -> {
+      match !equal(code, "v") {
+        True(_) -> {
+          let show = !equal(state.visible.value, False({}))
+          {visible: write(state.visible, show), ..state}
+        }
+        False(_) -> {
+          match !equal(code, "j") {
+            True(_) -> { {line: write(state.line, !int_add(state.line.value, 1)), ..state} }
+            False(_) -> { resource(request, state, code) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let run = (request) -> {
+  let _ = perform Start(clock)
+  let initial = {
+    line: {id: Line({}), value: 1},
+    ticks: {id: Ticks({}), value: 0},
+    visible: {id: Visible({}), value: True({})},
+    data: {id: Data({}), value: Idle({})}
+  }
+  let loop = !fix((self, previous, deps) -> {
+    let events = perform Ready({})
+    let {state, dirty} = batch(deps, (_) -> {
+      !list_fold(events, previous, change(request))
+    })
+    match dirty {
+      True(_) -> { self(state, observe(render, state)) }
+      False(_) -> { self(state, deps) }
+    }
+  })
+  loop(initial, observe(render, initial))
+}
+
+{run}

@@ -121,6 +121,30 @@ pub fn slash_switches_to_the_shell_and_back_test() {
   assert app.commands == None
 }
 
+pub fn terminal_frame_routes_events_to_eyg_until_cancelled_test() {
+  let #(app, _) = keys(new(), ["/", "s", "h", "enter"])
+  let code =
+    "let loop = !fix((self, text) -> {
+      match perform TerminalFrame([text]) {
+        Key(key) -> { self(key) }
+        Paste(paste) -> { self(paste) }
+        Resize(size) -> { self(!int_to_string(size.width)) }
+      }
+    })
+    loop(\"start\")"
+  let assert #(app, []) = input(app, backend.Paste(code))
+  let assert #(app, []) = keys(app, ["enter", "/"])
+  assert screen_text(app, 40, 2) == "/\n"
+  let assert #(app, []) = input(app, backend.Paste("hello"))
+  assert screen_text(app, 40, 2) == "hello\n"
+  let assert #(app, []) = input(app, backend.Resize(35, 2))
+  assert screen_text(app, 35, 2) == "35\n"
+  let assert #(app, []) = keys(app, ["esc"])
+  assert string.contains(screen_text(app, 40, 8), "Cancelled")
+  let assert #(app, []) = keys(app, ["/"])
+  let assert Some(_) = app.commands
+}
+
 pub fn escape_closes_the_commands_test() {
   let #(app, _) = keys(new(), ["/", "esc"])
   assert app.commands == None

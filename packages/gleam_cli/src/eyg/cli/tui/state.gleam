@@ -3,6 +3,7 @@ import etui/style
 import etui/widgets/input
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/cli/tui/files
+import eyg/cli/tui/frame
 import eyg/cli/tui/references
 import eyg/hub/cache
 import eyg/interpreter/block
@@ -84,6 +85,7 @@ pub type Mode {
 /// Same as repl.Run(meta) except when finished it always moves to history.
 pub type Active {
   Handling(task_id: Int, label: String, lift: execute.Value)
+  Presenting(rows: List(String))
   Blocked(dep: cache.Dependency)
 }
 
@@ -186,6 +188,7 @@ pub fn repl_context(
 fn effect_types() {
   [
     #(abort.label, #(abort.lift(), abort.lower())),
+    #(frame.label, #(frame.lift(), frame.lower())),
     ..interface.types(computer.effects())
   ]
 }
@@ -238,6 +241,13 @@ fn transition(state: State, event: Event) {
     ->
       history.Aborted("Cancelled")
       |> finish_run(state.scope, occured, state)
+    Running(Presenting(_), env, k, occured), Input(input) ->
+      case frame.event(input) {
+        // Frames and keystrokes are transient. Do not retain an entire session
+        // in the effect history of a long-running application.
+        Some(event) -> loop(block.resume(event, env, k), state, occured)
+        None -> #(state, [])
+      }
     Running(..), Input(_) -> #(state, [])
     Running(Handling(task_id:, label:, lift:), env, k, occured),
       Task(EffectHandled(id, value))
@@ -541,6 +551,18 @@ fn loop(
   case return {
     Ok(#(value, scope)) ->
       finish_run(history.Success(value), scope, occured, state)
+    Error(#(break.UnhandledEffect(label, lift), location, env, k))
+      if label == frame.label
+    ->
+      case frame.decode(lift) {
+        Ok(rows) -> {
+          let mode = Running(Presenting(rows), env, k, occured)
+          #(State(..state, mode:), [])
+        }
+        Error(reason) ->
+          history.Exception(#(reason, location, env, k))
+          |> finish_run(state.scope, occured, state)
+      }
     Error(#(break.UnhandledEffect("Abort", lift), location, env, k)) ->
       case abort.decode(lift) {
         Ok(message) ->

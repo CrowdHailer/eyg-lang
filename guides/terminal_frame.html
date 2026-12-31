@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TerminalFrame · A terminal UI in pure EYG</title>
+<style>
+  :root {
+    --paper:#f7f6eb; --ink:#132f27; --muted:#4e6259; --line:#bec9b9;
+    --green:#226646; --lime:#c8f585; --amber:#ff854e; --night:#102c24;
+    --mono:'Ubuntu Mono','Liberation Mono',Consolas,monospace;
+    --sans:'Liberation Sans',Arial,sans-serif;
+    --unit:min(1vw,1.78vh,19px);
+    --small:clamp(14px,calc(1.24 * var(--unit)),22px);
+    --body:clamp(18px,calc(1.72 * var(--unit)),32px);
+  }
+  * {box-sizing:border-box}
+  body {margin:0;background:var(--paper);color:var(--ink);font:var(--body)/1.4 var(--sans)}
+  body,button {text-rendering:optimizeLegibility}
+  h1,h2,h3,p,pre,figure,dl,dd {margin:0}
+  button,a {color:inherit;font:inherit;touch-action:manipulation}
+  button {background:none;border:0;cursor:pointer;padding:0}
+  button:disabled {opacity:.33;cursor:default}
+  a {text-underline-offset:4px}
+  button,a,input {accent-color:var(--green)}
+  :focus-visible {outline:3px solid #e15d23;outline-offset:4px}
+  pre,code,kbd,.mono {font-family:var(--mono)}
+  code {font-size:1.02em}
+  p code,dd code {color:var(--green);font-weight:bold}
+  svg {display:block;flex:none}
+  .icon {width:1.25em;height:1.25em;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+  .defs {position:absolute;width:0;height:0;overflow:hidden}
+  .deck {width:min(90%,1680px);margin:auto;height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+  header,footer,.tools,.brand,.actions,.pill,.window-bar,.keybar,.counter,.keygroup {display:flex;align-items:center}
+  header,footer {justify-content:space-between;gap:1em;font-size:var(--small);padding:clamp(12px,2.4vh,34px) 0}
+  header {border-bottom:1px solid var(--line)}
+  .brand {font-weight:800;font-size:1.48em;letter-spacing:-.045em;gap:.35em}
+  .brand svg {width:1.65em;height:1.33em}
+  .brand span {font:normal .72em var(--mono);letter-spacing:0;border-left:1px solid var(--line);padding-left:1em;margin-left:.5em}
+  .tools,.actions,.keybar,.keygroup {gap:.65em}
+  .tools button,.circle,.key,.pill {display:inline-flex;align-items:center;justify-content:center;gap:.52em;border-radius:99px;min-height:2.55em;font-weight:600;transition:background .15s,color .15s}
+  .tools button {padding:0 .8em}
+  .tools button:last-child {width:2.6em;padding:0}
+  .circle {width:2.8em;height:2.8em;border:1px solid var(--ink)}
+  .pill {font-size:var(--small);min-height:2.85em;padding:.5em 1.25em;text-decoration:none;border:1px solid currentColor}
+  .dark {background:var(--ink);color:var(--paper);border-color:var(--ink)}
+  .tools button:hover,.circle:not(:disabled):hover,.key:hover,.pill:hover {background:var(--lime);color:var(--ink)}
+  .pill.dark:hover {border-color:var(--ink)}
+  footer {border-top:1px solid var(--line);gap:2em}
+  .counter {gap:.6em;font:1.12em var(--mono);white-space:nowrap}
+  .counter b {font-weight:700}
+  .counter i {color:var(--green);opacity:.55;font-style:normal}
+  #progress {display:flex;gap:6px;flex:1;align-items:center;max-width:36em;margin-right:auto}
+  #progress button {flex:1;height:32px;display:grid;align-items:center}
+  #progress button::before {content:'';display:block;height:4px;background:var(--line);border-radius:3px}
+  #progress .past::before {background:var(--green)}
+  #progress [aria-current]::before,#progress button:hover::before {background:#ec6a30;height:6px}
+  main {overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+  .slide {min-height:100%;padding:calc(2.3 * var(--unit)) .4%;display:flex;flex-direction:column;justify-content:center;gap:calc(2.55 * var(--unit))}
+  [hidden] {display:none!important}
+  .slide:not([hidden]) {animation:enter .24s ease-out}
+  @keyframes enter {from {opacity:.3;transform:translateY(5px)} to {opacity:1;transform:none}}
+  @media(prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+  .eyebrow,.tag,.window-bar,.label {font:700 var(--small)/1.2 var(--mono);letter-spacing:.07em;text-transform:uppercase}
+  .eyebrow {color:var(--green);display:flex;gap:.65em;align-items:center;margin-bottom:1em}
+  .eyebrow::before {content:'';width:.64em;height:.64em;background:var(--amber);border:1.5px solid var(--ink);transform:rotate(12deg)}
+  h1,h2,h3 {font-weight:700;letter-spacing:-.055em;line-height:1.03;text-wrap:balance}
+  h1 {font-size:clamp(56px,calc(7.3 * var(--unit)),148px);letter-spacing:-.062em;line-height:.99}
+  h2 {font-size:clamp(35px,calc(4.45 * var(--unit)),82px)}
+  h3 {font-size:1.32em;letter-spacing:-.035em}
+  h1 em,h2 em {font-family:'Liberation Serif',Georgia,serif;color:var(--green);font-weight:normal;letter-spacing:-.06em}
+  .lead {font-size:1.06em;line-height:1.45;color:var(--muted);max-width:34em;text-wrap:pretty}
+  .split {display:grid;grid-template-columns:1fr 1fr;gap:calc(5 * var(--unit));align-items:center}
+  .split>* {min-width:0}
+  .copy {display:flex;flex-direction:column;align-items:flex-start;gap:1em}
+  .copy p {color:var(--muted)}
+  .actions {flex-wrap:wrap}
+  .hero {grid-template-columns:1fr 1.12fr;gap:1%}
+  .hero .lead {max-width:22em;margin-top:.42em}
+  .hero .actions {margin-top:.28em}
+  .hero-art {width:100%;max-height:68vh;overflow:visible}
+  .window {background:var(--night);border-radius:16px;color:#f7faef;min-width:0;overflow:hidden;border:1px solid #16382d;box-shadow:0 5px 0 #132f2720}
+  .window-bar {font-weight:normal;letter-spacing:.025em;text-transform:none;gap:.6em;justify-content:space-between;color:#c4d7c9;background:#1a3b31;border-bottom:1px solid #416254;padding:.8em 1.2em}
+  .window-bar::before {content:'>';font-weight:bold;color:var(--lime)}
+  .window-bar span:first-child {margin-right:auto;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .window-bar button {color:var(--lime);display:flex;align-items:center;gap:.35em;white-space:nowrap}
+  .window-bar button:hover {text-decoration:underline}
+  .window pre {padding:1.2em;overflow:auto;scrollbar-color:#779586 var(--night);line-height:1.36;font-size:clamp(16px,calc(1.68 * var(--unit)),32px)}
+  .kw {color:#ffa87f}.str {color:#c8f585}.builtin {color:#8adddf}.num {color:#ffc989}.variant {color:#ffdf99}
+  .spec {grid-template-columns:1.05fr .95fr;gap:5%}
+  .spec .window {width:100%}
+  .spec .window pre {font-size:clamp(16px,calc(1.8 * var(--unit)),35px);padding:1em}
+  .spec dd {color:var(--muted);font-size:.91em;margin-top:.18em}
+  .spec .copy {gap:.8em}
+  .spec dt {font:700 1.07em var(--mono);color:var(--green)}
+  .spec dl>div {padding:.65em 0;border-bottom:1px solid var(--line)}
+  .spec dl>div:last-child {border-bottom:0}
+  .tag {color:var(--green)}
+  .note {padding:.8em 1em;border-left:4px solid var(--green);background:#e7efd9;font-size:.92em}
+  .trace {background:var(--night);color:var(--paper);border-radius:16px;padding:.6em 1.4em;margin:0;list-style:none;counter-reset:steps}
+  .step {--actor:var(--lime);display:grid;grid-template-columns:2em 4em 34% 1fr;align-items:center;gap:.85em;padding:.57em 0;font-size:.92em;counter-increment:steps;line-height:1.28}
+  .step+.step {border-top:1px dashed #547363}
+  .step::before {content:counter(steps);background:var(--actor);color:var(--ink);display:grid;place-content:center;font:700 1em var(--mono);width:1.7em;height:1.7em;border-radius:50%}
+  .step.host {--actor:#ffb182}
+  .step b,.step code {font-family:var(--mono);color:var(--actor)}
+  .step p {color:#e3eae0}
+  .compare {width:100%;border-collapse:collapse;text-align:left;table-layout:fixed;font-size:.92em;line-height:1.34}
+  .compare th,.compare td {border-bottom:1px solid var(--line);padding:.53em .9em .53em 0;vertical-align:top}
+  .compare th:first-child {width:16%;font-family:var(--mono)}
+  .compare td:last-child,.compare th:last-child {background:#e6f2d8;padding-left:1em}
+  .compare thead th {font-size:1.16em}
+  .compare thead th:last-child {background:var(--lime);border-radius:10px 10px 0 0}
+  .compare thead code {display:block;font-size:.82em;margin-top:.32em;color:var(--green);font-weight:400}
+  .compare td {color:#2c473c}
+  .sub {font-size:.85em;color:var(--muted)}
+  .demo {grid-template-columns: .8fr 1.2fr;gap:6%}
+  .demo h2,.code-slide h2 {font-size:clamp(36px,calc(4.18 * var(--unit)),79px)}
+  .demo .window {border-radius:18px;position:relative}
+  .keybar {justify-content:space-between;padding:1em;font-size:var(--small);border-top:1px solid #446456}
+  .key {color:var(--ink);background:var(--paper);min-width:2.6em;min-height:2.3em;border-radius:7px;font:bold 1.05em var(--mono);box-shadow:0 3px 0 #91a997}
+  .key:active {transform:translateY(2px);box-shadow:none}
+  #again {color:var(--lime);display:inline-flex;align-items:center;gap:.4em}
+  #again:hover {text-decoration:underline}
+  #preview {font-size:clamp(14px,calc(1.57 * var(--unit)),30px);line-height:1.45;height:calc(12 * 1.45em + 2.4em);overflow:hidden;white-space:pre}
+  #preview strong {color:var(--lime)}
+  #preview.returned {color:var(--lime)}
+  .live {color:var(--lime);font:normal .86em var(--mono);white-space:nowrap}
+  #feedback {font-size:.8em;color:#a53c17}
+  .code-slide {display:grid;grid-template-columns:31fr 63fr;gap:5%;align-items:center}
+  .code-slide pre {font-size:clamp(13px,calc(1.41 * var(--unit)),28px);line-height:1.28;padding:1em}
+  .source-note {font-size:.87em}
+  .line-stack {width:100%;font:var(--small) var(--mono);color:var(--muted)}
+  .line-stack div {padding:.55em .7em;border-bottom:1px solid var(--line);display:grid;grid-template-columns:5.2em 1fr;gap:.3em}
+  .line-stack .current {background:var(--lime);color:var(--ink);font-weight:bold}
+  .line-stack b {font-weight:normal}
+  .finish {grid-template-columns:36fr 64fr;gap:4%}
+  .finish .window pre {font-size:clamp(14px,calc(1.49 * var(--unit)),29px);line-height:1.25;padding:1em}
+  .command {display:flex;justify-content:space-between;align-items:center;gap:.7em;background:#e3f1d6;border:1px solid #a4bd9c;border-radius:10px;padding:.9em 1em;width:100%;font-size:.94em}
+  .command code {overflow-wrap:anywhere}
+  .command button {flex:none;display:flex;align-items:center;gap:.3em;font:700 var(--small) var(--mono)}
+  kbd {font-size:.92em;background:#fffdf4;box-shadow:0 1px 0 var(--line);border:1px solid var(--line);border-radius:5px;padding:.03em .32em;white-space:nowrap;color:var(--ink)}
+  dialog {background:var(--paper);color:var(--ink);border:0;border-radius:18px;box-shadow:0 12px 50px #102c2450;width:min(92vw,650px);padding:1.3em;max-height:88dvh;font-size:clamp(16px,1.5vw,22px)}
+  dialog::backdrop {background:#071d18b8}
+  .dialog-head {display:flex;align-items:center;justify-content:space-between;gap:1em;margin-bottom:.8em}
+  .dialog-head button {display:flex;align-items:center;padding:.34em}
+  #contents nav {display:grid}
+  #contents nav button {display:flex;text-align:left;align-items:center;gap:1em;border-top:1px solid var(--line);padding:.52em .4em}
+  #contents nav span {font:1em var(--mono);color:var(--green)}
+  #contents nav button:hover,#contents nav button[aria-current] {background:#def1c9}
+  #contents .sub {margin:.85em 0 0}
+  #source {width:min(96vw,930px)}
+  #source pre {font-size:clamp(14px,1.38vw,22px);max-height:60vh;overscroll-behavior:contain}
+  #source .actions {margin-top:1em}
+  @media screen and (min-width:871px) and (min-aspect-ratio:11/10) {
+    .slide:not(:first-child) {
+      --unit:min(.98vw,1.61vh,18px);
+      font-size:clamp(16px,calc(1.72 * var(--unit)),32px);
+      gap:calc(2 * var(--unit));padding-block:calc(1.55 * var(--unit));
+    }
+  }
+  @media(max-width:870px), (max-aspect-ratio: 11/10) {
+    .deck {width:90%}
+    .slide {padding:4vh 1%;gap:26px}
+    .split,.code-slide {grid-template-columns:minmax(0,1fr);gap:1.35em}
+    .hero-art {width:min(92%,500px);margin:auto;max-height:40vh}
+    .hero .lead {margin:0;max-width:30em}
+    .copy {gap:.8em}
+    h1 {font-size:clamp(46px,10vw,86px)}
+    .compare {font-size:.89em}
+    .code-slide pre {font-size:clamp(14px,2.55vw,20px)}
+    .trace {padding:.5em 1em}
+    .step {grid-template-columns:1.8em 3em 1fr;gap:.25em .5em}
+    .step p {grid-column:2/-1}
+    .line-stack {max-width:380px}
+    .eyebrow {margin-bottom:.7em}
+    .lead {font-size:1em}
+    header,footer {padding:12px 0}
+    footer {gap:1em}
+  }
+  @media(max-width:620px) {
+    .tools button {padding:0 .3em}
+    .brand span {font-size:.7em;margin-left:.25em;padding-left:.7em}
+    .tools {gap:.3em}
+    footer .pill {padding:.5em .8em}
+    .counter {gap:.4em}
+    #progress {gap:3px}
+    .step {font-size:.85em}
+    .step code {overflow-wrap:anywhere}
+    .compare {font-size:.84em}
+    .compare th,.compare td {padding:.7em .5em .7em 0;overflow-wrap:anywhere}
+    .compare thead th {font-size:1.04em}
+    .compare th:first-child {width:18%;font-size:.92em}
+    .compare td:last-child,.compare th:last-child {padding-left:.6em}
+    .spec .window pre {font-size:clamp(14px,4vw,20px)}
+    .window pre {padding:.9em}
+    .code-slide pre,.finish .window pre {white-space:pre-wrap;overflow-wrap:anywhere}
+    #preview {font-size:15px}
+    .command {flex-wrap:wrap}
+    .keybar {gap:.4em}
+    .keygroup {gap:.5em}
+  }
+  @media(max-width:410px) {
+    .tools button span {display:none}
+    .tools button {width:2.4em}
+    #progress {display:none}
+    .live {font-size:.78em}
+    .slide {padding:3vh 1%}
+    .hero-art {max-height:32vh}
+    .keybar {padding:1em .8em}
+  }
+  @page {size: 16in 9in;margin:0}
+  @media print {
+    :root {--unit:15px}
+    * {print-color-adjust:exact;animation:none!important}
+    .deck,main {display:block;height:auto;overflow:visible}
+    header,footer,dialog,button,.actions,.keybar,.window-bar button {display:none!important}
+    .slide,.slide[hidden] {display:flex!important;height:9in;break-after:page;padding:0}
+    .slide:last-child {break-after:avoid}
+    .hero-art {max-height:7in}
+    .window {box-shadow:none}
+  }
+</style>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="right" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4m-4 12h4v-4M8 20H4v-4"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8z" fill="currentColor"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></symbol>
+  <symbol id="restart" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 2 8"/></symbol>
+</svg>
+<div class="deck">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 51 40" aria-hidden="true"><g stroke="#132f27" stroke-width="2.6" stroke-linejoin="round">
+        <path fill="#c8f585" d="M3 24Q6 10 24 13Q40 17 48 7Q47 35 24 36Q6 38 3 24Z"/>
+        <path fill="#5cac65" d="M41 12Q28 11 29 2Q39 2 41 12Z"/>
+        <circle cx="16" cy="24" r="2"/><circle cx="28" cy="23" r="2"/>
+      </g></svg>
+      EYG <span>TerminalFrame</span>
+    </div>
+    <div class="tools">
+      <button id="menu" aria-label="Choose a slide" title="Slide index (M)"><svg class="icon"><use href="#grid"/></svg><span>Slides</span></button>
+      <button id="fullscreen" aria-label="Toggle fullscreen" title="Fullscreen (F)"><svg class="icon"><use href="#expand"/></svg></button>
+    </div>
+  </header>
+  <main aria-label="Presentation slides">
+    <section class="slide" data-title="A terminal UI in pure EYG">
+      <div class="split hero">
+        <div class="copy">
+          <div><div class="eyebrow">The structural shell</div>
+            <h1>A terminal UI<br>in <em>pure EYG.</em></h1></div>
+          <p class="lead">Build a file viewer that takes over the screen, responds to keys and returns the line where you stopped.</p>
+          <div class="actions"><button class="pill dark" data-go="5"><svg class="icon"><use href="#play"/></svg>Try the viewer</button><button class="pill" data-source>View EYG code</button></div>
+        </div>
+        <svg class="hero-art" viewBox="0 0 620 520" role="img" aria-label="Illustrated desktop terminal with a leafy sprout and the expression @lib.tui({}) on its screen">
+          <defs>
+            <pattern id="dots" patternUnits="userSpaceOnUse" width="9" height="9"><circle cx="2" cy="2" r="1.2" fill="#215039"/></pattern>
+            <pattern id="scan" patternUnits="userSpaceOnUse" width="8" height="5"><rect width="8" height="1" fill="#c4f48a" opacity=".08"/></pattern>
+            <pattern id="keys" patternUnits="userSpaceOnUse" width="24" height="13"><rect x="1" y="1" width="20" height="10" rx="2" fill="#f8f7e9" stroke="#132f27" stroke-width="2"/></pattern>
+            <path id="spark" d="M0-23Q1-2 16 0Q1 2 0 23Q-1 2-16 0Q-1-2 0-23Z"/>
+          </defs>
+          <circle cx="322" cy="256" r="231" fill="#cff28d"/>
+          <path d="M102 172a234 234 0 0 0 196 315h166V227Z" fill="url(#dots)" opacity=".44"/>
+          <ellipse cx="326" cy="452" rx="249" ry="32" fill="url(#dots)"/>
+          <g fill="none" stroke="#132f27" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.5">
+            <path d="M451 354c125-15 150 32 103 55-26 13-49-17-20-29 50-20 55 71-26 70h-82" stroke-width="9"/>
+            <path d="M451 354c125-15 150 32 103 55-26 13-49-17-20-29 50-20 55 71-26 70h-82" stroke="#839f83" stroke-width="2"/>
+            <path d="M280 108q10-45 42-62" stroke-width="7"/>
+            <path fill="#2d8654" d="M287 86Q228 88 211 34Q283 30 287 86Z"/>
+            <path d="m239 53 48 33" stroke-width="3"/>
+            <path fill="#89cf60" d="M297 66Q304 9 385 12Q360 69 297 66Z"/>
+            <path d="m298 65 53-37" stroke-width="3"/>
+            <path fill="#729572" d="m177 358 303-9v48l-32 23H177Z"/>
+            <rect x="158" y="361" width="297" height="60" rx="10" fill="#dbe0bc"/>
+            <rect x="151" y="94" width="364" height="293" rx="30" fill="#85a483"/>
+            <path d="M412 95h76q24 0 27 32h-80Z" fill="#dce4bd"/>
+            <path d="M453 125h62v227q0 35-32 35h-60Z" fill="url(#dots)" opacity=".62"/>
+            <rect x="122" y="94" width="342" height="293" rx="27" fill="#fbf4da"/>
+            <path d="M123 344v16q0 26 27 26h287q26 0 26-26v-16" fill="#dfdfb9" stroke="none"/>
+            <path fill="#88a281" d="M151 147q0-22 22-23c64-5 167-5 238 0q24 1 24 23v149q0 19-22 22c-70 6-176 6-240 0q-22-2-22-22Z"/>
+            <path fill="#102e25" d="M164 154q1-15 16-16c63-6 162-6 223-1q18 1 19 19v131q-1 15-18 17c-66 6-161 6-225 0q-15-1-15-18Z"/>
+            <rect x="168" y="140" width="250" height="161" rx="20" fill="url(#scan)" stroke="none"/>
+            <path d="M177 176v-14q0-12 13-13l52-1" stroke="#426455" stroke-width="5"/>
+            <path d="M474 154h29m-29 12h29m-29 12h29m-29 12h29m-29 12h29m-29 12h29"/>
+            <path d="M164 340v19m11-19v19m11-19v19m11-19v19m11-19v19m11-19v19"/>
+            <path d="M339 349h56" stroke-width="8"/><circle cx="421" cy="349" r="9" fill="#ff854e"/>
+            <path d="m103 410 322-1 49 37v16l-401 1v-16Z" fill="#779774"/>
+            <path d="m103 406 322-1 49 42H73Z" fill="#f4f0d1"/>
+            <g transform="matrix(1 0 -.47 .67 113 410)">
+              <rect width="313" height="39" fill="url(#keys)" stroke="none"/>
+              <rect x="99" y="27" width="121" height="10" rx="3" fill="#e1e8bf" stroke-width="2"/>
+              <rect x="289" y="14" width="33" height="10" rx="2" fill="#ff854e" stroke-width="2"/>
+            </g>
+            <use href="#spark" transform="translate(91 115) scale(1.3)" fill="#ff8e56" stroke-width="2.5"/>
+            <use href="#spark" transform="translate(560 274) scale(1.3)" fill="#f7f6eb" stroke-width="2.5"/>
+            <use href="#spark" transform="translate(539 239) scale(.64)" fill="#132f27"/>
+            <path d="m520 87 23-24m-6 44 34-9M504 70l8-27"/>
+          </g>
+          <g font-family="Ubuntu Mono,monospace" font-size="25" font-weight="bold" fill="#c8f585">
+            <text x="186" y="209" textLength="208" lengthAdjust="spacingAndGlyphs"><tspan fill="#ff955d">&gt; </tspan>@lib.tui({})</text>
+            <rect x="188" y="228" width="13" height="22"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+    <section class="slide" data-title="The TerminalFrame interface" hidden>
+      <div><div class="eyebrow">The interface · eyg tui</div><h2>One frame in. <em>One event out.</em></h2></div>
+      <div class="split spec">
+        <div class="copy">
+          <div class="tag">Request · List(String)</div>
+          <div class="window"><div class="window-bar"><span>EYG expression</span></div><pre data-eyg>perform TerminalFrame([
+  "Line 1",
+  "↑ ↓ scroll    q return",
+  "",
+  "First line of the file"
+])</pre></div>
+          <p>In <code>eyg tui</code>, this effect replaces the screen and waits. Each string is one row, clipped to the terminal’s width and height.</p>
+        </div>
+        <div>
+          <div class="tag">Reply · one of three variants</div>
+          <dl>
+            <div><dt>Key("down")</dt><dd>A key name or character. The CLI decodes the terminal’s escape sequences.</dd></div>
+            <div><dt>Paste("hello")</dt><dd>A bracketed paste arrives as one string, even if it contains several lines.</dd></div>
+            <div><dt>Resize({width: 90, height: 24})</dt><dd>The terminal changed size. Width and height are measured in cells.</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+    <section class="slide" data-title="How control passes back and forth" hidden>
+      <div><div class="eyebrow">Inside gleam_cli</div><h2>The shell keeps the terminal.</h2></div>
+      <ol class="trace">
+        <li class="step"><b>EYG</b><code>perform TerminalFrame(rows)</code><p>The viewer submits its first screen and pauses.</p></li>
+        <li class="step host"><b>CLI</b><code>Running(Presenting(rows), …)</code><p>Save the evaluation. Draw the rows in place of the shell.</p></li>
+        <li class="step host"><b>CLI</b><code>block.resume(event, env, k)</code><p>On ↓, resume the waiting call with the decoded key.</p></li>
+        <li class="step"><b>EYG</b><code>Key("down")</code><p>Move down one line. Submit the next frame and wait.</p></li>
+        <li class="step host"><b>CLI</b><code>Key("q")</code><p>Redraw changed cells. When q arrives, resume again.</p></li>
+        <li class="step"><b>EYG</b><code>Ok(2)</code><p>Return the line number. The calling expression continues.</p></li>
+      </ol>
+      <p>The saved environment (<code>env</code>) holds the variables. The continuation (<code>k</code>) tells the interpreter what to do after the effect returns.</p>
+    </section>
+    <section class="slide" data-title="Unix programs and hosted EYG views" hidden>
+      <div><div class="eyebrow">Two ways to read a file</div><h2>Who talks to the terminal?</h2></div>
+      <table class="compare">
+        <thead><tr><th scope="col"></th><th scope="col">Typical Unix TUI<code>$ less README.md</code></th><th scope="col">Hosted EYG view<code>@lib.tui({})</code></th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Launch</th><td>The shell starts a foreground process with terminal access.</td><td>The interpreter calls a function inside the running shell.</td></tr>
+          <tr><th scope="row">Input</th><td>The program or a library sets terminal modes and decodes input bytes.</td><td>The CLI handles raw input and sends <code>Key</code>, <code>Paste</code> or <code>Resize</code>.</td></tr>
+          <tr><th scope="row">Drawing</th><td>The program or library sends control sequences to move the cursor and style cells.</td><td>EYG sends plain rows. The CLI uses <code>etui</code> to redraw changed cells.</td></tr>
+          <tr><th scope="row">Finish</th><td>The program restores terminal modes and exits with a status. Pipes can carry data.</td><td>The function returns a value such as <code>Ok(2)</code> directly to the caller.</td></tr>
+        </tbody>
+      </table>
+      <p class="sub">Both can use the same Unix terminal. In EYG the CLI handles the terminal, so the viewer only deals with rows and events.</p>
+    </section>
+    <section class="slide" data-title="Try the file viewer" hidden>
+      <div class="split demo">
+        <div class="copy">
+          <div><div class="eyebrow">Interactive preview</div><h2>Where did you <em>stop?</em></h2></div>
+          <p>Press <kbd>↓</kbd> twice, then <kbd>↑</kbd> once. Press <kbd>q</kbd> to return the top line number to the caller.</p>
+          <div class="actions"><button id="choose" class="pill dark">Open a text file</button><button id="sample" class="pill">Use sample</button></div>
+          <input type="file" id="file" hidden>
+          <p class="sub">This browser simulation mirrors the EYG viewer. Choose a UTF-8 file up to 64 KiB. It stays in this tab.</p>
+          <p id="feedback" role="alert" hidden></p>
+        </div>
+        <div class="window">
+          <div class="window-bar"><span id="filename">field-notes.txt</span><span id="event" class="live"></span></div>
+          <pre id="preview" aria-live="polite"></pre>
+          <div class="keybar">
+            <div class="keygroup">
+              <button class="key" data-key="up" aria-label="Scroll up">↑</button>
+              <button class="key" data-key="down" aria-label="Scroll down">↓</button>
+              <button class="key" data-key="q" aria-label="Return the line number">q</button>
+            </div>
+            <button id="again"><svg class="icon"><use href="#restart"/></svg>Restart</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide" data-title="Source · Read the file once" hidden>
+      <div class="code-slide">
+        <div class="copy">
+          <div><div class="eyebrow">File viewer · 1 of 4</div><h2>Read the file <em>once.</em></h2></div>
+          <p><code>ReadFile</code> returns bytes. The viewer checks the size before decoding the text as UTF-8.</p>
+          <p class="source-note">Why 65,537? Reading one extra byte lets us distinguish a file of exactly 64 KiB from a longer file. We can reject the longer file instead of silently cutting it short.</p>
+        </div>
+        <div class="window"><div class="window-bar"><span>file_viewer.eyg · read</span><button data-source>Full source ↗</button></div><pre data-part="0"></pre></div>
+      </div>
+    </section>
+    <section class="slide" data-title="Source · Move between lines" hidden>
+      <div class="code-slide">
+        <div class="copy">
+          <div><div class="eyebrow">File viewer · 2 of 4</div><h2>Keep the next line <em>close.</em></h2></div>
+          <p>Two lists hold the lines on either side of <code>here</code>. Each starts with the nearest line.</p>
+          <div class="line-stack" aria-label="Example page at line three">
+            <div><b>above</b><span>[line 2, line 1]</span></div><div class="current"><b>here</b><span>line 3</span></div><div><b>below</b><span>[line 4, line 5, …]</span></div>
+          </div>
+          <p class="source-note">Moving down pops line 4 and pushes line 3 onto <code>above</code>. At either edge, an empty list leaves the page unchanged.</p>
+        </div>
+        <div class="window"><div class="window-bar"><span>file_viewer.eyg · down / up</span><button data-source>Full source ↗</button></div><pre data-part="1"></pre></div>
+      </div>
+    </section>
+    <section class="slide" data-title="Source · Present a frame and wait" hidden>
+      <div class="code-slide">
+        <div class="copy">
+          <div><div class="eyebrow">File viewer · 3 of 4</div><h2>Draw, wait, <em>repeat.</em></h2></div>
+          <p><code>!fix</code> gives the function a name for itself. Each call to <code>self</code> presents the next page and waits again.</p>
+          <p class="source-note">A resize redisplays the same page at the new size. Paste and unrelated keys leave the position alone.</p>
+          <div class="note">Only <code>q</code> returns <code>Ok(page.n)</code>. The viewer decides what that key means.</div>
+        </div>
+        <div class="window"><div class="window-bar"><span>file_viewer.eyg · view</span><button data-source>Full source ↗</button></div><pre data-part="2"></pre></div>
+      </div>
+    </section>
+    <section class="slide" data-title="Source · Run it in eyg tui" hidden>
+      <div class="split finish">
+        <div class="copy">
+          <div><div class="eyebrow">File viewer · 4 of 4</div><h2>Call it from <em>the shell.</em></h2></div>
+          <p>The module exports <code>tui</code>. Give it a path and it opens at line 1. A read error goes straight back to the caller.</p>
+          <p class="source-note">Start <code>eyg tui</code> from the repository root using the CLI with <code>TerminalFrame</code>. Paste the expression and press Enter after the import loads.</p>
+          <div class="actions"><button class="pill dark" data-source>Full source</button><a class="pill" download="file_viewer.eyg"><svg class="icon"><use href="#download"/></svg>Save .eyg</a></div>
+        </div>
+        <div class="copy">
+          <div class="window" style="width:100%"><div class="window-bar"><span>file_viewer.eyg · entry point</span></div><pre data-part="3"></pre></div>
+          <div class="command"><code id="command">import "examples/file_viewer.eyg".tui("../README.md")</code><button data-copy="command"><svg class="icon"><use href="#copy"/></svg><span>Copy</span></button></div>
+          <p class="sub">The file path is relative to the viewer module. <kbd>q</kbd> returns the line, <kbd>Esc</kbd> cancels the evaluation and <kbd>Ctrl+Q</kbd> exits the CLI.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="counter" aria-live="polite"><b id="current">01</b><i>/</i><span id="total">09</span></div>
+    <nav id="progress" aria-label="Go to slide"></nav>
+    <div class="actions">
+      <button class="circle" id="prev" aria-label="Previous slide" title="Previous (←)"><svg class="icon"><use href="#left"/></svg></button>
+      <button class="pill dark" id="next" title="Next (→)"><span>Next</span><svg class="icon"><use href="#right"/></svg></button>
+    </div>
+  </footer>
+</div>
+<dialog id="contents" aria-labelledby="index-title">
+  <div class="dialog-head"><h3 id="index-title">Slides</h3><button data-close aria-label="Close slide index"><svg class="icon"><use href="#x"/></svg></button></div>
+  <nav aria-label="Slide index"></nav>
+  <p class="sub">← → navigate · M slides · F fullscreen · Esc close</p>
+</dialog>
+<dialog id="source" aria-labelledby="source-title">
+  <div class="dialog-head"><h3 id="source-title">file_viewer.eyg</h3><button data-close aria-label="Close source"><svg class="icon"><use href="#x"/></svg></button></div>
+  <div class="window"><pre id="complete" tabindex="0"></pre></div>
+  <div class="actions"><button class="pill dark" data-copy="complete"><svg class="icon"><use href="#copy"/></svg><span>Copy code</span></button><a class="pill" download="file_viewer.eyg"><svg class="icon"><use href="#download"/></svg>Save .eyg</a></div>
+</dialog>
+<!-- Inline so the source, download, and slides work from a single local file. -->
+<script type="text/plain" id="program">let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 65537}) {
+    Error(reason) -> { Error(reason) }
+    Ok(bytes) -> {
+      match !int_compare(!binary_size(bytes), 65536) {
+        Gt(_) -> { Error("File exceeds 64 KiB") }
+        | (_) -> {
+          match !string_from_binary(bytes) {
+            Error(_) -> { Error("Expected UTF-8 text") }
+            Ok(text) -> { Ok(text) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let down = (page) -> {
+  match !list_pop(page.below) {
+    Error(_) -> { page }
+    Ok({head, tail}) -> {
+      let above = [page.here, ..page.above]
+      {above, here: head, below: tail, n: !int_add(page.n, 1)}
+    }
+  }
+}
+
+let up = (page) -> {
+  match !list_pop(page.above) {
+    Error(_) -> { page }
+    Ok({head, tail}) -> {
+      let below = [page.here, ..page.below]
+      {above: tail, here: head, below, n: !int_subtract(page.n, 1)}
+    }
+  }
+}
+
+let view = !fix((self, page) -> {
+  let title = !string_append("Line ", !int_to_string(page.n))
+  let event = perform TerminalFrame([
+    title, "↑ ↓ scroll    q return", "", page.here, ..page.below
+  ])
+  match !equal(event, Key("q")) {
+    True(_) -> { Ok(page.n) }
+    False(_) -> {
+      let next = match !equal(event, Key("down")) {
+        True(_) -> { down(page) }
+        False(_) -> { page }
+      }
+      match !equal(event, Key("up")) {
+        True(_) -> { self(up(page)) }
+        False(_) -> { self(next) }
+      }
+    }
+  }
+})
+
+let tui = (path) -> {
+  match read(path) {
+    Error(reason) -> { Error(reason) }
+    Ok(text) -> {
+      let {head, tail} = !string_split(text, "\n")
+      view({above: [], here: head, below: tail, n: 1})
+    }
+  }
+}
+
+{tui}
+</script>
+<script>
+  const $ = sel => document.querySelector(sel);
+  const all = sel => [...document.querySelectorAll(sel)];
+  const slides = all('.slide');
+  const pad = n => String(n).padStart(2, '0');
+  const program = $('#program').textContent;
+  const parts = program.split(/\n\n(?=let (?:down|view|tui) =)/);
+  function highlight(pre, text) {
+    const tokens = text.split(/("(?:[^"\\]|\\.)*"|!\w+|\b(?:let|perform|match)\b|\b[A-Z]\w*|\b\d+\b)/g);
+    pre.replaceChildren();
+    tokens.forEach((token, i) => {
+      if (i % 2 === 0) return pre.append(token);
+      const span = document.createElement('span');
+      span.className = token.startsWith('"') ? 'str' : token.startsWith('!') ? 'builtin' :
+        /^[A-Z]/.test(token) ? 'variant' : /^\d/.test(token) ? 'num' : 'kw';
+      span.textContent = token;
+      pre.append(span);
+    });
+  }
+  all('[data-eyg]').forEach(el => highlight(el, el.textContent));
+  all('[data-part]').forEach(el => highlight(el, parts[el.dataset.part].trimEnd()));
+  highlight($('#complete'), program);
+  const download = URL.createObjectURL(new Blob([program], {type:'text/plain;charset=utf-8'}));
+  all('a[download]').forEach(a => a.href = download);
+  all('[data-copy]').forEach(button => button.onclick = async () => {
+    const label = button.querySelector('span');
+    const original = label.textContent;
+    const content = document.getElementById(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(content.textContent);
+      label.textContent = 'Copied';
+    } catch {
+      const selection = getSelection();
+      selection.selectAllChildren(content);
+      label.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C';
+    }
+    setTimeout(() => label.textContent = original, 1600);
+  });
+
+  // The preview has the same navigation as the EYG module, with a local file picker.
+  const sample = `Field notes / early spring
+--------------------------
+07:15   Open the greenhouse
+07:20   Check the pea shoots
+07:40   Water the seed trays
+08:05   Repair the trellis
+08:15   Sow another row of peas
+08:35   Label the new seedlings
+09:00   Take a coffee break
+09:30   Plant out the spinach
+10:05   Pick the first radishes
+11:15   Close the cold frame
+12:00   Lunch in the garden`;
+  let lines, position, done;
+  function drawViewer(event) {
+    const preview = $('#preview');
+    $('#event').textContent = event;
+    preview.classList.toggle('returned',done);
+    all('[data-key]').forEach(button => button.disabled = done);
+    if (done) {
+      preview.textContent = `= Ok(${position + 1})\n\n> `;
+      return;
+    }
+    const title = document.createElement('strong');
+    title.textContent = `Line ${position+1}\n↑ ↓ scroll    q return\n\n`;
+    preview.replaceChildren(title, lines.slice(position,position+9).join('\n'));
+  }
+  function restart() {
+    done = false; position = 0;
+    $('#feedback').hidden = true;
+    drawViewer('TerminalFrame');
+  }
+  function openText(name, text) {
+    $('#filename').textContent = name;
+    lines = text.replace(/\r\n/g,'\n').split('\n');
+    restart();
+  }
+  function key(name) {
+    if (done) return;
+    if (name === 'up') position = Math.max(0, position-1);
+    if (name === 'down') position = Math.min(lines.length-1, position+1);
+    if (name === 'q') done = true;
+    drawViewer(`Key("${name}")`);
+  }
+  all('[data-key]').forEach(button => button.onclick = () => key(button.dataset.key));
+  $('#again').onclick = restart;
+  $('#sample').onclick = () => openText('field-notes.txt', sample);
+  $('#choose').onclick = () => $('#file').click();
+  $('#file').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      if (file.size > 65536) throw new Error();
+      openText(file.name, new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer()));
+    } catch {
+      $('#feedback').textContent = file.size > 65536 ? 'File exceeds 64 KiB.' : 'Could not read this file as UTF-8.';
+      $('#feedback').hidden = false;
+    }
+  };
+  openText('field-notes.txt', sample);
+
+  let current = 1;
+  const contents = $('#contents');
+  const source = $('#source');
+  slides.forEach((slide, i) => {
+    const label = `${pad(i+1)} · ${slide.dataset.title}`;
+    slide.setAttribute('aria-label',label);
+    const progress = document.createElement('button');
+    progress.setAttribute('aria-label',label);
+    progress.title = label;
+    progress.dataset.go = i+1;
+    $('#progress').append(progress);
+    const item = document.createElement('button');
+    item.dataset.go = i+1;
+    const number = document.createElement('span');
+    number.textContent = pad(i+1);
+    item.append(number,slide.dataset.title);
+    $('#contents nav').append(item);
+  });
+  $('#total').textContent = pad(slides.length);
+  function go(n) {
+    if (!Number.isInteger(n) || n < 1 || n > slides.length) return;
+    current = n;
+    slides.forEach((slide,i) => slide.hidden = i+1 !== n);
+    $('#current').textContent = pad(n);
+    $('#prev').disabled = n === 1;
+    $('#next span').textContent = n === slides.length ? 'Start over' : 'Next';
+    $('#next').title = n === slides.length ? 'First slide' : 'Next (→)';
+    all('nav [data-go]').forEach(btn => {
+      btn.classList.toggle('past', +btn.dataset.go < n);
+      if (+btn.dataset.go === n) btn.setAttribute('aria-current','step');
+      else btn.removeAttribute('aria-current');
+    });
+    $('main').scrollTop = 0;
+    if (location.hash || n !== 1) history.replaceState(null,'',`#${n}`);
+  }
+  function fromHash() {
+    const n = Number(location.hash.slice(1));
+    go(Number.isInteger(n) && n > 0 && n <= slides.length ? n : 1);
+  }
+  window.addEventListener('hashchange',fromHash);
+  fromHash();
+  all('[data-go]').forEach(button => button.onclick = () => {
+    if (contents.open) contents.close();
+    go(+button.dataset.go);
+  });
+  $('#prev').onclick = () => go(current-1);
+  $('#next').onclick = () => go(current === slides.length ? 1 : current+1);
+  $('#menu').onclick = () => contents.showModal();
+  all('[data-source]').forEach(button => button.onclick = () => {
+    source.showModal();
+    $('#complete').scrollTop = 0;
+  });
+  all('[data-close]').forEach(button => button.onclick = () => button.closest('dialog').close());
+  all('dialog').forEach(dialog => dialog.onclick = e => {
+    if (e.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dialog.close();
+  });
+  $('#fullscreen').hidden = !document.fullscreenEnabled;
+  $('#fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  document.addEventListener('keydown',e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || source.open || contents.open) return;
+    if (e.key === ' ' && e.target.closest('button,a')) return;
+    const viewerKey = {ArrowUp:'up',ArrowDown:'down',q:'q'}[e.key];
+    if (current === 5 && viewerKey) key(viewerKey);
+    else if (['ArrowRight','PageDown',' '].includes(e.key)) go(current+1);
+    else if (['ArrowLeft','PageUp'].includes(e.key)) go(current-1);
+    else if (e.key === 'Home') go(1);
+    else if (e.key === 'End') go(slides.length);
+    else if (e.key === 'm') contents.showModal();
+    else if (e.key === 'f' && document.fullscreenEnabled) $('#fullscreen').click();
+    else return;
+    e.preventDefault();
+  });
+</script>
+</body>
+</html>

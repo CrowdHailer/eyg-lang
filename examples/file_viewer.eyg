@@ -1,0 +1,68 @@
+let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 65537}) {
+    Error(reason) -> { Error(reason) }
+    Ok(bytes) -> {
+      match !int_compare(!binary_size(bytes), 65536) {
+        Gt(_) -> { Error("File exceeds 64 KiB") }
+        | (_) -> {
+          match !string_from_binary(bytes) {
+            Error(_) -> { Error("Expected UTF-8 text") }
+            Ok(text) -> { Ok(text) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let down = (page) -> {
+  match !list_pop(page.below) {
+    Error(_) -> { page }
+    Ok({head, tail}) -> {
+      let above = [page.here, ..page.above]
+      {above, here: head, below: tail, n: !int_add(page.n, 1)}
+    }
+  }
+}
+
+let up = (page) -> {
+  match !list_pop(page.above) {
+    Error(_) -> { page }
+    Ok({head, tail}) -> {
+      let below = [page.here, ..page.below]
+      {above: tail, here: head, below, n: !int_subtract(page.n, 1)}
+    }
+  }
+}
+
+let view = !fix((self, page) -> {
+  let title = !string_append("Line ", !int_to_string(page.n))
+  let event = perform TerminalFrame([
+    title, "↑ ↓ scroll    q return", "", page.here, ..page.below
+  ])
+  match !equal(event, Key("q")) {
+    True(_) -> { Ok(page.n) }
+    False(_) -> {
+      let next = match !equal(event, Key("down")) {
+        True(_) -> { down(page) }
+        False(_) -> { page }
+      }
+      match !equal(event, Key("up")) {
+        True(_) -> { self(up(page)) }
+        False(_) -> { self(next) }
+      }
+    }
+  }
+})
+
+let tui = (path) -> {
+  match read(path) {
+    Error(reason) -> { Error(reason) }
+    Ok(text) -> {
+      let {head, tail} = !string_split(text, "\n")
+      view({above: [], here: head, below: tail, n: 1})
+    }
+  }
+}
+
+{tui}

@@ -160,6 +160,7 @@ pub fn status(state: state.State) -> List(span.Line) {
     ]
     state.Running(active:, env: _, k: _, occured:) -> {
       let display = case active {
+        state.Presenting(_) -> "TerminalFrame"
         state.Handling(task_id: _, label:, lift:) ->
           label <> "(" <> simple_debug.inspect(lift) <> ")"
         state.Blocked(dep: cache.Content(cid:)) ->

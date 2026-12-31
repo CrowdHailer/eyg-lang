@@ -3,6 +3,7 @@ import eyg/cli/tui/helpers as h
 import eyg/cli/tui/references
 import eyg/cli/tui/state
 import eyg/hub/cache
+import eyg/interpreter/value
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
 import gleam/dict
@@ -13,6 +14,8 @@ import gleam/string
 import loam/execute
 import loam/sandbox
 import morph/buffer
+import morph/repl/history
+import simplifile
 import touch_grass/source
 
 fn project() {
@@ -108,6 +111,31 @@ fn with_package(module) {
       releases: dict.from_list([#(#("demo", 1), cid)]),
     )
   state.init([], execute.State(..execute, cache:))
+}
+
+pub fn package_tui_returns_to_the_calling_expression_test() {
+  let assert Ok(code) = simplifile.read("../../examples/key_counter.eyg")
+  let assert Ok(module) = h.block_from_string(code)
+  let assert #(state, [fetch]) =
+    h.paste(with_package(module), "!int_add(40, @demo.tui({}))")
+  let serve =
+    sandbox.save_and_return(
+      project(),
+      response.new(200) |> response.set_body(dag_json.to_block(module)),
+    )
+  let #(state, _) = h.drain(state, [fetch], serve)
+  assert [] == buffer.errors(state.buffer)
+  let assert #(state, []) = h.key(state, "enter")
+  assert h.screen_text(state, 40, 3)
+    == "Keys pressed: 0\nPress q to return the count.\n"
+  let assert #(state, []) = h.key(state, "a")
+  let assert #(state, []) = h.key(state, "up")
+  assert h.screen_text(state, 40, 1) == "Keys pressed: 2"
+  assert [] == state.history
+  let assert #(state, []) = h.key(state, "q")
+  assert state.Navigating == state.mode
+  let assert [history.Entry(outcome:, effects: [], ..)] = state.history
+  assert history.Success(Some(value.Integer(42))) == outcome
 }
 
 pub fn imports_and_releases_load_in_the_same_check_test() {

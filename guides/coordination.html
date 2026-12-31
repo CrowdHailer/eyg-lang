@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One UI, three coordination models · EYG</title>
+<style>
+  :root {
+    --paper:#f8f7ed; --ink:#142f27; --dim:#455d52; --rule:#bfcabb;
+    --green:#1b6a49; --lime:#c8f588; --orange:#ffac79; --purple:#c9baff;
+    --mint:#91e5c4; --black:#0d271f; --mono:'Ubuntu Mono','Liberation Mono',monospace;
+    --unit:min(1vw,1.66vh,18px); --body:clamp(16px,1.67 * var(--unit),30px);
+    --small:clamp(13px,1.25 * var(--unit),22px); --edge:clamp(18px,5vw,100px);
+  }
+  * {box-sizing:border-box}
+  body {margin:0;color:var(--ink);background:var(--paper);font:var(--body)/1.39 'Liberation Sans',Arial,sans-serif}
+  button,a {color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}
+  button {border:none;background:none;padding:0}
+  a {text-underline-offset:4px}
+  button:disabled {cursor:default;opacity:.35}
+  :focus-visible {outline:3px solid #e86722;outline-offset:3px}
+  svg {display:block;flex-shrink:0}
+  [hidden] {display:none!important}
+  h1,h2,h3,figure,p,pre,ul,ol,dl,dd {margin:0}
+  h1,h2,h3 {letter-spacing:-.052em;line-height:1.02;text-wrap:balance}
+  h1 {font-size:clamp(54px,6.7 * var(--unit),124px);letter-spacing:-.061em}
+  h2 {font-size:clamp(35px,4.35 * var(--unit),80px)}
+  h3 {font-size:1.36em;letter-spacing:-.035em}
+  em {font-family:Georgia,'Liberation Serif',serif;font-weight:normal;color:var(--green);letter-spacing:-.047em}
+  p {text-wrap:pretty;color:var(--dim)}
+  b,strong {color:var(--ink)}
+  pre,code,kbd,.mono {font-family:var(--mono)}
+  p code {font-weight:bold;color:var(--green)}
+  kbd {font-size:.9em;background:#fffef7;color:var(--ink);border:1px solid var(--rule);border-bottom-width:3px;border-radius:5px;padding:.05em .37em;white-space:nowrap}
+  .icon {fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;width:1.32em;height:1.32em}
+  .deck {margin:auto;padding:0 var(--edge);height:100vh;height:100dvh;max-width:1900px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+  header,footer,.brand,.row,.pill,.circle,.bar,.tag {display:flex;align-items:center}
+  header,footer {padding:clamp(10px,1.9vh,24px) 0;justify-content:space-between;font-size:var(--small);gap:1.8em}
+  header {border-bottom:1px solid var(--rule)} footer {border-top:1px solid var(--rule)}
+  .brand {font-size:1.45em;font-weight:800;letter-spacing:-.04em;gap:.38em}
+  .brand svg {width:1.75em}
+  .brand span {border-left:1px solid var(--rule);padding-left:1em;margin-left:.52em;font:normal .72em var(--mono);letter-spacing:0}
+  .row {flex-wrap:wrap;gap:.75em}
+  .pill,.circle {display:inline-flex;justify-content:center;min-height:2.75em;border:1px solid var(--ink);border-radius:3em;font-size:var(--small);font-weight:bold;text-decoration:none;gap:.5em;padding:.5em 1.17em;transition:background .12s}
+  .circle {width:2.75em;padding:0}
+  .primary {color:var(--paper);background:var(--ink)}
+  .quiet {border-color:transparent}
+  .pill:not(:disabled):hover,.circle:not(:disabled):hover {background:var(--lime);color:var(--ink)}
+  .count {font:1.1em var(--mono);white-space:nowrap}
+  #rail {display:flex;gap:5px;margin-right:auto;flex:1;max-width:39em}
+  #rail button {flex:1;height:35px}
+  #rail button:before {content:'';display:block;height:4px;border-radius:3px;background:var(--rule)}
+  #rail .past:before {background:var(--green)}
+  #rail [aria-current]:before,#rail button:hover:before {height:6px;background:#f27336}
+  main {overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+  section {--accent:var(--lime);min-height:100%;display:flex;flex-direction:column;justify-content:center;gap:calc(2.2 * var(--unit));padding:calc(1.8 * var(--unit)) .5%}
+  section:not([hidden]) {animation:appear .24s ease-out}
+  @keyframes appear {from{opacity:.2;transform:translateY(5px)}to{opacity:1;transform:none}}
+  @media(prefers-reduced-motion:reduce){* {animation:none!important;transition:none!important}}
+  .split {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5%;align-items:center}
+  .copy {display:flex;flex-direction:column;align-items:flex-start;gap:1em;min-width:0}
+  .copy p {max-width:34em}
+  .title {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1%}
+  .title p {font-size:1.1em;max-width:23em}
+  .title .row {margin-top:.4em}
+  .title figure svg {width:100%;max-height:68vh}
+  .tag, .label {font:700 var(--small)/1.22 var(--mono);text-transform:uppercase;letter-spacing:.065em;color:var(--green)}
+  .tag {gap:.65em;margin-bottom:1.1em}
+  .tag:before {content:'';width:.7em;height:.7em;border:1.5px solid var(--ink);border-radius:2px;background:var(--accent);transform:rotate(10deg)}
+  .small {font-size:.84em}
+  .note {font-size:.92em;background:#e9efdc;border-left:4px solid var(--green);padding:.74em 1em}
+  .window {background:var(--black);color:#f5f7ec;border:1px solid #102c24;box-shadow:0 5px 0 #122f2621;border-radius:14px;overflow:hidden;width:100%;min-width:0}
+  .bar {font:var(--small) var(--mono);background:#1c3f33;color:#deecdc;padding:.81em 1.13em;gap:.7em;justify-content:space-between;border-bottom:1px solid #466054}
+  .bar:before {content:'>';color:var(--accent);font-weight:700}
+  .bar span:first-child {margin-right:auto}
+  .bar a {color:var(--accent);white-space:nowrap}
+  pre {padding:1.2em;overflow:auto;font-size:clamp(14px,1.53 * var(--unit),28px);line-height:1.33;tab-size:2;scrollbar-width:thin}
+  .kw {color:#ffab81}.str {color:var(--lime)}.tagged {color:#ffdd93}.fn {color:#89dcd3}.comment {color:#abc9b9}
+  .walk {grid-template-columns:36fr 60fr;gap:4%}
+  .walk .copy h2 {font-size:clamp(36px,4.25 * var(--unit),78px)}
+  .walk pre {font-size:clamp(13px,1.47 * var(--unit),27px);line-height:1.27;white-space:pre-wrap;overflow-wrap:anywhere}
+  [data-track=otp] {--accent:var(--orange)} [data-track=rtic] {--accent:var(--purple)} [data-track=signals] {--accent:var(--mint)}
+  .strip {display:flex;align-items:center;flex-wrap:wrap;gap:.5em;font:var(--small) var(--mono);padding:.9em 1.25em;background:#17372d;border-top:1px solid #38594d;color:#c7d8ca}
+  .strip b,.strip i {padding:.34em .6em;background:var(--accent);color:var(--ink);border-radius:5px;font-weight:bold;font-style:normal}
+  .strip i {background:transparent;color:#e0e8da;border:1px solid #648474;font-weight:400}
+  .strip s {text-decoration:line-through 2px #ffa475}
+  .lines {width:100%}
+  .lines>div {display:grid;grid-template-columns:27% 1fr;gap:.7em;align-items:baseline;padding:.8em 0;border-top:1px solid var(--rule)}
+  .lines dt {font:700 1.03em var(--mono);color:var(--green)}
+  .lines dd {font-size:.91em;color:var(--dim)}
+  .lines>div:last-child {border-bottom:1px solid var(--rule)}
+  .path {background:var(--black);color:var(--paper);border-radius:16px;padding:2em 1.4em;display:flex;flex-direction:column;gap:1.1em}
+  .path strong,.path p,.path b {color:var(--lime)}
+  .path .label {display:block;color:var(--mint)}
+  .path code {font-size:1.19em;line-height:1.5}
+  .path .rule {height:1px;background:#789587}
+  .path .small {color:#dbecdf}
+  .trail {display:grid;grid-template-columns:repeat(6,1fr);align-items:stretch;gap:.5em}
+  .trail div {background:#e8eddf;border-radius:10px;padding:1em;position:relative;border:1px solid #b2c7b4}
+  .trail div:last-child {background:var(--lime);border-color:var(--ink)}
+  .trail code {font-weight:bold;font-size:1.12em;display:block;margin-bottom:.5em}
+  .trail p {font-size:.88em}
+  .paths {display:grid;grid-template-columns:58fr 40fr;gap:2em;align-items:stretch}
+  #orders {display:grid;gap:.25em}
+  #orders button {text-align:left;display:flex;align-items:center;gap:.66em;padding:.67em .72em;font:.94em var(--mono);border-radius:8px;border:1px solid var(--rule)}
+  #orders button span {font-size:.85em;color:var(--dim);padding-right:.5em;border-right:1px solid var(--rule)}
+  #orders button[aria-pressed=true],#orders button:hover {background:var(--lime);border-color:var(--ink)}
+  #route {justify-content:center;gap:.85em;padding:1.35em}
+  #route h3 {font-size:1.52em}
+  #route p {color:var(--paper);font-size:.93em}
+  #route b {font-size:.93em}
+  #route .tag {color:var(--mint);margin:0}
+  .score {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1em}
+  .score article {border:1px solid var(--ink);padding:1.2em;border-radius:12px;box-shadow:0 4px 0 var(--ink);display:grid;gap:.8em}
+  .score h3 {font-size:1.25em;display:flex;align-items:center;gap:.42em}
+  .score article:nth-child(1) {background:#ffe5cd}
+  .score article:nth-child(2) {background:#ede7ff}
+  .score article:nth-child(3) {background:#d6f5e8}
+  .score p {font-size:.9em;color:#264338}
+  .score .mono {font-size:.87em;color:var(--ink);padding-top:.62em;border-top:1px solid #162c2444}
+  .replay {gap:calc(1.65 * var(--unit))}
+  .replay h2 {font-size:clamp(32px,3.65 * var(--unit),70px)}
+  #scenarios {display:flex;gap:.5em;flex-wrap:wrap}
+  #scenarios [aria-pressed=true] {background:var(--ink);color:var(--paper)}
+  #scenarios .pill {min-height:2.32em;padding:.45em .9em}
+  #timeline {display:flex;align-items:center;gap:.4em;flex-wrap:wrap;font:var(--small) var(--mono)}
+  #timeline button {font-size:1.08em;padding:.6em .7em;background:#e4e9dc;border-radius:6px;border:1px solid #cbd3c5}
+  #timeline [aria-current],#timeline button:hover {border-color:var(--ink);background:var(--lime)}
+  #timeline .spacer {margin-left:auto}
+  .replay .score article {gap:.5em;padding:.9em 1.12em}
+  .replay .score code {font-size:1.2em}
+  #caption {min-height:2.7em;max-width:60em;font-size:1em}
+  .coda {display:grid;grid-template-columns:1fr 1fr;gap:1em}
+  .coda pre {font-size:clamp(14px,1.46 * var(--unit),26px);white-space:pre-wrap;overflow-wrap:anywhere}
+  .coda .bar {color:var(--lime)}
+  .coda .strip {background:#1a382f}
+  .coda .strip button {font-weight:bold;color:var(--lime);text-decoration:underline;text-underline-offset:3px}
+  .links {display:flex;align-items:baseline;flex-wrap:wrap;gap:1em;font:var(--small) var(--mono)}
+  dialog {background:var(--paper);color:var(--ink);border:0;border-radius:18px;box-shadow:0 14px 70px #102c2450;width:min(95vw,760px);padding:1.4em;max-height:90dvh;font-size:clamp(16px,1.45vw,22px)}
+  dialog::backdrop {background:#071d18aa}
+  dialog .row {justify-content:space-between;margin-bottom:.8em}
+  dialog nav {display:grid}
+  dialog nav button {text-align:left;border-top:1px solid var(--rule);padding:.38em;display:flex;gap:.85em;align-items:center}
+  dialog nav button span {font:1em var(--mono);color:var(--green)}
+  dialog nav button:hover,dialog nav button[aria-current] {background:#e2f1cb}
+  dialog .small {margin-top:1em}
+  @media(max-width:880px),(max-aspect-ratio:11/10) {
+    section {padding:3vh 1%;gap:1.4em}
+    header,footer {gap:.85em}
+    .split,.paths,.coda {grid-template-columns:minmax(0,1fr);gap:1.4em}
+    .title figure {order:-1}.title figure svg {width:100%;max-height:30vh}
+    .title h1 {font-size:clamp(44px,9.2vw,68px)}.title p {font-size:1em}
+    .copy {gap:.8em}.title .row {margin:0}
+    .walk pre {font-size:clamp(14px,2.25vw,19px)}
+    .trail {grid-template-columns:repeat(3,1fr)}
+    #rail {gap:3px}.path {padding:1.2em}
+    .score {gap:.7em}.score article {padding:.9em}
+    .tag {margin-bottom:.75em}
+  }
+  @media(max-width:620px){
+    .brand span {font-size:.68em;margin:0;padding-left:.55em}
+    header .row {gap:.2em}header .quiet {padding:.4em} header .quiet span,#rail {display:none}
+    .score {grid-template-columns:1fr}.replay .score article {grid-template-columns:.8fr 1.2fr;padding:.6em .8em}
+    .replay .score article .mono {grid-column:1/-1;padding-top:.3em}
+    .replay .score code {font-size:.99em}
+    .trail {grid-template-columns:1fr 1fr}.trail div {padding:.8em}
+    #orders button {font-size:.86em}#timeline .spacer {margin-left:0}
+    .bar {padding:.76em}.bar span:first-child {overflow-wrap:anywhere}
+    pre {padding:1em}.lines>div{grid-template-columns:1fr;gap:.35em}
+    .pill {padding:.44em .9em}
+  }
+  @page {size:16in 9in;margin:0}
+  @media print {
+    :root {--unit:14px}
+    * {print-color-adjust:exact;animation:none!important}
+    header,footer,dialog,.title .row,.bar a,button[data-copy],.links {display:none!important}
+    main,.deck {display:block;overflow:visible;height:auto}
+    section,section[hidden] {display:flex!important;height:9in;break-after:page}
+    section:last-child {break-after:avoid}
+  }
+</style>
+</head>
+<body>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="index" viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4m-4 12h4v-4M8 20H4v-4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+</svg>
+<div class="deck">
+  <header>
+    <div class="brand"><svg viewBox="0 0 51 40" aria-hidden="true"><g stroke="#132f27" stroke-width="2.6" stroke-linejoin="round"><path fill="#c8f585" d="M3 24Q6 10 24 13Q40 17 48 7Q47 35 24 36Q6 38 3 24Z"/><path fill="#5cac65" d="M41 12Q28 11 29 2Q39 2 41 12Z"/><circle cx="16" cy="24" r="2"/><circle cx="28" cy="23" r="2"/></g></svg>EYG <span>Concurrency lab</span></div>
+    <div class="row">
+      <button class="pill quiet" id="menu" aria-label="Slide index" title="Slide index (M)"><svg class="icon"><use href="#index"/></svg><span>Slides</span></button>
+      <button class="circle quiet" id="fullscreen" aria-label="Toggle fullscreen" title="Fullscreen (F)"><svg class="icon"><use href="#full"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section data-name="One UI, three coordination models">
+      <div class="split title">
+        <div class="copy">
+          <div><div class="tag">EYG runtime experiment</div><h1>One UI.<br>Three ways to<br><em>coordinate.</em></h1></div>
+          <p>Build a terminal app with a clock and a slow fetch. Start with a plain loop, then try an Erlang mailbox, RTIC tasks and Solid-style signals.</p>
+          <div class="row"><button class="pill primary" data-go="2">Start walkthrough <svg class="icon"><use href="#arrow"/></svg></button><button class="pill" data-go="14">Replay the tests</button></div>
+        </div>
+        <figure>
+          <svg viewBox="0 0 620 520" role="img" aria-label="Three illustrated modules for messages, priorities and signals plug into one small I/O board.">
+            <defs>
+              <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="3" cy="2" r="1.35" fill="#173d2e"/></pattern>
+              <pattern id="tracks" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M0 28V0h28" fill="none" stroke="#70967b" stroke-width="1"/></pattern>
+              <g id="bolt" stroke="#132f27" stroke-width="3.2"><circle r="7" fill="#fff6de"/><path d="M-3 0h6"/></g>
+              <g id="lead" stroke-linejoin="round" fill="none"><path d="M0 0v62l48 43v53" stroke-width="16" stroke="#142f27"/><path d="M0 0v62l48 43v53" stroke-width="8" stroke="currentColor"/></g>
+              <path id="star" d="M0-22Q1-2 16 0Q1 2 0 22Q-1 2-16 0Q-1-2 0-22Z"/>
+            </defs>
+            <circle cx="318" cy="258" r="231" fill="#e2efd5"/>
+            <circle cx="318" cy="258" r="229" fill="url(#tracks)" opacity=".55"/>
+            <path fill="url(#dots)" d="M68 373h490v86l-95 25H92Z"/>
+            <g stroke="#132f27" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M75 336h485v104l-20 17H70l-17-17v-92Z" fill="#639873"/>
+              <rect x="53" y="324" width="488" height="113" rx="16" fill="#c8f588"/>
+              <rect x="53" y="324" width="488" height="113" rx="16" fill="url(#dots)" opacity=".15"/>
+              <path d="M96 381h403" stroke-width="12"/><path d="M96 381h402" stroke="#fff5de" stroke-width="4"/>
+              <use href="#lead" transform="translate(119 194)" color="#ffac79"/>
+              <use href="#lead" transform="translate(492 194) scale(-1 1)" color="#86d2b8"/>
+              <path d="M307 161v220" stroke-width="17"/><path d="M307 161v220" stroke="#c9baff" stroke-width="9"/>
+              <g fill="#183b2e"><rect x="143" y="313" width="48" height="28" rx="7"/><rect x="282" y="313" width="49" height="28" rx="7"/><rect x="420" y="313" width="48" height="28" rx="7"/></g>
+              <g fill="#f8f7ed"><rect x="94" y="358" width="155" height="48" rx="7"/><rect x="360" y="358" width="155" height="48" rx="7"/></g>
+              <circle cx="307" cy="381" r="19" fill="#ff9866"/><path d="m302 372 11 9-11 9" fill="none"/>
+              <use href="#bolt" x="73" y="345"/><use href="#bolt" x="519" y="345"/><use href="#bolt" x="73" y="415"/><use href="#bolt" x="519" y="415"/>
+              <g transform="translate(23 82) rotate(-8 90 70)">
+                <rect x="10" y="12" width="164" height="143" rx="19" fill="#ba673f"/><rect width="164" height="143" rx="19" fill="#ffac79"/>
+                <rect x="32" y="29" width="99" height="66" rx="6" fill="#ffefce"/>
+                <path d="M34 91 81 57l48 34M33 32l49 37 48-37" fill="#fff8e9"/>
+                <circle cx="127" cy="30" r="17" fill="#f76e39"/><path d="M127 23v13" stroke="#fff8e9"/>
+              </g>
+              <g transform="translate(222 21)">
+                <rect x="9" y="13" width="163" height="156" rx="19" fill="#8272b2"/><rect width="163" height="156" rx="19" fill="#c9baff"/>
+                <g fill="#152f28"><path d="M44 41h75v55H44z"/><path d="M56 28v78m17-78v78m17-78v78m17-78v78M32 53h98M32 68h98M32 83h98"/></g>
+                <path d="m58 79 10-9 10 7 22-22m-14 0h14v14" fill="none" stroke="#c9baff" stroke-width="6"/>
+              </g>
+              <g transform="translate(418 82) rotate(8 85 70)">
+                <rect x="9" y="12" width="164" height="143" rx="19" fill="#499a80"/><rect width="164" height="143" rx="19" fill="#91e5c4"/>
+                <path d="m40 39 40 23-40 24m40-24 40-23m-40 23 40 24" fill="none"/>
+                <g fill="#fff9dd"><circle cx="40" cy="39" r="12"/><circle cx="40" cy="86" r="12"/><circle cx="120" cy="39" r="12"/><circle cx="120" cy="86" r="12"/></g>
+                <circle cx="80" cy="62" r="16" fill="#296b4e"/>
+              </g>
+              <use href="#star" transform="translate(53 263) scale(.85)" fill="#c8f588"/>
+              <use href="#star" transform="translate(443 38) scale(.67)" fill="#ffac79"/>
+              <path d="m178 52-15-21m32 7-4-22m339 252 17-13m-10 30 23-4"/>
+            </g>
+            <g fill="#142f27" text-anchor="middle" font-family="Ubuntu Mono,monospace" font-weight="bold" font-size="23">
+              <text transform="translate(23 82) rotate(-8 90 70)" x="82" y="125">ERLANG</text>
+              <text x="303" y="157">RTIC</text>
+              <text transform="translate(418 82) rotate(8 85 70)" x="82" y="125">SOLID</text>
+              <text x="171" y="389">Start</text><text x="437" y="389">Ready</text>
+            </g>
+          </svg>
+        </figure>
+      </div>
+    </section>
+    <section data-name="The application and its acceptance test" hidden>
+      <div><div class="tag">01 · The application</div><h2>Keep moving while the fetch runs.</h2></div>
+      <p>The view shows a line number, a tick counter and the HTTP status. A one-second sleep should finish twice during a 2.5-second fetch. Moving and cancelling must leave the clock running.</p>
+      <div class="trail">
+        <div><code>r</code><p>Start request A at line 1.</p></div>
+        <div><code>j j</code><p>Move to line 3 while A waits.</p></div>
+        <div><code>c</code><p>Cancel A. Keep the line.</p></div>
+        <div><code>r</code><p>Start request B.</p></div>
+        <div><code>B → A</code><p>B finishes, then A arrives late.</p></div>
+        <div><code>j</code><p>Line 4, still showing B.</p></div>
+      </div>
+      <p class="note"><b>Why a simple race fails:</b> if the first key wins a cancelling race against the fetch, scrolling kills the request. The work needs to outlive an individual wait.</p>
+    </section>
+    <section data-name="Six independent reductions" hidden>
+      <div><div class="tag">02 · Method</div><h2>Start in six different places.</h2></div>
+      <div class="paths">
+        <div id="orders" aria-label="Choose a reduction path"></div>
+        <div class="path" id="route" aria-live="polite"><div class="tag"></div><h3></h3><p></p><b></b></div>
+      </div>
+      <p class="small">Six agents independently added one model at a time. All six moved the choice of what runs next into library code. This is evidence for a small interface, not a proof of a unique minimum.</p>
+    </section>
+    <section data-name="Two capabilities and optional abort" hidden>
+      <div class="split">
+        <div class="copy">
+          <div><div class="tag">03 · Host interface</div><h2>Start work.<br><em>Wake on events.</em></h2></div>
+          <p>Assume one cooperative host. EYG already has immutable values, recursion and effect handlers that can pause and resume evaluation.</p>
+          <p>The host calls an EYG function with <code>{}</code> and hands back a fresh reference. The function can perform several effects. Only its final value becomes a reply.</p>
+          <p class="small"><code>Draw(ui)</code> is ordinary output. The demo uses its own effect runner; these names are local to the experiment.</p>
+        </div>
+        <dl class="lines">
+          <div><dt>Start</dt><dd><code>({} → t) → ref</code><br>Run an EYG job that can use Fetch and Sleep. The caller can start another job without waiting.</dd></div>
+          <div><dt>Ready</dt><dd><code>{} → List(Event)</code><br>Deliver queued events in arrival order. Sleep if empty. A key, reply or failure can wake the same wait.</dd></div>
+          <div><dt>Stop</dt><dd><code>ref → {}</code> · optional<br>Abort the active timer or HTTP request. Still check the reference when a late reply arrives.</dd></div>
+        </dl>
+      </div>
+    </section>
+    <section data-name="Base loop · two jobs, one message type" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">04 · Base loop</div><h2>Two jobs.<br><em>One message type.</em></h2></div>
+          <p>The clock starts immediately. Press <kbd>r</kbd> to start the fetch. Each <code>Tick</code> increments the counter and starts one more sleep.</p>
+          <p>The runner declares one <code>t</code> for the result of every job and the payload in <code>Reply({ref, result})</code>. The tags let two different operations produce one type.</p>
+          <p class="small">The EYG checker rejects a receiver that expects a string when the job returns an integer.</p>
+        </div>
+        <div class="copy">
+          <div class="window"><div class="bar"><span>base.eyg · start and handle r</span><a href="../examples/concurrency/base.eyg" target="_blank">Source ↗</a></div>
+            <pre data-file="base.eyg">let load = (_) -> { Fetched(perform Fetch(request)) }
+let clock = (_) -> { Tick(perform Sleep(1000)) }
+let _ = perform Start(clock)</pre>
+            <pre data-file="base.eyg">True(_) -> { {data: Pending(perform Start(load)), ..ui} }</pre>
+            <div class="strip">t = <b>Fetched(Result(Response, String))</b> | <b>Tick({})</b></div>
+          </div>
+          <div class="window"><div class="bar"><span>base.eyg · fold each batch in order</span></div>
+            <pre data-file="base.eyg">let loop = !fix((self, ui) -> {
+  let _ = perform Draw(ui)
+  self(!list_fold(perform Ready({}), ui, update))
+})</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Inside the shared host" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">05 · Under the hood</div><h2>Where does the program <em>pause?</em></h2></div>
+          <p><code>Start</code> runs the job up to its first wait. The host resumes that job when its I/O completes. Returning a value queues a tagged reply.</p>
+          <p><code>Ready</code> with an empty queue leaves the interpreter paused. A key or completion runs the dispatcher again.</p>
+          <p class="small">The queue check and suspension happen in one synchronous turn. An arrival between turns stays buffered.</p>
+        </div>
+        <div class="window">
+          <div class="bar"><span>runtime.mjs · interpreter loop</span><a href="../examples/concurrency/runtime.mjs" target="_blank">Source ↗</a></div>
+          <pre data-file="runtime.mjs">let reply = v.unit()
+switch (effect.label) {
+  case 'Start': reply = start(effect.value); break
+  case 'Ready':
+    if (!events.length) return ui // stay suspended
+    reply = new v.LinkedList(toList(events.splice(0)))
+    break
+  case 'Stop': active.get(effect.value.value)?.abort(); break
+  case 'Draw': ui = effect.value; draw(ui); break
+  default: throw new Error(effect.label ?? effect.constructor.name)
+}
+step = expr.resume(reply, env, k)</pre>
+          <div class="strip">Event <b>Key(code)</b><b>Reply({ref, result})</b><b>Down({ref, reason})</b></div>
+        </div>
+      </div>
+    </section>
+    <section data-name="The stale response rule" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">06 · Shared invariant</div><h2>Which answer still <em>belongs?</em></h2></div>
+          <p>Keep the current request’s ID in <code>Pending(ref)</code>. On completion, compare that ID with the incoming reply before updating the model.</p>
+          <p>The check and update run together. Use the latest UI so a reply never resets a cursor moved during the fetch.</p>
+          <p class="small">An abort can arrive after the server replied. Correctness depends on the ID check.</p>
+        </div>
+        <div class="window">
+          <div class="bar"><span>otp.eyg + rtic.eyg · commit</span></div>
+          <pre data-file="otp.eyg">let commit = (ui, ref, data) -> {
+  match !equal(ui.data, Pending(ref)) {
+    True(_) -> { {data, ..ui} }
+    False(_) -> { ui }
+  }
+}</pre>
+          <div class="strip"><i>Pending(B)</i> + <s>Reply(A)</s> → <b>Pending(B)</b></div>
+          <div class="strip"><i>Pending(B)</i> + Reply(B) → <b>Complete(B)</b></div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Erlang · receive selectively" data-track="otp" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">Erlang / OTP · 1 of 2</div><h2>Give the UI a <em>mailbox.</em></h2></div>
+          <p>Start with an empty list. Search from the front. If nothing matches, keep the skipped messages and ask <code>Ready</code> for more.</p>
+          <p>When a message matches, remove just that one. Put the skipped messages back in their original order.</p>
+          <p class="small">The waiting continuation holds the skipped list. The host never inspects a receive predicate.</p>
+        </div>
+        <div class="window">
+          <div class="bar"><span>otp.eyg · selective receive</span><a href="../examples/concurrency/otp.eyg" target="_blank">Source ↗</a></div>
+          <pre data-file="otp.eyg">let receive = (inbox, accept) -> {
+  let scan = !fix((self, skipped, messages) -> {
+    match !list_pop(messages) {
+      Error(_) -> { self(skipped, perform Ready({})) }
+      Ok({head, tail}) -> {
+        match accept(head) {
+          True(_) -> {
+            let rest = prepend_reversed(skipped, tail)
+            {message: head, rest}
+          }
+          False(_) -> { self([head, ..skipped], tail) }
+        }
+      }
+    }
+  })
+  scan([], inbox)
+}</pre>
+          <div class="strip">Waiting for a key <i>Reply(A)</i> <b>Key("j")</b> <i>Key("p")</i></div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Erlang · one owner, deferred replies" data-track="otp" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">Erlang / OTP · 2 of 2</div><h2>Pause replies.<br><em>Keep typing.</em></h2></div>
+          <p>The UI loop owns <code>ui</code> and the remaining mailbox. <kbd>p</kbd> toggles whether the loop accepts fetch replies. Keys and ticks always match.</p>
+          <p><kbd>r</kbd> stores a fresh reference. If a deferred reply belongs to the old request, <code>commit</code> ignores it.</p>
+          <p class="small">This models one mailbox and correlated replies. A <code>Down</code> reports a host failure; the demo has no BEAM process tree.</p>
+        </div>
+        <div class="copy">
+          <div class="window"><div class="bar"><span>otp.eyg · receive predicate</span></div>
+            <pre data-file="otp.eyg">match msg {
+  Key(_) -> { True({}) }
+  Reply({result}) -> {
+    match result {
+      Tick(_) -> { True({}) }
+      Fetched(_) -> { !equal(paused, False({})) }
+    }
+  }
+  Down(_) -> { True({}) }
+}</pre></div>
+          <div class="window"><div class="bar"><span>otp.eyg · start on r</span></div>
+            <pre data-file="otp.eyg">let ref = perform Start((_) -> { Fetched(perform Fetch(request)) })</pre>
+            <div class="strip"><i>Pending(A)</i> → reload → <b>Pending(B)</b> A can finish later</div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section data-name="RTIC · reserve a task slot" data-track="rtic" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">RTIC · 1 of 2</div><h2>Reserve one <em>load slot.</em></h2></div>
+          <p>The clock and the fetch have separate slots. When <kbd>r</kbd> arrives, reserve the load slot by marking it <code>Queued</code>.</p>
+          <p>Already queued or waiting for HTTP? Keep the current model. The second press creates no work.</p>
+          <p class="small">A cancellation can release a reservation before any network request starts.</p>
+        </div>
+        <div class="window"><div class="bar"><span>rtic.eyg · admission</span><a href="../examples/concurrency/rtic.eyg" target="_blank">Source ↗</a></div>
+          <pre data-file="rtic.eyg">let spawn = (ui) -> {
+  match ui.data {
+    Pending(_) -> { ui }
+    Queued(_) -> { ui }
+    | (_) -> { {data: Queued({}), ..ui} }
+  }
+}</pre>
+          <div class="strip"><i>r</i> <i>r</i> <i>r</i> → <b>Queued</b> → one HTTP request</div>
+        </div>
+      </div>
+    </section>
+    <section data-name="RTIC · priority at dispatch" data-track="rtic" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">RTIC · 2 of 2</div><h2>Input gets <em>first turn.</em></h2></div>
+          <p>Fold over the batch twice. The first pass handles keys. The second commits fetch results and rearms the clock after a tick.</p>
+          <p>If the reply and <kbd>c</kbd> are both ready, cancellation retires the reference before the reply can commit.</p>
+          <p class="small">These are fixed cooperative priorities. They cannot interrupt a running expression or guarantee deadlines.</p>
+        </div>
+        <div class="window"><div class="bar"><span>rtic.eyg · dispatcher</span></div>
+          <pre data-file="rtic.eyg">let batch = perform Ready({})
+// Input first, then completions. FIFO within each priority.
+let latest = !list_fold(batch, ui, input)
+let updated = !list_fold(batch, latest, completion)
+match updated.data {
+  Queued(_) -> {
+    let ref = perform Start(load)
+    self({data: Pending(ref), ..updated})
+  }
+  | (_) -> { self(updated) }
+}</pre>
+          <div class="strip">Arrival <i>Reply(A)</i> <i>Key("c")</i></div>
+          <div class="strip">Dispatch <b>Key("c")</b> <s>Reply(A)</s> → Cancelled</div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Solid · track reads dynamically" data-track="signals" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">Solid-style signals · 1 of 2</div><h2>Let reads choose <em>dependencies.</em></h2></div>
+          <p>Give each cell an ID and a value. <code>read</code> performs <code>Track(cell.id)</code> before returning the value.</p>
+          <p>An EYG handler gathers the IDs touched during one render. Every render replaces the previous dependency list.</p>
+          <p class="small"><kbd>v</kbd> hides the data. The hidden branch skips <code>read(state.data)</code>, so this view stops listening to that cell.</p>
+        </div>
+        <div class="window"><div class="bar"><span>signals.eyg · one observer</span><a href="../examples/concurrency/signals.eyg" target="_blank">Source ↗</a></div>
+          <pre data-file="signals.eyg">let render = (state) -> {
+  let line = read(state.line)
+  let ticks = read(state.ticks)
+  let data = match read(state.visible) {
+    True(_) -> { read(state.data) }
+    False(_) -> { Hidden({}) }
+  }
+  {line, ticks, data}
+}</pre>
+          <div class="strip">Visible <b>Line</b> <b>Ticks</b> <b>Visible</b> <b>Data</b></div>
+          <div class="strip">Hidden <b>Line</b> <b>Ticks</b> <b>Visible</b> <s>Data</s></div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Solid · batch updates and draw once" data-track="signals" hidden>
+      <div class="split walk">
+        <div class="copy">
+          <div><div class="tag">Solid-style signals · 2 of 2</div><h2>Write now.<br><em>Draw if dirty.</em></h2></div>
+          <p><code>write</code> performs <code>Changed(id)</code> when the value changes. Its handler marks the view dirty if that ID was read during the last render.</p>
+          <p>Apply all events to the cells, then run the dirty observer once. Three moves advance three lines but produce one draw.</p>
+          <p class="small">While hidden, a fetch updates its cell without drawing. A tick still redraws the counter. Reveal the data to see the retained response.</p>
+        </div>
+        <div class="copy">
+          <div class="window"><div class="bar"><span>signals.eyg · collect reads locally</span></div>
+            <pre data-file="signals.eyg">handle Track((id, resume, deps) -> {
+  resume({})([id, ..deps])
+}, (_) -> {
+  let view = render(state)
+  let _ = perform Draw(view)
+  let finish = (deps) -> { deps }
+  finish
+})([])</pre></div>
+          <div class="window"><div class="bar"><span>signals.eyg · after the batch</span></div>
+            <pre data-file="signals.eyg">match dirty {
+  True(_) -> { self(state, observe(render, state)) }
+  False(_) -> { self(state, deps) }
+}</pre></div>
+        </div>
+      </div>
+    </section>
+    <section data-name="Replay five tested schedules" class="replay" hidden>
+      <div><div class="tag">Lab · step through a recorded schedule</div><h2>Same events. <em>Different choices.</em></h2></div>
+      <div id="scenarios" aria-label="Select a schedule"></div>
+      <div id="timeline" aria-label="Choose a step"></div>
+      <div class="score" id="outcomes" aria-live="polite">
+        <article><h3>Erlang</h3><code></code><div class="mono"></div></article>
+        <article><h3>RTIC</h3><code></code><div class="mono"></div></article>
+        <article><h3>Solid</h3><code></code><div class="mono"></div></article>
+      </div>
+      <p id="caption" aria-live="polite"></p>
+      <div class="row"><button class="pill" id="reset">Reset</button><button class="pill primary" id="step">Step forward <svg class="icon"><use href="#arrow"/></svg></button><span class="small" id="stepnum"></span></div>
+    </section>
+    <section data-name="What is actually minimal?" hidden>
+      <div><div class="tag">Limits · remove one capability at a time</div><h2>What breaks if we shrink it?</h2></div>
+      <div class="score">
+        <article><h3>Block on start</h3><p>With only a synchronous wait for HTTP, the same computation cannot handle a key until the response arrives.</p><div class="mono">Lost: independent progress</div></article>
+        <article><h3>Lose a notification</h3><p>If a result arrives between two waits and nothing retains it, the second wait may sleep forever. A tagged callback or a ready queue closes that gap.</p><div class="mono">Lost: reliable wakeup</div></article>
+        <article><h3>Forget identity</h3><p>When B replaces A, an unlabelled success could be either response. A reference, a generation or a distinct callback gives the app a way to tell.</p><div class="mono">Lost: stale-reply safety</div></article>
+      </div>
+      <p class="note"><b>What survives without Stop?</b> The UI can still reject stale results. Reclaiming transport resources early requires host support. The host also needs a turn to deliver events, so long computations must yield.</p>
+    </section>
+    <section data-name="Run all four applications" hidden>
+      <div><div class="tag">Try it · examples/concurrency</div><h2>One host. <em>Three EYG policies.</em></h2></div>
+      <div class="coda">
+        <div class="window"><div class="bar"><span>From the repository root</span></div><pre id="run">(cd packages/gleam_cli &amp;&amp;
+  gleam build --target javascript)
+bun examples/concurrency/demo.mjs</pre><div class="strip"><button data-copy="run">Copy commands</button> · delayed loopback HTTP</div></div>
+        <div class="window"><div class="bar"><span>Reproduce the scheduling tests</span></div><pre id="test">bun test examples/concurrency/runtime.test.mjs</pre><div class="strip"><button data-copy="test">Copy test command</button> · controlled arrivals</div></div>
+      </div>
+      <p><kbd>j</kbd> move · <kbd>r</kbd> reload · <kbd>c</kbd> cancel fetch · <kbd>p</kbd> defer OTP fetch · <kbd>v</kbd> hide Solid data · <kbd>q</kbd> quit</p>
+      <p class="note"><b>Choose by the guarantee.</b> Use a mailbox to retain individual messages, a slot to bound work, and signals to redraw only what depends on a change.</p>
+      <div class="links"><a href="../examples/concurrency/README.md" target="_blank">Experiment notes ↗</a><a href="https://www.erlang.org/doc/system/expressions.html#receive" target="_blank">Erlang receive ↗</a><a href="https://rtic.rs/2/book/en/by-example/software_tasks.html" target="_blank">RTIC tasks ↗</a><a href="https://docs.solidjs.com/advanced-concepts/fine-grained-reactivity" target="_blank">Solid reactivity ↗</a></div>
+    </section>
+  </main>
+  <footer>
+    <div class="count"><b id="current">01</b> / <span id="total">16</span></div>
+    <nav id="rail" aria-label="Slide progress"></nav>
+    <div class="row"><button id="prev" class="circle" aria-label="Previous slide" title="Previous slide (←)"><svg class="icon" style="transform:rotate(180deg)"><use href="#arrow"/></svg></button>
+      <button id="next" class="pill primary" title="Next slide (→)"><span>Next</span><svg class="icon"><use href="#arrow"/></svg></button></div>
+  </footer>
+</div>
+<dialog id="contents" aria-labelledby="contents-title">
+  <div class="row"><h3 id="contents-title">Slide index</h3><button class="circle quiet" aria-label="Close slide index"><svg class="icon"><use href="#close"/></svg></button></div>
+  <nav aria-label="Slides"></nav><p class="small">← → navigate · M slides · F fullscreen · Esc close</p>
+</dialog>
+<!-- Each row is [events in a turn, current line, OTP, RTIC, Solid, explanation].
+     The Bun tests replay these records through all three EYG programs. -->
+<script type="application/json" id="schedules">
+[
+  {"name":"Late response", "turns":[
+    ["r",1,"Pending A","Pending A","Pending A","Start A. All three programs return to the host while HTTP is in flight."],
+    ["jj",3,"Pending A","Pending A","Pending A","Two moves arrive in a single batch. The line advances twice. Nobody restarts A."],
+    ["c",3,"Cancelled","Cancelled","Cancelled","Cancel A. The test transport deliberately ignores the abort so that a late reply is possible."],
+    ["r",3,"Pending B","Pending B","Pending B","Start B with a new reference. Reusing A’s reference would make the replies indistinguishable."],
+    ["B",3,"Complete B","Complete B","Complete B","B returns first. Each program stores the response without overwriting the new line number."],
+    ["A",3,"Complete B","Complete B","Complete B","A arrives late. Its reference no longer matches, so B stays visible."],
+    ["j",4,"Complete B","Complete B","Complete B","Keep moving after completion. The response lives in the model, independently of the event that delivered it."]
+  ]},
+  {"name":"Reply + cancel", "turns":[
+    ["r",1,"Pending A","Pending A","Pending A","Start one fetch. For the next turn, queue its reply first and the cancel key second, then dispatch both together."],
+    ["Ac",1,"Complete A","Cancelled","Complete A","RTIC processes keys first. The mailbox and signal examples use arrival order, so cancellation finds an already completed request. These are policies, not universal rules."]
+  ]},
+  {"name":"Reload twice", "turns":[
+    ["r",1,"Pending A","Pending A","Pending A","A is waiting for HTTP. What should another reload do?"],
+    ["r",1,"Pending B","Pending A","Pending B","OTP replaces the reference but lets A run. RTIC declines a second instance. The signal resource asks A to stop, then starts B."],
+    ["A",1,"Pending B","Complete A","Pending B","Only RTIC still wants A. The transport in this test can report success even after a stop request."],
+    ["B",1,"Complete B","Complete A","Complete B","B completes where it was started. The RTIC program never submitted B."]
+  ]},
+  {"name":"Defer vs hide", "turns":[
+    ["r",1,"Pending A","Pending A","Pending A","All three views are waiting for the same kind of reply."],
+    ["pv",1,"Pending A","Pending A","Hidden","Pause mailbox fetch replies and hide the signal view’s data. The RTIC program ignores these two keys."],
+    ["A",1,"Pending A","Complete A","Hidden","OTP buffers the message. RTIC commits it. The signal cell updates, but the hidden view has no data dependency and does not draw."],
+    ["t",1,"Pending A","Complete A","Hidden","Sleep finishes. OTP takes Tick past the deferred fetch. The signal view redraws because it reads ticks, even though data is hidden. Each app starts its next sleep."],
+    ["j",2,"Pending A","Complete A","Hidden","The mailbox skips the reply to take the key. The signal observer still reads the line number, so movement draws the hidden view."],
+    ["pv",2,"Complete A","Complete A","Complete A","OTP consumes its stored message. The signal observer reads its stored value. Neither makes a new request."]
+  ]},
+  {"name":"Cancel before start", "turns":[
+    ["rc",1,"Cancelled","Cancelled","Cancelled","Reload and cancel in one batch. All three show Cancelled. RTIC releases the reservation before starting HTTP. The other two start and then stop A."],
+    ["r",1,"Pending B","Pending A","Pending B","The next reload is the first actual submission for RTIC, so its request ID is still A."]
+  ]}
+]
+</script>
+<script>
+  const $ = selector => document.querySelector(selector);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const pad = n => String(n).padStart(2,'0');
+  function button(parent, text, action) {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.onclick = action;
+    parent.append(b);
+    return b;
+  }
+  for (const pre of all('pre[data-file]')) {
+    const tokens = pre.textContent.split(/(\/\/[^\n]*|"[^"\n]*"|'[^'\n]*'|!\w+|\b(?:let|perform|match|handle|case|default|switch|throw|break|return|if|new)\b|\b[A-Z]\w*|\b\d+\b)/g);
+    pre.replaceChildren();
+    tokens.forEach((word,i) => {
+      if (i%2 === 0) return pre.append(word);
+      const span = document.createElement('span');
+      span.className = word.startsWith('//') ? 'comment' : /^["']/.test(word) ? 'str' :
+        word.startsWith('!') ? 'fn' : /^[A-Z0-9]/.test(word) ? 'tagged' : 'kw';
+      span.textContent = word;
+      pre.append(span);
+    });
+  }
+  const paths = [
+    ['OTP → RTIC → Solid → CSP','Start with delivery','Park a receiver with its mailbox. Scheduling priority belongs to dispatch, while repeated signal changes can collapse into one redraw. A rendezvous parks the sender too.','Keep: suspended work and a way to wake it.'],
+    ['RTIC → Solid → OTP → Select','Start with a fixed slot','A dirty signal is a slot that coalesces writes. OTP needs ordered messages as well. Selecting one reply must leave the other operation alive.','Keep: buffered events, independent of dispatch order.'],
+    ['Solid → OTP → RTIC → STM','Start with a dependency','An invalidation says something changed. It cannot reconstruct two keypresses. Retain the events, choose priorities later, and rerun a waiting transaction from its start.','Keep: current values and occurrences as different library data.'],
+    ['CSP → OTP → Solid → RTIC','Start with a rendezvous','Represent the handshake with a message and an acknowledgement. Schedule observers on change. Bound the ready slots and choose by priority, without changing mailbox order.','Keep: a return to the host so new input can arrive.'],
+    ['Select → RTIC → OTP → Solid','Start with a pending result','Keep the unchosen future, then bound task admission. A mailbox needs repeated events; an observer needs the latest value. Both can use the same events.','Keep: a way to correlate replies with outstanding work.'],
+    ['STM → Solid → RTIC → OTP','Start with a retry','A retry can watch the values it read. A signal does that repeatedly. A dirty observer uses one ready slot, which can be represented by a one-place mailbox.','Keep: a synchronous step followed by a reliable wait.']
+  ];
+  function choosePath(i) {
+    const [, title, body, result] = paths[i];
+    $('#route .tag').textContent = `Reduction ${pad(i+1)} / 06`;
+    $('#route h3').textContent = title;
+    $('#route p').textContent = body;
+    $('#route b').textContent = result;
+    all('#orders button').forEach((b,n)=>b.setAttribute('aria-pressed',i===n));
+  }
+  paths.forEach(([sequence],i) => {
+    const b = button($('#orders'),sequence,()=>choosePath(i));
+    const number = document.createElement('span');
+    number.textContent = pad(i+1);
+    b.prepend(number);
+  });
+  choosePath(0);
+
+  const schedules = JSON.parse($('#schedules').textContent);
+  const labels = {r:'Reload',j:'Move',jj:'Move ×2',A:'Reply A',B:'Reply B',t:'Tick',c:'Cancel',Ac:'Reply A + cancel',pv:'Toggle p + v',rc:'Reload + cancel'};
+  let turns, turn;
+  function replay(i) {
+    turn = i;
+    const [events,line,...values] = turns[i];
+    const ticks = turns.slice(0,i+1).filter(([event])=>event==='t').length;
+    $('#caption').textContent = values.pop();
+    all('#outcomes article').forEach((col,n) => {
+      col.querySelector('code').textContent = values[n];
+      col.querySelector('.mono').textContent = `Line ${line} · ticks ${ticks}`;
+    });
+    all('#timeline button').forEach((b,n)=>{
+      if(i===n) b.setAttribute('aria-current','step');
+      else b.removeAttribute('aria-current');
+    });
+    $('#stepnum').textContent = `Turn ${i+1} of ${turns.length}`;
+    $('#step').disabled = turn === turns.length-1;
+    $('#reset').disabled = turn === 0;
+  }
+  function scenario(i) {
+    turns = schedules[i].turns;
+    all('#scenarios button').forEach((b,n)=>b.setAttribute('aria-pressed',n===i));
+    $('#timeline').replaceChildren();
+    turns.forEach(([events],n)=>{
+      if(n) $('#timeline').append('→');
+      button($('#timeline'),labels[events],()=>replay(n));
+    });
+    replay(0);
+  }
+  schedules.forEach(({name},i)=>button($('#scenarios'),name,()=>scenario(i)).className='pill');
+  $('#step').onclick = ()=>replay(turn+1);
+  $('#reset').onclick = ()=>replay(0);
+  scenario(0);
+  for (const b of all('[data-copy]')) {
+    const label = b.textContent;
+    b.onclick = async () => {
+      const source = document.getElementById(b.dataset.copy);
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+        b.textContent='Copied';
+      } catch {
+        window.getSelection().selectAllChildren(source);
+        b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C';
+      }
+      setTimeout(()=>b.textContent=label,1600);
+    };
+  }
+
+  const slides = all('section'), contents = $('#contents');
+  let current;
+  function show(n) {
+    if (!Number.isInteger(n) || n < 1 || n > slides.length) return;
+    if (contents.open) contents.close();
+    current = n;
+    slides.forEach((s,i) => s.hidden = i+1!==n);
+    $('#current').textContent = pad(n);
+    $('#prev').disabled = n===1;
+    $('#next span').textContent = n===slides.length ? 'Start over' : 'Next';
+    all('nav button').forEach(b=>{
+      b.classList.toggle('past',+b.dataset.n<n);
+      if(+b.dataset.n===n) b.setAttribute('aria-current','step');
+      else b.removeAttribute('aria-current');
+    });
+    $('main').scrollTop = 0;
+    if (location.hash || current!==1) history.replaceState(null,'',`#${n}`);
+  }
+  slides.forEach((s,i)=>{
+    const name = s.dataset.name, n=i+1;
+    s.setAttribute('aria-label',name);
+    const item = button($('#contents nav'),name,()=>show(n));
+    const number = document.createElement('span');
+    number.textContent=pad(n);
+    item.prepend(number);
+    const tick = button($('#rail'),'',()=>show(n));
+    item.dataset.n = tick.dataset.n = n;
+    tick.title=`${pad(n)} · ${name}`;
+    tick.setAttribute('aria-label',tick.title);
+  });
+  $('#total').textContent = pad(slides.length);
+  all('[data-go]').forEach(b=>b.onclick=()=>show(+b.dataset.go));
+  $('#prev').onclick=()=>show(current-1);
+  $('#next').onclick=()=>show(current===slides.length?1:current+1);
+  $('#menu').onclick=()=>contents.showModal();
+  $('#contents .circle').onclick=()=>contents.close();
+  $('#fullscreen').hidden=!document.fullscreenEnabled;
+  $('#fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+  function fromHash() {
+    const n = Number(location.hash.slice(1));
+    show(Number.isInteger(n) && n>=1 && n<=slides.length?n:1);
+  }
+  fromHash();
+  window.addEventListener('hashchange',fromHash);
+  document.addEventListener('keydown',e=>{
+    if (contents.open || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key===' ' && e.target.closest('button,a')) return;
+    if (['ArrowRight','PageDown',' '].includes(e.key)) show(current+1);
+    else if (['ArrowLeft','PageUp'].includes(e.key)) show(current-1);
+    else if (e.key==='Home') show(1);
+    else if (e.key==='End') show(slides.length);
+    else if (e.key==='m') contents.showModal();
+    else if (e.key==='f' && document.fullscreenEnabled) $('#fullscreen').click();
+    else return;
+    e.preventDefault();
+  });
+</script>
+</body>
+</html>

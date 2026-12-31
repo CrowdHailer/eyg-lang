@@ -1,0 +1,63 @@
+// One event loop, no mailbox, scheduling policy or dependency graph.
+let run = (request) -> {
+  let load = (_) -> { Fetched(perform Fetch(request)) }
+  let clock = (_) -> { Tick(perform Sleep(1000)) }
+  let _ = perform Start(clock)
+
+  let update = (event, ui) -> {
+    match event {
+      Key(code) -> {
+        match !equal(code, "j") {
+          True(_) -> { {line: !int_add(ui.line, 1), ..ui} }
+          False(_) -> {
+            match !equal(code, "r") {
+              True(_) -> { {data: Pending(perform Start(load)), ..ui} }
+              False(_) -> {
+                match !equal(code, "c") {
+                  True(_) -> {
+                    match ui.data {
+                      Pending(ref) -> {
+                        let _ = perform Stop(ref)
+                        {data: Cancelled({}), ..ui}
+                      }
+                      | (_) -> { ui }
+                    }
+                  }
+                  False(_) -> { ui }
+                }
+              }
+            }
+          }
+        }
+      }
+      Reply({ref, result}) -> {
+        match result {
+          Fetched(response) -> {
+            match !equal(ui.data, Pending(ref)) {
+              True(_) -> { {data: Complete(response), ..ui} }
+              False(_) -> { ui }
+            }
+          }
+          Tick(_) -> {
+            let _ = perform Start(clock)
+            {ticks: !int_add(ui.ticks, 1), ..ui}
+          }
+        }
+      }
+      Down({ref, reason}) -> {
+        match !equal(ui.data, Pending(ref)) {
+          True(_) -> { {data: Failed(reason), ..ui} }
+          False(_) -> { ui }
+        }
+      }
+    }
+  }
+
+  let loop = !fix((self, ui) -> {
+    let _ = perform Draw(ui)
+    self(!list_fold(perform Ready({}), ui, update))
+  })
+  loop({line: 1, ticks: 0, data: Idle({})})
+}
+
+{run}
