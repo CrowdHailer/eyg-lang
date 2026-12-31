@@ -1,0 +1,42 @@
+// Format and compile the adjacent hello project using the adjacent gleam.wasm.
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort("Expected UTF-8 text")) }
+  }
+}
+
+let run = (gleam, arguments) -> {
+  let output = check(perform WasiExec({
+    module: gleam,
+    arguments,
+    directory: "hello",
+    stdin: !string_to_binary("")
+  }))
+  let _ = perform StandardError(text(output.stderr))
+  match !equal(output.exit, 0) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(!string_append("gleam exited ", !int_to_string(output.exit)))) }
+  }
+}
+
+let show = (path) -> {
+  let bytes = check(perform ReadFile({path, offset: 0, limit: 100000}))
+  let _ = perform StandardOut(!string_append(path, "\n"))
+  perform StandardOut(text(bytes))
+}
+
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let gleam = check(perform ReadFile({path: "gleam.wasm", offset: 0, limit: 33554433}))
+  let _ = run(gleam, ["format"])
+  let _ = run(gleam, ["compile", "javascript"])
+  let _ = show("hello/src/main.gleam")
+  show("hello/build/main.mjs")
+})

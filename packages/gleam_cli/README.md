@@ -257,7 +257,7 @@ Use `eyg signatory list` to inspect your local identity and its status on the hu
 
 Pass WebAssembly bytes as the `module` field of `perform WasiExec(...)`.
 Use `ReadFile` to load a WASI Preview 1 command from disk. See
-[the runner](../wasi_runner/) for installation.
+[the WASI guide](../../guides/wasi_exec.md) for installation and an example.
 
 Use a dedicated directory of regular files without symlinks or hard links.
 `WasiExec` performs each file operation directly in that directory before

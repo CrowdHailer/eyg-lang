@@ -221,6 +221,14 @@ match perform Env("HOME") {
 ```
 
 Argument is `String` (the variable name). Returns `Option(String)`.
+
+### `WasiExec`
+
+`perform WasiExec({module, arguments, directory, stdin})` runs a WASI
+Preview 1 command in the direct CLI. The module is a `Binary` containing the WebAssembly program. The guest receives the mounted directory, string arguments and
+binary stdin. The CLI performs each file operation before returning to
+the guest. Completed changes survive a trap. See [the Gleam example and file access rules](wasi_exec.md).
+
 ### `Exec`
 
 Run a program on the host and wait for it to finish.
