@@ -314,14 +314,7 @@ fn transition(state: State, event: Event) {
     FreeInput(input:, kind:), Input(backend.KeyPress(key:)) ->
       input_key_pressed(state, input, kind, key)
     FreeInput(input:, kind:), Input(backend.Paste(text:)) -> {
-      let edited =
-        text
-        |> string.replace("\r", "")
-        |> string.replace("\n", " ")
-        |> string.to_graphemes
-        |> list.fold(input, fn(editing, char) {
-          input.insert_char(input_widget(kind), editing, char)
-        })
+      let edited = field.paste(input_widget(kind), input, text)
       #(State(..state, mode: FreeInput(edited, kind)), [])
     }
     _, Input(backend.Resize(width: _, height: _)) -> #(state, [])

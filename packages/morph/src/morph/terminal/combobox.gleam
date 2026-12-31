@@ -78,17 +78,8 @@ pub fn update(event: backend.InputEvent, box: Combobox) -> Action {
     }
     backend.KeyPress(key) ->
       with_input(box, field.edit(input.input_new(""), box.input, key))
-    backend.Paste(text) -> {
-      let edited =
-        text
-        |> string.replace("\r", "")
-        |> string.replace("\n", " ")
-        |> string.to_graphemes
-        |> list.fold(box.input, fn(editing, char) {
-          input.insert_char(input.input_new(""), editing, char)
-        })
-      with_input(box, edited)
-    }
+    backend.Paste(text) ->
+      with_input(box, field.paste(input.input_new(""), box.input, text))
     _ -> Updated(box)
   }
 }

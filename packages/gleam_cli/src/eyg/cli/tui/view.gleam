@@ -8,6 +8,7 @@ import etui/widgets/paragraph
 import eyg/cli/tui/app
 import eyg/cli/tui/state
 import eyg/cli/tui/view/agent
+import eyg/cli/tui/view/connect
 import eyg/cli/tui/view/info
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
@@ -41,21 +42,23 @@ pub fn render_app(
     app.Shell -> render(app.shell, screen)
   }
   case app.commands {
-    Some(box) -> {
+    Some(dialog) -> {
+      let #(title, height) = case dialog {
+        app.Picker("Commands", box) -> #("Commands", list.length(box.items) + 3)
+        app.Picker("Model", _) -> #("Model", 9)
+        app.Picker(title, _) -> #(title, 8)
+        app.Connect(form) -> #("Connect to " <> form.preset.label, 8)
+      }
       let border =
         block.block_new()
         |> block.with_border(block.Rounded)
-        |> block.with_title(app.menu, block.Top)
+        |> block.with_title(title, block.Top)
         |> block.with_padding(0, 0, 1, 1)
-      let height = case app.menu {
-        "Model" -> 9
-        _ -> 8
-      }
       let area = field.centered(screen, height)
       let inner = block.inner(area, border)
       let buf = buf |> clear.render(area) |> block.render(area, border)
-      case app.menu {
-        "Model" -> {
+      case dialog {
+        app.Picker("Model", box) -> {
           let assert [choices, footer] =
             geometry.split_v(inner, [geometry.Fill, geometry.Length(1)])
           let checkbox = case app.make_default {
@@ -68,7 +71,8 @@ pub fn render_app(
             span.line_plain(checkbox <> " Make default (Space to toggle)"),
           ])
         }
-        _ -> combobox.render(buf, inner, box)
+        app.Picker(_, box) -> combobox.render(buf, inner, box)
+        app.Connect(form) -> connect.render(buf, inner, form)
       }
     }
     None -> buf

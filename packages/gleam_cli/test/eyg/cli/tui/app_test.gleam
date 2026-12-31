@@ -14,6 +14,7 @@ import eyg/cli/tui/view/agent as agent_view
 import eyg/interpreter/evaluation
 import gleam/bit_array
 import gleam/dict
+import gleam/http/request
 import gleam/http/response
 import gleam/int
 import gleam/list
@@ -177,16 +178,20 @@ pub fn quit_command_test() {
   assert app.quit
 }
 
+fn start_chat(dirs) {
+  app.init(
+    app.Chat,
+    app.prepare("/", helpers.state(), settings.defaults()),
+    state.init([], h.execute_state()),
+    dirs,
+  )
+}
+
 pub fn unconfigured_agent_test() {
   use dirs <- helpers.with_config_dir
-  let app =
-    app.init(
-      app.Chat,
-      app.prepare("/", helpers.state(), settings.defaults()),
-      state.init([], h.execute_state()),
-      dirs,
-    )
+  let app = start_chat(dirs)
   assert string.contains(screen_text(app, 80, 20), "No providers")
+  assert string.contains(screen_text(app, 80, 20), "/connect")
   let #(app, effects) = keys(app, ["h", "enter"])
   assert effects == []
   let #(app, _) = keys(app, ["/", "s", "h", "enter"])
@@ -246,6 +251,100 @@ pub fn failed_default_save_keeps_the_session_model_and_reports_the_error_test() 
   assert chatting(app).chat.llm.model == "x"
   let assert Some(message) = chatting(app).notice
   assert string.contains(message, "could not save default")
+}
+
+pub fn connect_sets_up_private_profiles_from_an_empty_chat_test() {
+  let choices = [
+    #("mistral", "api.mistral.ai", "/v1/models"),
+    #("ollama", "ollama.com", "/api/tags"),
+    #("openai", "api.openai.com", "/v1/models"),
+  ]
+  use choice <- list.each(choices)
+  use dirs <- helpers.with_config_dir
+  let #(name, host, endpoint) = choice
+  let assert #(app, []) =
+    keys(start_chat(dirs), ["/", "c", "o", "n", "n", "e", "c", "t", "enter"])
+  assert string.contains(screen_text(app, 80, 20), name)
+  let assert #(app, []) =
+    keys(app, list.append(string.to_graphemes(name), ["enter"]))
+  assert string.contains(screen_text(app, 80, 20), "Name:  " <> name)
+  let assert #(app, []) = input(app, backend.Paste("secret/token+123\n"))
+  let screen = screen_text(app, 80, 20)
+  assert !string.contains(screen, "secret")
+  assert string.contains(screen, "Token: ***")
+  let assert #(app, []) = keys(app, ["enter", "enter"])
+  assert app.commands == None
+  assert chatting(app).provider_name == name
+  assert textarea.value(chatting(app).draft) == ""
+  let file = path.join(providers.directory(dirs), name <> ".json")
+  let assert Ok(stat) = fs.lstat(file)
+  assert fs.mode(stat) % 0o1000 == 0o600
+  let llm = chatting(start_chat(dirs)).chat.llm
+  assert llm == chatting(app).chat.llm
+  let req = provider.models_request(llm.provider)
+  assert req.host == host
+  assert req.path == endpoint
+  assert request.get_header(req, "authorization")
+    == Ok("Bearer secret/token+123")
+}
+
+pub fn connect_warns_as_the_name_changes_and_can_replace_a_profile_test() {
+  use dirs <- helpers.with_config_dir
+  let directory = providers.directory(dirs)
+  let assert Ok(_) = simplifile.create_directory_all(directory)
+  let file = path.join(directory, "mistral.json")
+  let assert Ok(_) = simplifile.write(file, "original")
+  let assert #(app, []) =
+    keys(start_chat(dirs), ["/", "c", "o", "enter", "down", "enter"])
+  assert string.contains(screen_text(app, 80, 20), "already exists")
+  let assert #(app, []) = keys(app, ["k", "e", "y", "tab", "2"])
+  assert !string.contains(screen_text(app, 80, 20), "already exists")
+  let assert #(app, []) = keys(app, ["enter"])
+  assert chatting(app).provider_name == "mistral2"
+  assert simplifile.read(file) == Ok("original")
+
+  let assert #(app, []) = keys(app, ["/", "c", "o", "enter", "o", "p", "enter"])
+  let assert #(app, []) = input(app, backend.Paste("replacement"))
+  let assert #(app, []) = keys(app, ["enter", "ctrl+u"])
+  let assert #(app, []) = input(app, backend.Paste("mistral"))
+  let screen = screen_text(app, 80, 20)
+  assert string.contains(screen, "already exists")
+  assert !string.contains(screen, "replacement")
+  let assert #(cancelled, []) = keys(app, ["esc"])
+  assert cancelled.commands == None
+  assert chatting(cancelled).provider_name == "mistral2"
+  assert simplifile.read(file) == Ok("original")
+
+  let assert #(app, []) = keys(app, ["enter"])
+  assert chatting(app).provider_name == "mistral"
+  let assert Ok(provider.Llm(provider.OpenAI(_) as saved, _)) =
+    providers.load(directory, "mistral")
+  assert chatting(app).chat.llm.provider == saved
+}
+
+pub fn connect_rejects_missing_tokens_and_unsafe_file_names_test() {
+  use dirs <- helpers.with_config_dir
+  let assert #(app, []) =
+    keys(start_chat(dirs), ["/", "c", "o", "enter", "m", "enter", "enter"])
+  assert string.contains(screen_text(app, 80, 20), "Enter a token")
+  let assert #(app, []) = keys(app, ["k", "enter", "ctrl+u"])
+  list.each(["", "../escape", ".hidden", "nested/file", "a\\b"], fn(name) {
+    let assert #(app, []) = input(app, backend.Paste(name))
+    let assert #(app, []) = keys(app, ["enter"])
+    assert string.contains(screen_text(app, 80, 20), "Enter a provider name")
+  })
+  assert providers.list(providers.directory(dirs)) == Ok([])
+}
+
+pub fn connect_rejects_an_oversized_paste_instead_of_saving_a_partial_token_test() {
+  use dirs <- helpers.with_config_dir
+  let assert #(app, []) =
+    keys(start_chat(dirs), ["/", "c", "o", "enter", "m", "enter"])
+  let assert #(app, []) = input(app, backend.Paste(string.repeat("x", 4097)))
+  assert string.contains(screen_text(app, 80, 20), "Paste is too long")
+  let assert #(app, []) = keys(app, ["enter", "enter"])
+  assert string.contains(screen_text(app, 80, 20), "Enter a token")
+  assert providers.list(providers.directory(dirs)) == Ok([])
 }
 
 fn choose_role(app, name, sandbox) {

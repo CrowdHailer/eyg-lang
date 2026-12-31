@@ -6,6 +6,7 @@ import eyg/cli/internal/providers
 import eyg/cli/internal/roles
 import eyg/cli/overlay
 import eyg/cli/tui/agent
+import eyg/cli/tui/connect
 import eyg/cli/tui/state
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -23,12 +24,16 @@ pub type App {
     agent: Agent,
     dirs: os.Directories,
     shell: state.State,
-    commands: Option(combobox.Combobox),
-    menu: String,
+    commands: Option(Dialog),
     make_default: Bool,
     discovery: Int,
     quit: Bool,
   )
+}
+
+pub type Dialog {
+  Picker(title: String, box: combobox.Combobox)
+  Connect(connect.Form)
 }
 
 pub type Agent {
@@ -55,6 +60,7 @@ pub const commands = [
   #("role", "switch agent role"),
   #("model", "list or type a model"),
   #("provider", "switch provider and clear chat"),
+  #("connect", "save a provider and start a new chat"),
   #("check", "test provider connection"),
   #("clear", "forget this conversation"),
   #("quit", "leave the TUI"),
@@ -73,7 +79,6 @@ pub fn init(
       dirs:,
       shell:,
       commands: None,
-      menu: "Commands",
       make_default: False,
       discovery: 0,
       quit: False,
@@ -87,8 +92,8 @@ pub fn init(
 pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
   case event, app.commands, app.screen {
     Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
-    RoleLoaded(ref, result), Some(_), _
-      if ref == app.discovery && app.menu == "Loading role"
+    RoleLoaded(ref, result), Some(Picker("Loading role", _)), _
+      if ref == app.discovery
     -> {
       let app = App(..app, commands: None)
       case app.agent, result {
@@ -102,28 +107,25 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       }
     }
     RoleLoaded(..), _, _ -> #(app, [])
-    Input(backend.KeyPress("esc"), ..), Some(_), _
-      if app.menu == "Loading role"
-    -> #(App(..app, commands: None), [])
-    Input(_, ..), Some(_), _ if app.menu == "Loading role" -> #(app, [])
-    Input(backend.KeyPress(" "), ..), Some(_), _ if app.menu == "Model" -> #(
+    Input(backend.KeyPress("esc"), ..), Some(Picker("Loading role", _)), _ -> #(
+      App(..app, commands: None),
+      [],
+    )
+    Input(_, ..), Some(Picker("Loading role", _)), _ -> #(app, [])
+    Input(backend.KeyPress(" "), ..), Some(Picker("Model", _)), _ -> #(
       App(..app, make_default: !app.make_default),
       [],
     )
-    Models(ref, items), Some(box), _
-      if ref == app.discovery && app.menu == "Model"
-    -> {
+    Models(ref, items), Some(Picker("Model", box)), _ if ref == app.discovery -> {
       let error = case items {
         [] -> Some("Discovery failed. Type a model ID.")
         _ -> None
       }
-      #(
-        App(..app, commands: Some(combobox.Combobox(..box, items:, error:))),
-        [],
-      )
+      let box = combobox.Combobox(..box, items:, error:)
+      #(App(..app, commands: Some(Picker("Model", box))), [])
     }
-    Models(ref, items), Some(_), _
-      if ref == app.discovery && app.menu == "Checking connection"
+    Models(ref, items), Some(Picker("Checking connection", _)), _
+      if ref == app.discovery
     -> {
       let message = case items {
         [] -> "No models returned. Check credentials and endpoint."
@@ -144,9 +146,23 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
         }
         _ -> #(app, [])
       }
-    Input(backend.KeyPress(_) as input, ..), Some(box), _
-    | Input(backend.Paste(_) as input, ..), Some(box), _
-    -> choose(app, box, input)
+    Input(backend.KeyPress(_) as input, ..), Some(Connect(form)), _
+    | Input(backend.Paste(_) as input, ..), Some(Connect(form)), _
+    ->
+      case connect.update(form, providers.directory(app.dirs), input) {
+        connect.Updated(form) -> #(
+          App(..app, commands: Some(Connect(form))),
+          [],
+        )
+        connect.Cancelled -> #(App(..app, commands: None), [])
+        connect.Saved(name) -> #(
+          select_provider(App(..app, commands: None), name),
+          [],
+        )
+      }
+    Input(backend.KeyPress(_) as input, ..), Some(Picker(title, box)), _
+    | Input(backend.Paste(_) as input, ..), Some(Picker(title, box)), _
+    -> choose(app, title, box, input)
     Input(backend.KeyPress("/"), ..), None, Chat ->
       case app.agent {
         Active(chatting) ->
@@ -205,7 +221,7 @@ fn open(app: App) -> App {
         Error(Nil) -> Error("Choose a command")
       }
     })
-  App(..app, menu: "Commands", commands: Some(box))
+  App(..app, commands: Some(Picker("Commands", box)))
 }
 
 // The first command starting with what was typed.
@@ -217,13 +233,27 @@ fn command(typed) {
   }
 }
 
-fn choose(app: App, box, input) {
+fn choose(app: App, title, box, input) {
   case combobox.update(input, box) {
-    combobox.Updated(box) -> #(App(..app, commands: Some(box)), [])
+    combobox.Updated(box) -> #(
+      App(..app, commands: Some(Picker(title, box))),
+      [],
+    )
     combobox.Cancelled -> #(App(..app, commands: None), [])
+    combobox.Selected(typed) if title == "Connect" -> {
+      let dialog = case connect.new(providers.directory(app.dirs), typed) {
+        Ok(form) -> Connect(form)
+        Error(Nil) ->
+          Picker(
+            title,
+            combobox.Combobox(..box, error: Some("Choose a provider")),
+          )
+      }
+      #(App(..app, commands: Some(dialog)), [])
+    }
     combobox.Selected(typed) -> {
       let app = App(..app, commands: None)
-      case app.menu {
+      case title {
         "Commands" -> execute(app, typed)
         menu -> select(app, menu, typed)
       }
@@ -255,8 +285,7 @@ fn notice(app: App, current: agent.Agent, text) {
 fn picker(app: App, title, items) {
   App(
     ..app,
-    menu: title,
-    commands: Some(combobox.new(items)),
+    commands: Some(Picker(title, combobox.new(items))),
     make_default: False,
   )
 }
@@ -267,6 +296,11 @@ fn select(app: App, menu, value) {
       notice(app, agent.clear(current), "Conversation cleared")
     Active(current), _, _ if current.chat.status != chat.Ready ->
       notice(app, current, "Press Esc to stop or discard first")
+    _, "Commands", "connect" -> {
+      let items =
+        list.map(providers.presets, fn(preset) { #(preset.id, preset.label) })
+      #(picker(app, "Connect", items), [])
+    }
     _, "Commands", "provider" -> #(pick_provider(app), [])
     _, "Provider (clears chat)", name if name != "" -> #(
       select_provider(app, name),
@@ -355,7 +389,9 @@ fn map(effects, wrap) {
 }
 
 pub fn prepare(cwd, state, preferences) {
-  use name, llm <- Waiting("Choose a provider with /provider.")
+  use name, llm <- Waiting(
+    "Choose a provider with /provider or add one with /connect.",
+  )
   agent.new(overlay.Session(cwd, None), state, preferences, name, llm)
 }
 
@@ -371,7 +407,7 @@ fn pick_provider(app: App) {
   let directory = providers.directory(app.dirs)
   case providers.list(directory), app.agent {
     Error(reason), _ -> provider_error(app, reason)
-    Ok([]), _ -> provider_error(app, "No providers.")
+    Ok([]), _ -> provider_error(app, "No providers. Use /connect to add one.")
     Ok([name]), Waiting(..) -> select_provider(app, name)
     Ok(names), _ ->
       picker(

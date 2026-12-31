@@ -32,6 +32,14 @@ pub fn move_and_edit_test() {
   assert "" == typed(["a", "b", "ctrl+u"]).value
 }
 
+pub fn paste_fits_whole_graphemes_between_the_cursor_and_existing_text_test() {
+  let widget = input.input_new("") |> input.with_max_length(7)
+  let editing = typed(["a", "b", "left"])
+  let pasted = field.paste(widget, editing, "x\r\n界界")
+  assert pasted.value == "ax 界b"
+  assert pasted.cursor == 5
+}
+
 pub fn draw_the_cursor_test() {
   // After the text the cursor is a space, within it the character is reversed.
   assert [2] == cursor(typed(["a", "b"]))

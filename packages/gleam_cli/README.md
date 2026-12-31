@@ -73,6 +73,7 @@ Press `/` for commands.
 |------------|-------------|
 | `/chat`    | chat with the agent |
 | `/shell`   | write and run EYG in the structural shell |
+| `/connect` | save a provider profile and start a fresh conversation with it |
 | `/provider` | list provider files and start a fresh conversation with the selected provider |
 | `/model` | discover models or enter an exact model ID, keeping history |
 | `/check` | check access to the model list without a completion |
@@ -93,6 +94,14 @@ To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [
 Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
 
 #### Provider profiles
+
+Use `/connect` to choose Mistral, Ollama Cloud or OpenAI. Enter your API token
+and press Enter to review the profile name, which defaults to the provider name.
+The token is masked. Tab switches fields and Esc cancels.
+
+Press Enter on the name to save. If the file already exists, a warning appears
+below the name. Change the name to keep both profiles, or press Enter to replace
+the existing file. Profiles store the token in a private file (mode `0600`).
 
 `/provider` lists `~/.config/eyg/providers/<name>.json` files. The filename identifies the subscription.
 Changing providers clears the conversation and keeps the active role.

@@ -14,6 +14,7 @@ import etui/widgets/clear
 import etui/widgets/input
 import etui/widgets/paragraph
 import gleam/int
+import gleam/string
 
 /// Apply a key to the text, keys that do not edit or move leave it as it is.
 pub fn edit(
@@ -28,6 +29,21 @@ pub fn edit(
     "ctrl+k" -> input.delete_to_end(editing)
     _ -> edit_key(widget, editing, key)
   }
+}
+
+pub fn paste(
+  widget: input.InputWidget,
+  editing: input.InputState,
+  content: String,
+) -> input.InputState {
+  let remaining = widget.max_length - text.cell_width(editing.value)
+  let line =
+    content
+    |> string.replace("\r\n", " ")
+    |> string.replace("\r", "")
+    |> string.replace("\n", " ")
+    |> text.truncate(remaining, "")
+  input.insert_char(widget, editing, line)
 }
 
 fn edit_key(
