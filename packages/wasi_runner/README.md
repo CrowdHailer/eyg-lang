@@ -1,6 +1,7 @@
 # eyg-wasi-run
 
-The CLI uses this executable for `WasiExec`, `SpawnWasm` and `SpawnWindow`. It implements a subset of WASI Preview 1. Each call gets a
+The CLI and Cloud use this executable for `WasiExec`, `SpawnWasm` and
+`SpawnWindow`. It implements a subset of WASI Preview 1. Each call gets a
 new Wasmi instance. The host supplies the WebAssembly bytes directly.
 
 ```sh
@@ -33,7 +34,14 @@ Completed changes survive a trap or exhausted fuel. The runner rejects
 symlinks and files with multiple hard links. Open files retain their identity
 across renames.
 
-Interactive commands use `--root` with a private UnixFS directory CID.
+**Cloud** uses `--root` with a UnixFS directory CID. The runner fetches and
+verifies blocks on demand. It asks the host to check reads, listings and
+changes against the same file gates as EYG code. A denied operation returns
+`EACCES` to the module, which can recover and continue.
+
+The module sees approved changes immediately. On normal exit, including a
+nonzero status, Cloud verifies the final changes against the approvals and
+publishes them together. A trap or exhausted fuel leaves the box unchanged.
 
 ## Protocol
 

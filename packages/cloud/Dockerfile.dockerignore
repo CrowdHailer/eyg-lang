@@ -1,4 +1,7 @@
 .git
 **/build
+**/target
+**/dist
 **/node_modules
 **/.env*
+packages/cloud/test

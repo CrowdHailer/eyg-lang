@@ -3,7 +3,10 @@
 //// The caller supplies the WebAssembly bytes directly.
 //// The module sees only the selected directory, mounted as `/`.
 //// The CLI performs each file operation immediately. Completed writes survive a trap.
+//// Cloud checks operations as they happen. The module can handle a denial as EACCES.
+//// Cloud publishes approved changes on normal exit, including a nonzero exit.
 //// The module has no network access and no environment variables.
+//// Both the CLI and Cloud use the same fuel-metered WASI runner.
 
 import eyg/analysis/type_/isomorphic as t
 import eyg/interpreter/cast

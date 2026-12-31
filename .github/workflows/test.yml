@@ -89,6 +89,7 @@ jobs:
       - run: gleam format --check src test
         working-directory: packages/${{matrix.package}}
   test-db:
+    needs: wasi
     runs-on: ubuntu-latest
     env:
       S3_ENDPOINT: http://127.0.0.1:8333
@@ -135,6 +136,17 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
+      - &download-wasi
+        uses: actions/download-artifact@v4
+        if: matrix.package == 'cloud' || matrix.package == 'loam' || matrix.package == 'gleam_cli'
+        with:
+          name: eyg-wasi-run
+          path: ${{ runner.temp }}
+      - &install-wasi
+        if: matrix.package == 'cloud' || matrix.package == 'loam' || matrix.package == 'gleam_cli'
+        run: |
+          chmod +x "$RUNNER_TEMP/eyg-wasi-run"
+          echo "EYG_WASI_RUN=$RUNNER_TEMP/eyg-wasi-run" >> "$GITHUB_ENV"
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{matrix.otp}}
@@ -189,15 +201,8 @@ jobs:
         ]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        if: matrix.package == 'loam' || matrix.package == 'gleam_cli'
-        with:
-          name: eyg-wasi-run
-          path: ${{ runner.temp }}
-      - if: matrix.package == 'loam' || matrix.package == 'gleam_cli'
-        run: |
-          chmod +x "$RUNNER_TEMP/eyg-wasi-run"
-          echo "EYG_WASI_RUN=$RUNNER_TEMP/eyg-wasi-run" >> "$GITHUB_ENV"
+      - *download-wasi
+      - *install-wasi
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{matrix.bun}}
