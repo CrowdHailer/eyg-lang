@@ -207,6 +207,12 @@ pub fn browser_fixture_test() {
     Ok("1") -> {
       let assert Ok("http://127.0.0.1:" <> _) = envoy.get("EYG_BROWSER_PROXY")
       let #(state, policy, root) = runtime("pass")
+      let assert Ok(bytes) =
+        simplifile.read_bits("../wasi_runner/fixtures/echo.wasm")
+      let assert Ok(path) = mfs.path("/echo.wasm")
+      let assert Ok(Ok(root)) =
+        execute.files(compute.write(root, path, bytes), state)
+      // Pass one frame through WASI, then query the same browser session.
       let code =
         "
         let check = match {
@@ -228,6 +234,11 @@ pub fn browser_fixture_test() {
           let _ = check(perform Browser(Upload({target: Css(\"#upload\"), name: file.name, content})))
           let shot = check(perform Browser(Screenshot({}))).file
           let _ = check(perform WriteFile({path: shot.name, contents: shot.content}))
+          let echoed = check(perform WasiExec({
+            module: check(perform ReadFile({path: \"/echo.wasm\", offset: 0, limit: 33554433})), arguments: [],
+            directory: \"/\", stdin: shot.content
+          }))
+          let _ = check(perform WriteFile({path: \"header\", contents: echoed.stdout}))
           let js = \"upload.files[0].arrayBuffer().then(b => [document.title, document.querySelector('output').innerText, [...new Uint8Array(b)]])\"
           check(perform Browser(Evaluate(js))).text
         })"
@@ -237,6 +248,9 @@ pub fn browser_fixture_test() {
       let assert Ok(binary) = mfs.path("/binary.dat")
       assert execute.files(mfs.read(changed, binary), state)
         == Ok(Ok(<<0, 255, 1>>))
+      let assert Ok(header) = mfs.path("/header")
+      let assert Ok(Ok(<<137, 80, 78, 71, 13, 10, 26, 10, _:bytes-size(56)>>)) =
+        execute.files(mfs.read(changed, header), state)
       let assert Ok(image) = mfs.path("/screenshot.png")
       let assert Ok(Ok(<<137, 80, 78, 71, 13, 10, 26, 10, _:bits>>)) =
         execute.files(mfs.read(changed, image), state)

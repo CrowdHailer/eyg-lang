@@ -247,3 +247,31 @@ There is no live-view endpoint.
 - Requests are limited to 2 MiB as BEAM terms, including binary uploads.
   Returned files and screenshots are limited to 4 MiB. Chromium may use
   more temporary disk space while a download completes.
+
+## Which screen can a program see?
+
+A browser session owns its own headless viewport. Use
+`Browser(ReadTree(Interactive({})))` to find controls and
+`Browser(ReadTree(Full({})))` to read a page. For canvas, charts or layout,
+`Browser(Screenshot({}))` returns PNG bytes in `page.file.content`. Taking
+a screenshot does not save a file or include the Cloud host's desktop.
+To give an image processor those pixels, pass the bytes to
+[`WasiExec`](../../guides/wasi_exec.md) as stdin or write them into a dedicated
+directory and mount only that directory. See the
+[working CLI example](../../dark/browser/inspect_screenshot.eyg).
+
+WASI Preview 1 runs commands. It has no browser, DOM, compositor or desktop
+capture API. The [WASI proposals](https://github.com/WebAssembly/WASI/blob/main/docs/Proposals.md)
+include HTTP and [WebGPU](https://github.com/WebAssembly/wasi-webgpu).
+GPU rendering does not confer permission to inspect an existing screen.
+Compiling a rendering library to WebAssembly can be useful for offline
+content. It does not provide a Chromium session with JavaScript, navigation
+and accessibility. Keep those behind the Browser policy and egress proxy.
+
+For future native desktop support, use a separate capability. A local user
+would select a window or display in an OS picker. The handler would issue an
+opaque, revocable handle scoped to that session. Grant still captures,
+streaming and input separately. Report viewport dimensions and pixel scale
+with a frame so coordinates are unambiguous. A Cloud equivalent would need
+an isolated virtual display per box and an explicit grant. Keep host desktops,
+other boxes and automatic screenshot logging out of scope.
