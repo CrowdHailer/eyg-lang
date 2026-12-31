@@ -49,7 +49,7 @@ pub fn run(
   }
 }
 
-fn local_display(selected) {
+pub fn local_display(selected) {
   let invalid =
     Error("Set EYG_SCREEN_DISPLAY to a local X11 display such as :1")
   case selected {

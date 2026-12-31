@@ -1,5 +1,6 @@
 import envoy
 import gleam/javascript/promise
+import gleam/option.{None}
 import gleam/string
 import loam/internal/process as child
 import loam/internal/wasm
@@ -127,7 +128,7 @@ pub fn runner_test() {
 
 fn spawn_guest(scope, directory, module) {
   let input = wasi_exec.Input(module, ["--window"], directory, <<>>)
-  wasm.spawn(scope, input, wasi_exec.default_limits)
+  wasm.spawn(scope, input, None, wasi_exec.default_limits)
 }
 
 pub fn interactive_streams_test() {

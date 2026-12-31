@@ -7,6 +7,7 @@ import gleam/dict.{type Dict}
 import gleam/javascript/promise.{type Promise}
 import gleam/javascript/promisex
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import loam/internal/process
@@ -58,6 +59,7 @@ fn command(args) {
 pub fn spawn(
   scope: process.Scope,
   input: wasi_exec.Input,
+  display: Option(String),
   limits: wasi_exec.Limits,
 ) -> Promise(Result(String, String)) {
   use Nil <- promisex.try_sync(wasi_exec.check_module(input.module))
@@ -65,8 +67,28 @@ pub fn spawn(
   let session = Session(blocks, True, <<>>, <<>>)
   let args = wasi_exec.arguments(root, limits, input.arguments)
   use command <- promisex.try_sync(command(args))
-  let command =
-    exec.Input(..command, arguments: ["--interactive", ..command.arguments])
+  let command = case display {
+    None ->
+      exec.Input(..command, arguments: ["--interactive", ..command.arguments])
+    Some(name) -> {
+      // Only the trusted helper sees these settings. The guest has no environment.
+      let helper = envoy.get("EYG_SCREEN") |> result.unwrap("eyg-screen")
+      let home = envoy.get("HOME") |> result.unwrap("")
+      let authority =
+        envoy.get("XAUTHORITY") |> result.unwrap(home <> "/.Xauthority")
+      let env = [
+        #("DISPLAY", name),
+        #("XAUTHORITY", authority),
+        #("EYG_SCREEN", helper),
+        ..command.environment
+      ]
+      exec.Input(..command, environment: env, arguments: [
+        "--interactive",
+        "--window",
+        ..command.arguments
+      ])
+    }
+  }
   use send, receive, ready, read, emit <- process.spawn_packets(scope, command)
   use Nil <- promise.try_await(send(<<"I">>))
   use Nil <- promise.try_await(send(<<"M", input.module:bits>>))

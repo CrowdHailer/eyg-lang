@@ -1,6 +1,6 @@
 # eyg-wasi-run
 
-The CLI uses this executable for `WasiExec` and `SpawnWasm`. It implements a subset of WASI Preview 1. Each call gets a
+The CLI uses this executable for `WasiExec`, `SpawnWasm` and `SpawnWindow`. It implements a subset of WASI Preview 1. Each call gets a
 new Wasmi instance. The host supplies the WebAssembly bytes directly.
 
 ```sh
@@ -20,7 +20,7 @@ eyg-wasi-run (--directory PATH | --root CID_HEX)
 The host selects one directory. The module sees it as `/`, along with its arguments and stdin. Argument zero is `main`.
 Clocks read zero and random numbers come from a fixed seed. There is no network or environment.
 Guest instructions consume fuel. Wasmi interprets validated modules with deterministic floating point and without a JIT.
-The fixed random stream is unsuitable for secrets.
+The fixed random stream is unsuitable for secrets. A separate grant can make one window available to an interactive process.
 The defaults allow two billion units of fuel, 256 MiB of linear memory, 32 MiB of file growth
 (including a charge per new directory entry), and the first 8 MiB of each output stream.
 These limits cover the guest. They do not bound all native compiler and host resources.
@@ -91,3 +91,36 @@ still have the same memory, filesystem and lifetime fuel limits as commands.
 
 `fixtures/interactive.wasm` echoes input as it arrives and exits at EOF.
 Rebuild it with `wat2wasm fixtures/interactive.wat -o fixtures/interactive.wasm`.
+
+## Optional window for a WASI guest
+
+`--interactive --window` enables the EYG-specific `eyg_window` imports.
+They extend the WASI Preview 1 command environment. A module importing them
+fails at link time without the window grant. Guest arguments after `--`
+cannot grant access.
+
+The trusted host supplies a local X11 `DISPLAY`, `XAUTHORITY`, and the
+`EYG_SCREEN` executable (default `eyg-screen`). The runner launches
+[`eyg-screen window`](../screen) with private pipes. The guest never
+receives X11 credentials, native handles, host paths or a desktop connection.
+It can draw its own window and read events delivered to it. Screen capture
+and input injection are separate EYG permissions.
+
+The four functions take and return i32 values. A return of zero means
+success. Failures use WASI errno values. All pointers refer to guest memory.
+
+| Import | Operation |
+| --- | --- |
+| `open(x, y, width, height, title_ptr, title_len)` | Open once, with up to 128 UTF-8 title bytes and a maximum size of 1280 × 720. The window must fit on the display. |
+| `present(ptr)` | Supply exactly width × height tightly packed RGBA pixels, top row first. Alpha is ignored. |
+| `next_event(ptr)` | Wait for one event and write four little-endian u32 values giving kind, window-local x, y and detail. |
+| `close()` | Release the window. It is also released when the process stops. |
+
+Event kinds are 1 for button press (detail is the button), 2 for motion,
+3 for key press (detail is an X11 keysym, ASCII for printable letters), and
+4 for window closure. Focus the window by clicking it before typing.
+
+The example in [window.wat](fixtures/window.wat) opens a panel at (840, 100)
+and reports `ready`. Clicking inside changes the square from blue to orange
+and reports `clicked`. Typing `a` turns it green and reports `typed`.
+Rebuild with `wat2wasm fixtures/window.wat -o fixtures/window.wasm`.

@@ -1,0 +1,22 @@
+let browser = import "../browser/index.eyg"
+let demo = import "./alongside.eyg"
+let fail = (reason) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}
+match perform TemporaryDirectory({}) {
+  Error(reason) -> { fail(reason) }
+  Ok(directory) -> {
+    let result = handle Abort((reason, _) -> { Error(reason) }, (_) -> {
+      match perform ReadFile({path: "../../packages/wasi_runner/fixtures/window.wasm", offset: 0, limit: 33554433}) {
+        Ok(module) -> { browser.run((_) -> { demo(directory, module) }) }
+        Error(reason) -> { Error(reason) }
+      }
+    })
+    let _ = perform DiscardTemporaryDirectory(directory)
+    match result {
+      Ok(_) -> { {} }
+      Error(reason) -> { fail(reason) }
+    }
+  }
+}

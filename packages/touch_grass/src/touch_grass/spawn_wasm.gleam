@@ -20,6 +20,10 @@ pub fn interface() -> interface.Interface(wasi_exec.Input, meta) {
   )
 }
 
+pub fn window() -> interface.Interface(wasi_exec.Input, meta) {
+  interface.Interface(..interface(), name: "SpawnWindow")
+}
+
 fn decode(value) {
   use module <- result.try(cast.field("module", cast.as_binary, value))
   use arguments <- result.try(cast.field(

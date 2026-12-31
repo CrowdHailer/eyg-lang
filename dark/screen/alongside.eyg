@@ -1,0 +1,69 @@
+// Run under eyg-fixture on a disposable Xvfb display. The guest acknowledges
+// each frame on stdout only after the window helper has presented it.
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let expect = (label, actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(label)) }
+  }
+}
+let capture = (_) -> { check(perform Screen(Capture({}))).content }
+// A freshly mapped Chromium window may still be painting the form.
+// Confirm that the screen click reached the field before sending any keys.
+let focus_customer = !fix((again, attempts) -> {
+  let click = check(perform Screen(Click({x: 220, y: 220})))
+  let _ = expect("input returned pixels", !binary_size(click.content), 0)
+  let _ = perform Sleep(150)
+  let focused = check(perform Browser(Evaluate("document.hasFocus() && document.activeElement === customer")))
+  match !equal(focused.text, "true") {
+    True(_) -> { {} }
+    False(_) -> {
+      match !equal(attempts, 1) {
+        True(_) -> { !never(perform Abort("Screen click did not focus the form")) }
+        False(_) -> { again(!int_subtract(attempts, 1)) }
+      }
+    }
+  }
+})
+let type_in_browser = (text, expected) -> {
+  let _ = focus_customer(8)
+  let _ = check(perform Screen(Type(text)))
+  let _ = perform Sleep(100)
+  let page = check(perform Browser(Evaluate("customer.value")))
+  expect("wrong browser input", page.text, expected)
+}
+let run = (directory, module) -> {
+  let _ = check(perform Browser(Navigate("http://1.1.1.1/")))
+  let setup = "customer.style='position:fixed;left:10px;top:80px;width:250px;height:100px'"
+  let _ = check(perform Browser(Evaluate(setup)))
+  let _ = perform Sleep(300)
+  let _ = type_in_browser("before", "\"before\"")
+  let process = check(perform SpawnWindow({
+    module,
+    arguments: [], directory
+  }))
+  let wait = (status) -> {
+    let line = check(perform ProcessRead({process, fd: 1, until: 10, timeout: 12000, limit: 64}))
+    let _ = expect("wrong WASI event", line, !string_to_binary(status))
+    perform StandardOut(!string_append(status, "\n"))
+  }
+  let _ = wait("ready")
+  let blue = capture({})
+  let _ = check(perform Screen(Click({x: 968, y: 196})))
+  let _ = wait("clicked")
+  let orange = capture({})
+  let _ = expect("click did not repaint the window", !equal(blue, orange), False({}))
+  let _ = check(perform Screen(Type("a")))
+  let _ = wait("typed")
+  let green = capture({})
+  let _ = expect("key did not repaint the window", !equal(orange, green), False({}))
+  let _ = type_in_browser("after", "\"beforeafter\"")
+  check(perform ProcessStop(process))
+}
+let demo = (directory, module) -> {
+  handle Abort((reason, _) -> { Error(reason) }, (_) -> { Ok(run(directory, module)) })
+}
+demo

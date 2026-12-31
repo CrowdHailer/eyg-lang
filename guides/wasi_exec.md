@@ -254,5 +254,46 @@ Write an empty binary to stdin to send EOF. Stop releases the handle.
 Handles expire with the execution session, including on halt or error.
 The module's fuel and output budgets apply across its entire lifetime.
 
-`SpawnWasm` receives a private filesystem snapshot.
-Its writes disappear when the guest ends. Use `WasiExec` to keep changes.
+`SpawnWasm` and `SpawnWindow` each receive a private filesystem snapshot.
+Their writes disappear when the guest ends. Use `WasiExec` to keep changes.
+
+## Guest windows
+
+Use `SpawnWindow` for a WASI command that draws a window and responds
+to events. It takes the same arguments as `SpawnWasm` and returns the
+same kind of process handle. The snapshot and lifetime rules above apply.
+For the [example panel](../packages/wasi_runner/fixtures/window.wat),
+copy `packages/wasi_runner/fixtures/window.wasm` beside the script. This example
+waits for the first frame and returns its acknowledgement.
+
+```eyg
+let started = match perform ReadFile({path: "window.wasm", offset: 0, limit: 33554433}) {
+  Ok(module) -> { perform SpawnWindow({module, arguments: [], directory: "work"}) }
+  Error(reason) -> { Error(reason) }
+}
+match started {
+  Error(reason) -> { Error(reason) }
+  Ok(process) -> {
+    let first = perform ProcessRead({
+      process, fd: 1, until: 10, timeout: 5000, limit: 64
+    })
+    let _ = perform ProcessStop(process)
+    first
+  }
+}
+```
+
+To interact with the panel, wait for `ready` on stdout, then issue further
+commands before `ProcessStop` in the same run. The panel reports `clicked`
+after repainting orange and `typed` after receiving `a` and repainting green.
+See the [complete CLI test](../dark/screen/README.md).
+
+- On Linux install [eyg-screen](../packages/screen/README.md), set
+  `EYG_WINDOW=1` and select a disposable X11 display with
+  `EYG_SCREEN_DISPLAY` (for example `:1`).
+
+Window access is independent of Screen capture, Screen input and Browser.
+The guest uses the [`eyg_window` extension](../packages/wasi_runner/README.md#optional-window-for-a-wasi-guest)
+to present RGBA frames in one window up to 1280 × 720 and receive local
+events. Standard WASI Preview 1 lacks these imports. `WasiExec` and
+`SpawnWasm` remain headless even when the host enables windows.

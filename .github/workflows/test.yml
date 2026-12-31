@@ -257,15 +257,19 @@ jobs:
           eyg run dark/browser/tree_test.eyg
           eyg run dark/browser/evaluation_test.eyg
           go -C packages/egress test -count=1 ./...
-      - name: Exercise Screen with Chromium on a disposable display
+      - name: Exercise Screen with Chromium and a WASI window on a disposable display
         if: matrix.package == 'gleam_cli'
         env:
           EYG_SCREEN_CAPTURE: '1'
           EYG_SCREEN_INPUT: '1'
+          EYG_WINDOW: '1'
         run: |
-          xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' sh -c '
+          export PATH="$PWD/packages/gleam_cli/dist:$PATH"
+          EYG_ORIGIN=http://127.0.0.1:1 eyg check dark/screen/window_test.eyg
+          xvfb-run -a -s '-screen 0 1280x720x24 -nolisten tcp' sh -ec '
             export EYG_SCREEN_DISPLAY="$DISPLAY"
-            exec "$RUNNER_TEMP/eyg-fixture" packages/gleam_cli/dist/eyg run dark/screen/test.eyg
+            "$RUNNER_TEMP/eyg-fixture" eyg run dark/screen/test.eyg
+            exec "$RUNNER_TEMP/eyg-fixture" eyg run dark/screen/window_test.eyg
           '
       - name: Run a WASI command through the compiled CLI
         if: matrix.package == 'gleam_cli'

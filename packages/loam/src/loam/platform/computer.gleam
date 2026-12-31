@@ -76,11 +76,15 @@ pub fn cli_effects() {
     touch_grass.map(spawn_wasm.interface(), fn(input) {
       fn(origin) { system.map(wasm.spawn(origin, input), process.encode) }
     })
+  let window =
+    touch_grass.map(spawn_wasm.window(), fn(input) {
+      fn(origin) { system.map(wasm.window(origin, input), process.encode) }
+    })
   let screen =
     touch_grass.map(screen.interface(), fn(command) {
       fn(_) { system.map(display.run(command), screen.encode) }
     })
-  [screen, spawn, wasi, ..commands]
+  [screen, window, spawn, wasi, ..commands]
 }
 
 fn child(input, origin) {

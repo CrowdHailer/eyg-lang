@@ -53,6 +53,13 @@ var localDisplay = regexp.MustCompile(`^:[0-9]{1,5}$`)
 func main() {
 	// Only protocol messages can leave this process, including on X disconnect.
 	xgb.Logger.SetOutput(io.Discard)
+	if len(os.Args) == 2 && os.Args[1] == "window" {
+		if err := serveWindow(os.Stdin, os.Stdout); err != nil {
+			os.Stdout.Write([]byte{1})
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {

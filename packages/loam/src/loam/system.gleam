@@ -42,7 +42,11 @@ pub type Effect(a) {
   /// Run a foreground command and wait for its complete output.
   Exec(exec.Input, fn(Result(exec.Output, String)) -> Effect(a))
   WasiExec(wasi_exec.Input, fn(Result(wasi_exec.Output, String)) -> Effect(a))
-  SpawnWasm(wasi_exec.Input, fn(Result(process.Response, String)) -> Effect(a))
+  SpawnWasm(
+    wasi_exec.Input,
+    Option(String),
+    fn(Result(process.Response, String)) -> Effect(a),
+  )
   Process(process.Request, fn(Result(process.Response, String)) -> Effect(a))
   Exit(Int)
   FileInfo(String, fn(Result(Metadata, simplifile.FileError)) -> Effect(a))
@@ -246,8 +250,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
     Exec(input, resume) -> Exec(input, fn(value) { then(resume(value), func) })
     WasiExec(input, resume) ->
       WasiExec(input, fn(value) { then(resume(value), func) })
-    SpawnWasm(input, resume) ->
-      SpawnWasm(input, fn(value) { then(resume(value), func) })
+    SpawnWasm(input, display, resume) ->
+      SpawnWasm(input, display, fn(value) { then(resume(value), func) })
     Process(input, resume) ->
       Process(input, fn(value) { then(resume(value), func) })
     FileInfo(path, resume) ->
@@ -373,10 +377,11 @@ fn run_loop(scope: child.Scope, effect: Effect(a)) -> Promise(a) {
       ))
       run_loop(scope, resume(answer))
     }
-    SpawnWasm(input, resume) -> {
+    SpawnWasm(input, display, resume) -> {
       use answer <- promise.await(wasm.spawn(
         scope,
         input,
+        display,
         wasi_exec.default_limits,
       ))
       run_loop(scope, resume(result.map(answer, process.Text)))

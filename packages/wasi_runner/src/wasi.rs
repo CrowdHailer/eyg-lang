@@ -48,6 +48,7 @@ pub struct State<B: Volume> {
     interactive: bool,
     /// Start sections run before the host receives a usable process handle.
     pub ready: bool,
+    pub window: crate::window::Slot,
     eof: bool,
     pub random: u64,
     pub limits: StoreLimits,
@@ -84,6 +85,7 @@ impl<B: Volume> State<B> {
             output_left: [max_output; 2],
             interactive,
             ready: !interactive,
+            window: crate::window::Slot::Unused,
             eof: !interactive,
             random: RANDOM_SEED,
             limits,

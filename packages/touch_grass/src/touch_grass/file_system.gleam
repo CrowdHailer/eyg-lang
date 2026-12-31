@@ -29,6 +29,7 @@ pub fn resolve_input(
     "Exec", v.Record(fields)
     | "WasiExec", v.Record(fields)
     | "SpawnWasm", v.Record(fields)
+    | "SpawnWindow", v.Record(fields)
     ->
       case dict.get(fields, "directory") {
         Ok(v.String(path)) -> {

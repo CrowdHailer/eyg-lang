@@ -221,6 +221,7 @@ match perform Env("HOME") {
 ```
 
 Argument is `String` (the variable name). Returns `Option(String)`.
+
 ### `Screen`
 
 The Linux CLI can observe or operate an explicitly selected local X11
@@ -258,6 +259,17 @@ Run only trusted code.
 Preview 1 command in the direct CLI. The `module` field holds the WebAssembly bytes as a `Binary`. The guest receives the mounted directory, string arguments and
 binary stdin. The CLI performs each file operation before returning to
 the guest. Completed changes survive a trap. See [examples and permissions](wasi_exec.md).
+
+### `SpawnWasm` and `SpawnWindow`
+
+`perform SpawnWasm({module, arguments, directory})` starts a headless WASI
+process on a private snapshot. Use the returned handle with `ProcessWrite`,
+`ProcessRead` and `ProcessStop`. See [interactive commands](wasi_exec.md#interactive-commands).
+
+`perform SpawnWindow({module, arguments, directory})` also lets the guest
+draw in [one window](wasi_exec.md#guest-windows) and receive its local events.
+Set `EYG_WINDOW=1` and select a local `EYG_SCREEN_DISPLAY`. Capture and
+desktop input each require their own Screen grant.
 
 ### `Exec`
 

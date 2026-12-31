@@ -270,7 +270,7 @@ Use a dedicated directory of regular files without symlinks or hard links.
 returning to the guest. Completed changes remain on disk even if the guest
 later traps or runs out of fuel.
 
-`SpawnWasm` uses a private snapshot and discards its changes.
+`SpawnWasm` and `SpawnWindow` use private snapshots and discard their changes.
 Each snapshot is limited to 4096 entries, 64 levels, 32 MiB per file and
 64 MiB total.
 

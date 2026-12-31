@@ -21,6 +21,7 @@ mod local;
 mod native;
 mod tree;
 mod wasi;
+mod window;
 
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -33,6 +34,7 @@ enum Mount {
 
 struct Options {
     interactive: bool,
+    window: bool,
     mount: Mount,
     fuel: u64,
     max_memory: usize,
@@ -135,6 +137,9 @@ fn execute<B: fs::Volume>(
 
     let mut linker: Linker<wasi::State<B>> = Linker::new(engine);
     wasi::add(&mut linker)?;
+    if options.window {
+        window::add(&mut linker)?;
+    }
     let outcome = linker
         .instantiate_and_start(&mut store, module)
         .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
@@ -167,6 +172,7 @@ fn execute<B: fs::Volume>(
         }
     };
     let state = store.into_data();
+    drop(state.window);
     let mut fs = state.fs;
     // Only a normal exit can publish a box revision. Local writes are already visible.
     let directory = if line.starts_with("exit ") {
@@ -194,12 +200,13 @@ fn finish(
     channel.send(b'R', line.as_bytes())
 }
 
-const USAGE: &str = "usage: eyg-wasi-run [--interactive] (--directory PATH | --root CID_HEX) --fuel N --max-memory BYTES --max-output BYTES --max-write BYTES [-- ARGS...]";
+const USAGE: &str = "usage: eyg-wasi-run [--interactive [--window]] (--directory PATH | --root CID_HEX) --fuel N --max-memory BYTES --max-output BYTES --max-write BYTES [-- ARGS...]";
 
 fn parse(arguments: Vec<String>) -> Result<Options> {
     let mut values = HashMap::new();
     let mut rest = arguments.into_iter().peekable();
     let interactive = rest.next_if(|arg| arg == "--interactive").is_some();
+    let window = interactive && rest.next_if(|arg| arg == "--window").is_some();
     let mut args = Vec::new();
     while let Some(flag) = rest.next() {
         if flag == "--" {
@@ -234,6 +241,7 @@ fn parse(arguments: Vec<String>) -> Result<Options> {
     };
     let options = Options {
         interactive,
+        window,
         mount,
         fuel: take("fuel")?.parse()?,
         max_memory: take("max-memory")?.parse()?,

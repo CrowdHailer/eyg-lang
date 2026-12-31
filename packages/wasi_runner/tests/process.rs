@@ -79,3 +79,12 @@ fn control_pipe_closure_cancels_busy_guest() {
     let _ = child.wait();
     panic!("guest survived control channel closure");
 }
+
+#[test]
+fn interactive_does_not_grant_window_imports() {
+    let mut child = start(include_bytes!("../fixtures/window.wasm"), b"");
+    let outcome = receive(&mut child);
+    assert!(outcome.starts_with(b"Rtrap "));
+    assert!(String::from_utf8_lossy(&outcome).contains("eyg_window"));
+    assert!(child.wait().unwrap().success());
+}
