@@ -1,6 +1,10 @@
 //// A provider is named by its JSON file. Listing names does not load any keys.
 
 import eyg/cli/internal/config
+import eyg/cli/internal/pretty_json
+import glam/doc
+import gleam/dict
+import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -15,6 +19,7 @@ import overlay/llm/provider/ollama
 import overlay/llm/provider/openai
 import plinthx/node/fs
 import plinthx/node/path
+import simplifile
 
 pub fn directory(dirs: os.Directories) {
   path.join(dirs.config_dir, "eyg/providers")
@@ -24,8 +29,52 @@ pub fn list(directory: String) -> Result(List(String), String) {
   config.file_names(directory, ".json")
 }
 
-/// Only a discovered name can select a file, even when typed into the picker.
 pub fn load(directory: String, name: String) -> Result(Llm, String) {
+  read(directory, name) |> result.map(fn(profile) { profile.llm })
+}
+
+pub fn set_default_model(
+  directory: String,
+  name: String,
+  model: String,
+) -> Result(Nil, String) {
+  use _ <- result.try(
+    decode.run(dynamic.string(model), nonempty())
+    |> result.replace_error("Invalid model ID"),
+  )
+  // Read the current profile so we keep any changes since the session started.
+  use profile <- result.try(read(directory, name))
+  let error = "Cannot update " <> profile.file
+  use fields <- result.try(
+    decode.run(profile.fields, pretty_json.fields())
+    |> result.replace_error(error),
+  )
+  let contents =
+    fields
+    |> dict.insert("model", pretty_json.string(model))
+    |> pretty_json.object
+    |> doc.to_string(80)
+  // The profile may contain a key. Write privately before replacing the original.
+  let temp = profile.file <> ".tmp"
+  use Nil <- result.try(
+    fs.write_exclusive(temp, contents <> "\n", 0o600)
+    |> result.replace_error(error),
+  )
+  case fs.rename(temp, profile.file) {
+    Ok(Nil) -> Ok(Nil)
+    Error(_) -> {
+      let _ = simplifile.delete_file(temp)
+      Error(error)
+    }
+  }
+}
+
+type Profile {
+  Profile(file: String, fields: dynamic.Dynamic, llm: Llm)
+}
+
+/// Only a discovered name can select a file, even when typed into the picker.
+fn read(directory: String, name: String) -> Result(Profile, String) {
   use names <- result.try(list(directory))
   use Nil <- result.try(case list.contains(names, name) {
     True -> Ok(Nil)
@@ -39,19 +88,24 @@ pub fn load(directory: String, name: String) -> Result(Llm, String) {
     fs.read_utf8(file) |> result.replace_error("Cannot read " <> file),
   )
   // Never include the JSON or decoder input in a diagnostic: it contains the key.
-  use llm <- result.try(
-    json.parse(text, decoder())
+  let profile = {
+    use llm <- decode.then(decoder())
+    use fields <- decode.then(decode.dynamic)
+    decode.success(Profile(file, fields, llm))
+  }
+  use profile <- result.try(
+    json.parse(text, profile)
     |> result.replace_error(
       "Invalid provider in "
       <> file
       <> ". Check provider, model, endpoint and api_key.",
     ),
   )
-  case llm.provider {
-    Ollama(ollama.Config(api_key: None, ..)) -> Ok(llm)
+  case profile.llm.provider {
+    Ollama(ollama.Config(api_key: None, ..)) -> Ok(profile)
     _ ->
       case fs.nlink(stat) == 1 && fs.mode(stat) % 64 == 0 {
-        True -> Ok(llm)
+        True -> Ok(profile)
         False ->
           Error(
             file <> " contains an API key. Use a private file with mode 0600.",

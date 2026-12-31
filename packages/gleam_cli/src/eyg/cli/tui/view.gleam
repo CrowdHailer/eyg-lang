@@ -47,11 +47,29 @@ pub fn render_app(
         |> block.with_border(block.Rounded)
         |> block.with_title(app.menu, block.Top)
         |> block.with_padding(0, 0, 1, 1)
-      let area = field.centered(screen, 8)
-      buf
-      |> clear.render(area)
-      |> block.render(area, border)
-      |> combobox.render(block.inner(area, border), box)
+      let height = case app.menu {
+        "Model" -> 9
+        _ -> 8
+      }
+      let area = field.centered(screen, height)
+      let inner = block.inner(area, border)
+      let buf = buf |> clear.render(area) |> block.render(area, border)
+      case app.menu {
+        "Model" -> {
+          let assert [choices, footer] =
+            geometry.split_v(inner, [geometry.Fill, geometry.Length(1)])
+          let checkbox = case app.make_default {
+            True -> "[x]"
+            False -> "[ ]"
+          }
+          buf
+          |> combobox.render(choices, box)
+          |> paragraph.render_styled(footer, [
+            span.line_plain(checkbox <> " Make default (Space to toggle)"),
+          ])
+        }
+        _ -> combobox.render(buf, inner, box)
+      }
     }
     None -> buf
   }

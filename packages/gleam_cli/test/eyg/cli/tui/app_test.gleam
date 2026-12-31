@@ -28,6 +28,7 @@ import overlay/chat
 import overlay/llm/chat as llm_chat
 import overlay/llm/provider
 import overlay/llm/provider/mistral
+import plinthx/node/fs
 import plinthx/node/path
 import simplifile
 import touch_grass/policy
@@ -190,6 +191,61 @@ pub fn unconfigured_agent_test() {
   assert effects == []
   let #(app, _) = keys(app, ["/", "s", "h", "enter"])
   assert app.screen == app.Shell
+}
+
+pub fn model_default_is_opt_in_and_survives_reloading_the_provider_test() {
+  use dirs <- helpers.with_config_dir
+  let directory = providers.directory(dirs)
+  let file = path.join(directory, "work.json")
+  let profile =
+    "{
+      \"provider\": \"mistral\",
+      \"api_key\": \"a\\\"secret\",
+      \"model\": \"old\",
+      \"extra\": {\"model\": \"keep me\", \"options\": [true, null, 0.5, 3, [], {}]}
+    }"
+  let assert Ok(_) = simplifile.create_directory_all(directory)
+  let assert Ok(_) = fs.write_exclusive(file, profile, 0o600)
+  let app =
+    app.init(
+      app.Chat,
+      app.prepare("/", helpers.state(), settings.defaults()),
+      state.init([], h.execute_state()),
+      dirs,
+    )
+
+  let #(app, _) = keys(app, ["/", "m", "enter", " ", "esc"])
+  assert chatting(app).chat.llm.model == "old"
+  let #(app, _) = keys(app, ["/", "m", "enter"])
+  assert string.contains(screen_text(app, 80, 20), "[ ] Make default (Space")
+  let #(app, _) = keys(app, ["a", " ", "b", " ", "enter"])
+  assert chatting(app).chat.llm.model == "ab"
+  assert fs.read_utf8(file) == Ok(profile)
+
+  let #(app, _) = keys(app, ["/", "m", "enter", " "])
+  let models = [#("first", ""), #("second", "")]
+  let #(app, _) = app.update(app, app.Models(app.discovery, models))
+  let #(app, _) = keys(app, ["down", "down"])
+  assert string.contains(screen_text(app, 80, 20), "[x] Make default")
+  assert fs.read_utf8(file) == Ok(profile)
+  let #(app, _) = keys(app, ["enter"])
+  assert chatting(app).chat.llm.model == "second"
+  assert providers.load(directory, "work") == Ok(chatting(app).chat.llm)
+  let assert Ok(saved) = fs.read_utf8(file)
+  assert string.contains(saved, "\n  \"model\": \"second\"")
+  assert string.contains(
+    saved,
+    "\"extra\": { \"model\": \"keep me\", \"options\": [ true, null, 0.5, 3, [], {} ] }",
+  )
+}
+
+pub fn failed_default_save_keeps_the_session_model_and_reports_the_error_test() {
+  use dirs <- helpers.with_config_dir
+  let app = app.App(..new(), dirs:)
+  let #(app, _) = keys(app, ["/", "m", "enter", "x", " ", "enter"])
+  assert chatting(app).chat.llm.model == "x"
+  let assert Some(message) = chatting(app).notice
+  assert string.contains(message, "could not save default")
 }
 
 fn choose_role(app, name, sandbox) {

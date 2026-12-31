@@ -25,6 +25,7 @@ pub type App {
     shell: state.State,
     commands: Option(combobox.Combobox),
     menu: String,
+    make_default: Bool,
     discovery: Int,
     quit: Bool,
   )
@@ -73,6 +74,7 @@ pub fn init(
       shell:,
       commands: None,
       menu: "Commands",
+      make_default: False,
       discovery: 0,
       quit: False,
     )
@@ -104,6 +106,10 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       if app.menu == "Loading role"
     -> #(App(..app, commands: None), [])
     Input(_, ..), Some(_), _ if app.menu == "Loading role" -> #(app, [])
+    Input(backend.KeyPress(" "), ..), Some(_), _ if app.menu == "Model" -> #(
+      App(..app, make_default: !app.make_default),
+      [],
+    )
     Models(ref, items), Some(box), _
       if ref == app.discovery && app.menu == "Model"
     -> {
@@ -247,7 +253,12 @@ fn notice(app: App, current: agent.Agent, text) {
 }
 
 fn picker(app: App, title, items) {
-  App(..app, menu: title, commands: Some(combobox.new(items)))
+  App(
+    ..app,
+    menu: title,
+    commands: Some(combobox.new(items)),
+    make_default: False,
+  )
 }
 
 fn select(app: App, menu, value) {
@@ -305,7 +316,20 @@ fn select(app: App, menu, value) {
     Active(current), "Model", name if name != "" -> {
       let llm = provider.Llm(..current.chat.llm, model: name)
       let updated = chat.Chat(..current.chat, llm:)
-      notice(app, agent.Agent(..current, chat: updated), "Model changed")
+      let message = case app.make_default {
+        False -> "Model changed"
+        True -> {
+          let directory = providers.directory(app.dirs)
+          case
+            providers.set_default_model(directory, current.provider_name, name)
+          {
+            Ok(Nil) -> "Model changed and saved as default"
+            Error(reason) ->
+              "Model changed, but could not save default: " <> reason
+          }
+        }
+      }
+      notice(app, agent.Agent(..current, chat: updated), message)
     }
     _, _, _ -> #(app, [])
   }

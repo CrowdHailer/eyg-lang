@@ -97,6 +97,10 @@ Use fixed paths instead of `perform CWD({})` and resolve imports relative to the
 `/provider` lists `~/.config/eyg/providers/<name>.json` files. The filename identifies the subscription.
 Changing providers clears the conversation and keeps the active role.
 
+In `/model`, press Space to toggle **Make default**. Press Enter to save the
+selected or typed model as the active provider's default. Leave the box unchecked
+to change the model for this session only.
+
 ### Session limits
 
 Set preferences in `~/.config/eyg/eyg.json`:
