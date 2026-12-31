@@ -5,6 +5,7 @@ import cloud/helpers
 import cloud/storage
 import cloud/storage/data/box
 import cloud/storage/data/terminals
+import cloud/wasm_fixture
 import gleam/bytes_tree
 import gleam/erlang/atom
 import gleam/erlang/process
@@ -351,4 +352,35 @@ fn attached_terminal(context) {
   let assert Ok(box.Box(id:, ..)) = compute.create_named_box(context, "home")
   let assert Ok(head) = compute.attach_terminal(context, id)
   head
+}
+
+// A terminal is the owner's, its modules may write anywhere in the box.
+pub fn wasi_exec_writes_to_the_box_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let box_id = wasm_fixture.box(context, "/project")
+  let assert Ok(Pointer(id: terminal_id, sequence: Some(sequence))) =
+    compute.attach_terminal(context, box_id)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    terminal.start_worker(terminal.InitArgs(terminal_id:), context, hub)
+
+  let code = "let result = " <> wasm_fixture.run_echo("/project", "hi") <> "
+match result {
+  Ok(output) -> { output.exit }
+  Error(reason) -> { 0 }
+}"
+  let assert Ok(_seq) =
+    process.call(worker, 5000, terminal.SubmitCode(_, sequence, code))
+  let _status = process.call(worker, 5000, terminal.GetStatus)
+  let assert Ok([_, _, #(_, commit)]) =
+    storage.terminal_history(context, terminal_id)
+  let assert terminals.CheckpointCommitted(root: Some(root), next:, ..) = commit
+  assert terminals.Concluded(Ok("3")) == next
+  let assert Ok(out) = mfs.path("/project/out.txt")
+  let assert Ok(Ok(contents)) =
+    storage.run(context, {
+      use root <- mfs.then(mfs.get(root))
+      mfs.read(root, out)
+    })
+  assert contents == <<"written by wasm">>
 }

@@ -9,6 +9,7 @@ import cloud/compute/platform
 import cloud/compute/terminal
 import cloud/storage
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/hub/cache
 import eyg/interpreter/block
@@ -32,7 +33,9 @@ import simplifile
 import touch_grass/interface
 import touch_grass/policy
 import touch_grass/source
+import touch_grass/wasi_exec
 import unixfs
+import unixfs/mfs
 import youid/uuid
 
 /// Workers are registered under the organisation and box they can access.
@@ -366,6 +369,11 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
                   |> loop(context, segment)
                 }
                 platform.Wait(action) -> Waiting(action, env, k)
+                platform.WasiExec(input) ->
+                  run_module(context, input, meta)
+                  |> wasi_exec.encode
+                  |> block.resume(env, k)
+                  |> loop(context, segment)
                 platform.Secret(name) -> {
                   platform.secret(name, context.storage)
                   |> result.unwrap(v.none())
@@ -388,6 +396,31 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
         _ -> Failed(debug)
       }
     }
+  }
+}
+
+fn run_module(context: Context, input, meta) {
+  let Context(storage:, hub:, box_id:, ..) = context
+  use #(sequence, _, root) <- result.try(
+    box.head(storage, box_id) |> result.map_error(box.describe),
+  )
+  let check = platform.check_file(context.policy, meta)
+  use #(outcome, updated) <- result.try(wasm.run(
+    storage.blobs,
+    root,
+    input,
+    wasi_exec.default_limits,
+    check,
+  ))
+  use output <- result.try(outcome)
+  case root == updated {
+    True -> Ok(output)
+    False ->
+      box.edit_file_at(storage, hub, box.Pointer(box_id, sequence), fn(_) {
+        mfs.Done(Ok(updated))
+      })
+      |> result.map_error(box.describe)
+      |> result.replace(output)
   }
 }
 

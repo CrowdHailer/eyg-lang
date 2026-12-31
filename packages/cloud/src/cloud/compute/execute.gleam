@@ -5,6 +5,7 @@ import cloud/compute/effects
 import cloud/compute/platform
 import cloud/storage/blobs
 import cloud/system
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/binding/error
@@ -50,6 +51,7 @@ import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_out
+import touch_grass/wasi_exec
 import unixfs/mfs
 
 pub type Output {
@@ -166,10 +168,19 @@ fn drive(returned, state, policy, root, emit) {
       |> evaluation.map(result.map(_, fn(pair) { pair.0 })),
     state,
     root,
-    fn(label, input, _meta, state, root) {
+    fn(label, input, meta, state, root) {
       case interface.cast(harness, label, input) {
         Ok(effects.Computer(effect)) ->
           perform_effect(effect, label, state, root, emit)
+        Ok(effects.WasiExec(input)) -> {
+          let check = check_file(policy, state, meta)
+          case
+            wasm.run(state.blobs, root, input, wasi_exec.default_limits, check)
+          {
+            Ok(#(outcome, root)) -> #(Ok(wasi_exec.encode(outcome)), root)
+            Error(reason) -> #(Error(reason), root)
+          }
+        }
         Error(reason) -> #(Error(describe_reason(reason)), root)
       }
     },
@@ -280,6 +291,23 @@ fn perform_effect(effect, label, state: State, root, emit) {
     | computer.Sign(_)
     | computer.StandardIn -> #(Error("Unhandled effect: " <> label), root)
   }
+}
+
+/// Check a file effect of a WebAssembly module with the gate EYG code performing it would pass.
+pub fn check_file(
+  policy: Policy,
+  state: State,
+  meta: source.Location,
+) -> wasm.Check {
+  wasm.decide(_, fn(label, input) {
+    let decide = policy.decide(policy, label, input, meta)
+    let #(action, _state) = pure(evaluation.map(decide, Ok), state)
+    use action <- result.try(action)
+    case action {
+      policy.Failed(debug) -> Error(describe_debug(debug))
+      action -> Ok(action)
+    }
+  })
 }
 
 fn at_path(path, operation) {

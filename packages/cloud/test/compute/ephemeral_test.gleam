@@ -1,14 +1,21 @@
 import cloud/compute
+import cloud/compute/box
 import cloud/compute/effects
 import cloud/compute/ephemeral
+import cloud/compute/execute
 import cloud/compute/terminal
 import cloud/helpers
 import cloud/storage
 import cloud/storage/vault
+import cloud/wasm_fixture
+import eyg/hub/cache
+import gleam/dict
 import gleam/erlang/process
 import gleam/option.{None, Some}
 import gleam/otp/actor
+import simplifile
 import touch_grass/policy
+import unixfs/mfs
 
 fn start_terminal(box_id, context) {
   ephemeral.start(
@@ -105,4 +112,46 @@ pub fn only_the_current_idle_timeout_stops_the_terminal_test() {
   process.send(worker, ephemeral.IdleTimeout(1))
   assert process.selector_receive(selector, 1000)
     == Ok(process.ProcessDown(monitor, pid, process.Normal))
+}
+
+// Files a module writes are checked by the same policy as EYG code.
+pub fn wasi_exec_is_checked_by_policy_test() {
+  let context = helpers.context()
+  let hub = helpers.hub()
+  let box_id = wasm_fixture.box(context, "/skills")
+  let state =
+    execute.State(
+      origin: hub,
+      cache: cache.ready(),
+      secrets: dict.new(),
+      blobs: context.blobs,
+    )
+  let assert Ok(#(policy, _)) = execute.default_policy(state)
+  let assert Ok(actor.Started(data: worker, ..)) =
+    ephemeral.start("terminal", box_id, context, hub, policy)
+
+  let run = fn(directory) {
+    let code = "let result = " <> wasm_fixture.run_echo(directory, "") <> "
+match result {
+  Ok(output) -> { \"ran\" }
+  Error(reason) -> { reason }
+}"
+    let assert Ok(_) =
+      process.call(worker, 5000, ephemeral.SubmitCode(_, 0, code))
+    let assert Some(ephemeral.Turn(outcome: Some(outcome), ..)) =
+      process.call(worker, 5000, ephemeral.Wait)
+    outcome
+  }
+  let out = fn(directory) {
+    let assert Ok(path) = mfs.path(directory <> "/out.txt")
+    let assert Ok(#(_, _, root)) = box.head(context, box_id)
+    let assert Ok(result) = storage.run(context, mfs.read(root, path))
+    result
+  }
+
+  // The guest receives the permission error, ignores it and exits with 3.
+  assert Ok("ran") == run("/skills")
+  assert Error(simplifile.Enoent) == out("/skills")
+  assert Ok("ran") == run("/")
+  assert Ok(<<"written by wasm">>) == out("")
 }

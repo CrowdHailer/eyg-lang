@@ -7,13 +7,15 @@ import touch_grass
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/wasi_exec
 
 pub type Effect {
   Computer(computer.Effect)
+  WasiExec(wasi_exec.Input)
 }
 
-fn extensions() -> List(#(interface.Interface(Effect, a), String)) {
-  []
+fn extensions() {
+  [#(touch_grass.map(touch_grass.wasi_exec(), WasiExec), "wasi_exec")]
 }
 
 fn rules(extensions: List(#(interface.Interface(Effect, a), String))) {

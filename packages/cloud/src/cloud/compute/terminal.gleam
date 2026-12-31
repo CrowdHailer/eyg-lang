@@ -10,6 +10,7 @@ import cloud/compute/platform
 import cloud/storage
 import cloud/storage/data
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/error
 import eyg/hub/cache
@@ -38,6 +39,7 @@ import touch_grass/file_system/append_file
 import touch_grass/interface
 import touch_grass/sleep
 import touch_grass/source
+import touch_grass/wasi_exec
 import unixfs/mfs
 
 pub type Registry =
@@ -242,6 +244,23 @@ fn run_loop(
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
+                // A terminal is the owner's, so the module may use every file.
+                platform.WasiExec(input) -> {
+                  let #(value, root) = case
+                    wasm.run(
+                      context.blobs,
+                      root,
+                      input,
+                      wasi_exec.default_limits,
+                      wasm.allow_all,
+                    )
+                  {
+                    Ok(#(outcome, root)) -> #(wasi_exec.encode(outcome), root)
+                    Error(reason) -> #(wasi_exec.encode(Error(reason)), root)
+                  }
+                  block.resume(value, env, k)
+                  |> run_loop(root, context, cached)
+                }
                 platform.Secret(name) ->
                   platform.secret(name, context)
                   |> result.unwrap(v.none())

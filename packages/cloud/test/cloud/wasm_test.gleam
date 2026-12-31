@@ -1,13 +1,20 @@
+import cloud/access/policy as policies
 import cloud/compute
+import cloud/compute/execute
 import cloud/helpers
 import cloud/storage
 import cloud/wasm
+import cloud/wasm_fixture
+import eyg/hub/cache
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
 import gleam/string
 import multiformats/cid/v1
 import multiformats/hashes
+import ogre/origin
 import simplifile
+import touch_grass/source
 import touch_grass/wasi_exec
 import unixfs
 import unixfs/changes
@@ -231,6 +238,33 @@ pub fn invalid_module_bytes_test() {
   )
 }
 
+fn state(context: storage.Context) {
+  execute.State(
+    origin: origin.http("localhost"),
+    cache: cache.ready(),
+    secrets: dict.new(),
+    blobs: context.blobs,
+  )
+}
+
+pub fn run_from_eyg_test() {
+  let context = helpers.context()
+  let #(root, _) = setup(context, "echo.wasm")
+  let state = state(context)
+  let assert Ok(#(policy, state)) = execute.default_policy(state)
+  let code =
+    "let result = " <> wasm_fixture.run_echo("/project", "from eyg") <> "
+match result {
+  Ok(output) -> { output.exit }
+  Error(reason) -> { reason }
+}"
+  let #(outcome, _state, new_root, _output) =
+    execute.run(code, state, policy, root, fn(_) { Nil })
+  assert outcome == Ok("3")
+  assert read(context, new_root, "/project/out.txt")
+    == Ok(<<"written by wasm">>)
+}
+
 /// A check that allows everything and records what was checked.
 fn recording() {
   let subject = process.new_subject()
@@ -362,4 +396,74 @@ pub fn a_failed_check_is_a_failure_of_the_host_test() {
   let #(root, module) = setup(context, "read.wasm")
   let assert Error("broken") =
     run(context, root, module, fn(_) { Error("broken") })
+}
+
+pub fn policy_checks_files_written_by_a_module_test() {
+  let context = helpers.context()
+  let #(root, _) = setup(context, "echo.wasm")
+  let root = make_directory(context, root, "/skills")
+  let state = state(context)
+  let assert Ok(#(policy, state)) = execute.default_policy(state)
+  let code = fn(directory) {
+    "let result = " <> wasm_fixture.run_echo(directory, "") <> "
+match result {
+  Ok(output) -> { output.exit }
+  Error(reason) -> { reason }
+}"
+  }
+  let #(outcome, state, same, _output) =
+    execute.run(code("/skills"), state, policy, root, fn(_) { Nil })
+  // The echo command ignores the failed open. No revision is published.
+  assert outcome == Ok("3")
+  assert same == root
+
+  // The whole box can be given to a module, its writes are checked the same.
+  let #(outcome, _state, new_root, _output) =
+    execute.run(code("/"), state, policy, root, fn(_) { Nil })
+  assert outcome == Ok("3")
+  assert read(context, new_root, "/out.txt") == Ok(<<"written by wasm">>)
+}
+
+pub fn policy_checks_files_read_by_a_module_test() {
+  let context = helpers.context()
+  let #(root, module) = setup(context, "read.wasm")
+  let state = state(context)
+  let assert Ok(code) = simplifile.read("policy.eyg")
+  let code =
+    string.replace(
+      code,
+      "read_file: pass,",
+      "read_file: (input) -> { Mock(Error(\"secret\")) },",
+    )
+  let #(policy, state) =
+    execute.load_policy(code, source.Host("policy.eyg"), state)
+  let assert Ok(policy) = policy
+  let check =
+    execute.check_file(
+      policy,
+      state,
+      source.Location(source.Inline, source.Json),
+    )
+  let assert Ok(#(Ok(output), _)) = run(context, root, module, check)
+  // The read is denied, listing the directory is not.
+  assert output.stdout == <<2, 0>>
+}
+
+pub fn older_named_policies_keep_their_original_effects_test() {
+  let context = helpers.context()
+  let assert Ok(code) = simplifile.read("policy.eyg")
+  let old = string.replace(code, "wasi_exec: pass,", "")
+  let root =
+    mfs.Directory([])
+    |> write(context, _, "/_box/policies/old", <<old:utf8>>)
+    |> write(context, _, "/_box/policies/current", <<code:utf8>>)
+  let assert Ok(stored) = storage.run(context, mfs.put(root))
+  let assert Ok(box) =
+    compute.create_unnamed_box(context, helpers.hub(), stored.cid)
+  let assert Ok(previous) = policies.load_policy(context, box.entity_id, "old")
+  let assert Ok(current) =
+    policies.load_policy(context, box.entity_id, "current")
+  assert dict.has_key(previous, "ReadFile")
+  assert !dict.has_key(previous, wasi_exec.label)
+  assert dict.has_key(current, wasi_exec.label)
 }

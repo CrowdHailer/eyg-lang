@@ -1,8 +1,10 @@
 import cloud/compute/effects
 import cloud/storage
 import cloud/storage/data/terminals
+import cloud/wasm
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
+import eyg/interpreter/simple_debug
 import eyg/interpreter/state
 import eyg/interpreter/value as v
 import gleam/crypto
@@ -32,6 +34,7 @@ import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
+import touch_grass/wasi_exec
 import unixfs
 import unixfs/mfs
 
@@ -45,6 +48,8 @@ pub type Effect {
   Wait(terminals.Action)
   // Read the organisation's secret, see `secret`.
   Secret(name: String)
+  // Run a WebAssembly module against the box file system, see `cloud/wasm`.
+  WasiExec(wasi_exec.Input)
   Unimplemented
 }
 
@@ -70,9 +75,33 @@ pub fn prepare_effect(
   }
 }
 
+/// Check a file effect of a WebAssembly module with the gate EYG code performing it would pass.
+/// Gates that perform effects fail, as they do in `prepare_effect`.
+pub fn check_file(
+  policy: policy.Policy(effects.Effect, source.Location),
+  location: source.Location,
+) -> wasm.Check {
+  wasm.decide(_, fn(label, input) {
+    case policy.decide(policy, label, input, location) {
+      evaluation.Done(policy.Failed(#(reason, _, _, _)))
+      | evaluation.Conclude(#(reason, _, _, _), _) ->
+        Error(simple_debug.describe(reason))
+      evaluation.Done(action) -> Ok(action)
+    }
+  })
+}
+
 // TODO add in history inline effects
 pub fn perform(effect: effects.Effect, from) {
   case effect {
+    effects.WasiExec(input) ->
+      case resolve_from(from, input.directory) {
+        Ok(path) ->
+          WasiExec(
+            wasi_exec.Input(..input, directory: mfs.path_to_string(path)),
+          )
+        Error(_) -> Resume(wasi_exec.encode(Error("invalid directory")))
+      }
     effects.Computer(effect) -> perform_computer(effect, from)
   }
 }
