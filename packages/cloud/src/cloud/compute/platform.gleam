@@ -1,3 +1,4 @@
+import cloud/compute/effects
 import cloud/storage
 import cloud/storage/data/terminals
 import eyg/interpreter/break
@@ -50,7 +51,7 @@ pub type Effect {
 /// Apply a policy before preparing a terminal effect. Read-only roots name
 /// entries at the top of the box filesystem.
 pub fn prepare_effect(
-  policy: policy.Policy(computer.Effect, source.Location),
+  policy: policy.Policy(effects.Effect, source.Location),
   label: String,
   input: state.Value(source.Location),
   location: source.Location,
@@ -70,7 +71,13 @@ pub fn prepare_effect(
 }
 
 // TODO add in history inline effects
-pub fn perform(effect: computer.Effect, from) {
+pub fn perform(effect: effects.Effect, from) {
+  case effect {
+    effects.Computer(effect) -> perform_computer(effect, from)
+  }
+}
+
+fn perform_computer(effect: computer.Effect, from) {
   case effect {
     computer.AppendFile(input) -> append_file(input, from)
     computer.CreateKey(_) ->

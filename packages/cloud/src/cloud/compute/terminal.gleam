@@ -4,6 +4,7 @@
 //// Imports and file operations are resolved in the box.
 
 import cloud/compute/box
+import cloud/compute/effects
 import cloud/compute/execute
 import cloud/compute/platform
 import cloud/storage
@@ -34,7 +35,6 @@ import reki
 import simplifile
 import touch_grass/fetch
 import touch_grass/file_system/append_file
-import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/sleep
 import touch_grass/source
@@ -79,8 +79,7 @@ pub fn parse_source(code) {
 
 /// This takes in an inferences which in the REPL is already setup with scope variables.
 pub fn check_source(source, inference, root, context) {
-  let inference =
-    infer.with_effects(inference, interface.types(computer.effects()))
+  let inference = infer.with_effects(inference, interface.types(effects.all()))
   check_block(source, inference, root, context)
 }
 
@@ -217,7 +216,7 @@ pub type RunSegmentResult {
 fn run_loop(
   return,
   root: mfs.Entry,
-  context,
+  context: storage.Context,
   cached,
 ) -> #(RunSegmentResult, mfs.Entry) {
   case return {
@@ -232,7 +231,7 @@ fn run_loop(
         break.UnhandledEffect(label, input) -> {
           // In Loam there is a separate platform/computer module that implements computer.execute
           // That separation doesn't exist here so we can track output and state etc.
-          let effect = computer.cast(label, input)
+          let effect = interface.cast(effects.all(), label, input)
           case effect {
             Ok(effect) -> {
               case platform.perform(effect, origin) {

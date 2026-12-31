@@ -4,6 +4,7 @@ import cloud/apex/api/schema
 import cloud/apex/api/server
 import cloud/apex/context
 import cloud/compute/box
+import cloud/compute/effects
 import cloud/compute/ephemeral
 import cloud/compute/terminal
 import eyg/analysis/type_/binding/debug
@@ -13,7 +14,6 @@ import gleam/json
 import gleam/list
 import gleam/result
 import gleam/string
-import touch_grass/harness/computer
 
 /// Attach a terminal to the box, code is sent to it with a submission.
 pub fn attach(
@@ -25,7 +25,7 @@ pub fn attach(
   let organisation = permission.organisation
   let storage = context.storage(context, organisation)
   use policy <- respond(case permission {
-    access.Root(..) -> Ok(policy.unrestricted(computer.effects()))
+    access.Root(..) -> Ok(policy.unrestricted(effects.all()))
     access.WithPolicy(policy: name, box_id: b, ..) if b == box ->
       policy.load_policy(storage, box, name)
       |> result.map_error(terminal.BoxError)

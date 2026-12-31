@@ -1,10 +1,10 @@
 import cloud/compute/box
+import cloud/compute/effects
 import cloud/storage
-import eyg/interpreter/evaluation
+import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import gleam/bit_array
 import gleam/result
-import touch_grass/harness/computer
 import touch_grass/policy
 import touch_grass/source
 import unixfs/mfs
@@ -39,17 +39,14 @@ pub fn load_policy(context, box, name) {
     source.parse(code, source.Host(file))
     |> result.map_error(fn(reason) { invalid("does not parse: " <> reason) }),
   )
-  let rules = computer.policy_spec()
-  case loop(policy.prepare_source(source, rules)) {
-    Ok(policy) -> Ok(policy)
-    Error(reason) -> Error(invalid("is not valid: " <> reason))
-  }
-}
-
-fn loop(returned) {
-  case returned {
-    evaluation.Done(value) -> value
-    evaluation.Conclude(break:, resume: _) ->
-      Error(simple_debug.describe(break.0))
-  }
+  use value <- result.try(
+    expression.execute(source, [])
+    |> result.map_error(fn(debug) {
+      invalid("is not valid: " <> simple_debug.describe(debug.0))
+    }),
+  )
+  policy.decode_policy(effects.policy_for(value), value)
+  |> result.map_error(fn(reason) {
+    invalid("is not valid: " <> simple_debug.describe(reason))
+  })
 }

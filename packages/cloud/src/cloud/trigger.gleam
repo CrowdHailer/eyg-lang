@@ -1,5 +1,6 @@
 //// Automations checked against a platform's event type at startup.
 
+import cloud/compute/effects
 import cloud/compute/execute
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/debug
@@ -11,7 +12,6 @@ import eyg/ir/tree as ir
 import gleam/list
 import gleam/result
 import gleam/string
-import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/source
 
@@ -49,10 +49,7 @@ pub fn prepare_returning(
 
 fn prepare_function(code, event_type, return_type, state) {
   use source <- result.try(source.parse(code, source.Inline))
-  let effects =
-    computer.policy_spec()
-    |> list.map(fn(rule) { rule.0 })
-    |> interface.types
+  let effects = interface.types(effects.all())
   let base =
     infer.pure()
     |> infer.with_effects(effects)

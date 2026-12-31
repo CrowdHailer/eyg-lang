@@ -14,8 +14,6 @@ import gleam/result
 import ogre/origin
 import overlay/llm/chat
 import overlay/llm/provider
-import simplifile
-import touch_grass/harness/computer
 import touch_grass/source
 import unixfs/mfs
 
@@ -59,17 +57,13 @@ pub fn start_with_session(
   secrets: Dict(String, String),
   blobs,
 ) -> actor.StartResult(Subject(Message)) {
-  // policy.eyg could be moved to shared startup configuration later.
-  let assert Ok(code) = simplifile.read("policy.eyg")
-
-  let #(policy, execute_state) =
-    execute.load_policy(
-      code,
-      source.Host("policy.eyg"),
-      execute.State(origin: hub, cache: cache.ready(), secrets:, blobs:),
-      computer.policy_spec(),
-    )
-  let assert Ok(policy) = policy
+  let assert Ok(#(policy, execute_state)) =
+    execute.default_policy(execute.State(
+      origin: hub,
+      cache: cache.ready(),
+      secrets:,
+      blobs:,
+    ))
   actor.new(State(
     execute_state:,
     policy:,

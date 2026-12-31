@@ -15,9 +15,6 @@ import gleam/otp/actor
 import gleam/result
 import gleam/time/duration
 import gleam/time/timestamp.{type Timestamp}
-import simplifile
-import touch_grass/harness/computer
-import touch_grass/source
 import unixfs/mfs
 
 pub type Config {
@@ -42,12 +39,8 @@ pub type Runtime {
 }
 
 pub fn runtime(state: execute.State) -> Result(Runtime, String) {
-  use code <- result.try(
-    simplifile.read("policy.eyg") |> result.map_error(simplifile.describe_error),
-  )
-  let #(policy, state) =
-    execute.load_policy(code, source.Inline, state, computer.policy_spec())
-  result.map(policy, fn(policy) { Runtime(state, policy) })
+  use #(policy, state) <- result.map(execute.default_policy(state))
+  Runtime(state, policy)
 }
 
 type State {
