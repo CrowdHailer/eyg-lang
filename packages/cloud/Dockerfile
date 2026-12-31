@@ -19,13 +19,17 @@ COPY packages/wasi_runner/Cargo.toml packages/wasi_runner/Cargo.lock ./
 COPY packages/wasi_runner/src src
 RUN cargo build --release --locked
 
-FROM golang:1.26-alpine AS egress
-WORKDIR /src
+FROM golang:1.26-alpine AS native
+ENV CGO_ENABLED=0
+WORKDIR /src/egress
 COPY packages/egress/go.mod packages/egress/main.go ./
-RUN CGO_ENABLED=0 go build -trimpath -o /eyg-egress .
+RUN go build -trimpath -o /eyg-egress .
+WORKDIR /src/screen
+COPY packages/screen/go.mod packages/screen/go.sum packages/screen/*.go ./
+RUN go build -trimpath -o /eyg-screen .
 
 FROM scratch AS browser
-COPY --from=egress /eyg-egress /eyg-egress
+COPY --from=native /eyg-egress /eyg-screen /
 # Preserve relative imports in the EYG modules shared with the CLI.
 COPY dark/browser/session.eyg dark/browser/actions.eyg dark/browser/tree.eyg \
     dark/browser/evaluation.eyg /dark/browser/
@@ -36,13 +40,17 @@ FROM erlang:28-slim
 WORKDIR /app
 # Keep the Chromium sandbox enabled.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates chromium chromium-sandbox fonts-liberation \
+    ca-certificates chromium chromium-sandbox fonts-liberation xvfb \
     && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 1777 /tmp/.X11-unix \
     && useradd --create-home cloud
-ENV HOME=/home/cloud EYG_CHROMIUM=/usr/bin/chromium EYG_BROWSER_ROOT=/app/browser EYG_EGRESS=/app/browser/eyg-egress
+ENV HOME=/home/cloud EYG_CHROMIUM=/usr/bin/chromium EYG_BROWSER_ROOT=/app/browser \
+    EYG_EGRESS=/app/browser/eyg-egress EYG_SCREEN=/app/browser/eyg-screen
 COPY --from=wasi /src/target/release/eyg-wasi-run /usr/local/bin/
 COPY --from=build /app/packages/cloud/build/erlang-shipment /app
 COPY --from=browser --chmod=u=rwX,go=rX / /app/browser/
+# Screen input can reach native UI. Keep file pickers and local URLs disabled.
+COPY --chmod=644 packages/cloud/chromium-policy.json /etc/chromium/policies/managed/eyg.json
 USER cloud
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["run"]

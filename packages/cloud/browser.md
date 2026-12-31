@@ -133,7 +133,7 @@ No npm packages, model key or external browser service are required.
 
 The [Railway service](../../.railway/railway.ts) builds
 [`packages/cloud/Dockerfile`](./Dockerfile) from the repository root.
-Debian supplies Chromium and fonts. A Go build stage produces the standalone
+Debian supplies Chromium, fonts and Xvfb. A Go build stage produces the standalone
 [egress proxy](../egress). Set `EYG_EGRESS` to its absolute path in a custom release. The image
 runs as a non-root user and copies the EYG sources under `/app/browser`.
 Set `EYG_BROWSER_ROOT` to that tree in a custom release. Keep the existing
@@ -146,7 +146,7 @@ Postgres, bucket, secret key and API port. No storage migration is needed.
    Only validated data crosses into a separate, trusted EYG evaluation.
 2. A submission owns a BEAM process that loads the checked-in
    [Browser implementation](../../dark/browser/session.eyg) and keeps
-   its state across commands. It invokes the same `start` and `step`
+   its state across commands. It invokes the same `start_on` and `step`
    functions used by the CLI. The trusted evaluator handles JSON, clocks,
    sleep, file transfers and a restricted set of process operations.
 3. The session owner starts the proxy and sandboxed Chromium. Erlang's
@@ -169,10 +169,10 @@ sandbox enabled. This check needs neither network access nor service secrets.
 
 ```sh
 docker build -f packages/cloud/Dockerfile -t eyg-cloud .
-docker run --rm --init --network none \
+docker run --rm --init --network none -e EYG_SCREEN_CAPTURE=1 \
   --security-opt "seccomp=$PWD/seccomp_profile.json" \
   --entrypoint sh eyg-cloud -c 'exec erl -noshell -pa /app/*/ebin \
-    -eval "{ok, _} = application:ensure_all_started(cloud), cloud@beam@browser_port:check(), halt()."'
+    -eval "{ok, _} = application:ensure_all_started(cloud), cloud@beam@box_session:check(), halt()."'
 ```
 
 Use the local path of the reviewed profile above. On a host with a
@@ -237,7 +237,7 @@ There is no live-view endpoint.
   The default is 2. Values from 0 to 128 are supported, with zero or an
   invalid value disabling launches. At capacity the effect returns
   `Error("Browser capacity reached")`. Retry in a fresh submission.
-- Each run can issue 200 browser commands and manage up to eight tabs at once.
+- Each run can issue 200 Browser commands and 200 Screen commands and manage up to eight tabs at once.
   The worker exits after two minutes without a command.
 - CDP commands wait up to 12 seconds. A 25-second action deadline closes an
   unresponsive browser. A failed action returns a reason to the program.
@@ -250,11 +250,71 @@ There is no live-view endpoint.
 
 ## Which screen can a program see?
 
-A browser session owns its own headless viewport. Use
-`Browser(ReadTree(Interactive({})))` to find controls and
-`Browser(ReadTree(Full({})))` to read a page. For canvas, charts or layout,
-`Browser(Screenshot({}))` returns PNG bytes in `page.file.content`. Taking
-a screenshot does not save a file or include the Cloud host's desktop.
+By default, Chromium is headless and both Screen permissions are off.
+`Browser(Screenshot({}))` captures the page viewport under the Browser
+policy. `Screen(Capture({}))` captures the entire virtual display, including
+browser controls. It returns a 1280 × 720 PNG in `frame.content`.
+
+### Enable Screen on a Cloud replica
+
+The release includes [eyg-screen](../screen) and Xvfb. For a custom build,
+install both, put Xvfb on PATH and set `EYG_SCREEN` to the helper path.
+Choose the grants on the Cloud host, then restart the replica.
+
+| Host setting | Box policy field | Allowed commands |
+| --- | --- | --- |
+| `EYG_SCREEN_CAPTURE=1` | `screen_capture` | `Capture({})` |
+| `EYG_SCREEN_INPUT=1` | `screen_input` | `Move({x, y})`, `Click({x, y})`, `Type(text)`, `Press(key)` |
+
+The shipped policy passes both through to the host checks. With a named
+policy, include only the gates needed. A missing gate denies that permission.
+For example, to allow observation and deny Screen input, grant only
+`EYG_SCREEN_CAPTURE=1` and set `screen_capture: pass` in the policy.
+A rewrite cannot cross from one permission to the other. These grants
+only govern Screen. **Also restrict Browser when a program must be
+read-only**. Browser has its own screenshot, form input and script commands.
+
+With either grant enabled, the first approved Browser or Screen command
+starts a private Xvfb server for that box submission. The first Browser
+command independently starts Chromium and its proxy. Screen works on an
+empty display even without Chromium installed. `EYG_DISPLAY_LIMIT` limits
+simultaneous displays per replica (default 2, 0 disables displays). Cloud ignores the host display. Xvfb listens only locally and uses
+fresh Xauthority credentials. Concurrent boxes never share a display.
+On one replica a second terminal cannot acquire the same box display while
+the first is using it. Direct and scheduled runs have private sessions.
+The display is discarded with the browser, including on halt or timeout.
+No display or login persists between submissions.
+
+For example, submit the following after enabling capture. The file is
+written only if the box policy allows it.
+
+```eyg
+match perform Screen(Capture({})) {
+  Ok(frame) -> {
+    perform WriteFile({path: "/screen.png", contents: frame.content})
+  }
+  Error(reason) -> { Error(reason) }
+}
+```
+
+Coordinates are display pixels from the top left. Screen uses native X11
+events across **all applications** on the display. Clicking selects a window
+and keyboard input goes to the focused window. `Type` accepts 1–1024 printable
+ASCII characters. `Press` accepts a single key without modifiers. The
+[CLI reference](../../guides/cli_effects_reference.md#screen) has examples.
+Input returns an acknowledgement with zero dimensions and no pixels.
+
+Screen input is more powerful than page input. Review this permission
+before upgrading an existing replica. It can interact with browser controls,
+including the address bar. The release installs a [managed Chromium
+policy](chromium-policy.json) disabling local file selection and local URLs.
+Install equivalent restrictions on custom hosts. Keep desktop input off
+unless all applications on the display are trusted with one another.
+Xvfb isolates displays, not host files or the network. Keep the Chromium
+sandbox and host egress restrictions in place. Cloud has no native shell.
+
+### Passing pixels to WASI
+
 To give an image processor those pixels, pass the bytes to
 [`WasiExec`](../../guides/wasi_exec.md) as stdin or write them into a dedicated
 directory and mount only that directory. See the
@@ -267,11 +327,3 @@ GPU rendering does not confer permission to inspect an existing screen.
 Compiling a rendering library to WebAssembly can be useful for offline
 content. It does not provide a Chromium session with JavaScript, navigation
 and accessibility. Keep those behind the Browser policy and egress proxy.
-
-For future native desktop support, use a separate capability. A local user
-would select a window or display in an OS picker. The handler would issue an
-opaque, revocable handle scoped to that session. Grant still captures,
-streaming and input separately. Report viewport dimensions and pixel scale
-with a frame so coordinates are unambiguous. A Cloud equivalent would need
-an isolated virtual display per box and an explicit grant. Keep host desktops,
-other boxes and automatic screenshot logging out of scope.

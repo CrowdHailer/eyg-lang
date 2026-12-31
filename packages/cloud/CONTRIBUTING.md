@@ -37,6 +37,18 @@ build/bin/eyg-fixture gleam test --target erlang
 gleam run
 ```
 
+To exercise Screen on Linux, install `xvfb` and run these additional steps
+from the same shell. The helper creates isolated displays. Leave the
+permissions unset to continue using headless Chromium.
+
+```sh
+(cd ../screen && go test ./... && CGO_ENABLED=0 go build -o ../cloud/build/bin/eyg-screen .)
+export EYG_SCREEN="$PWD/build/bin/eyg-screen"
+export EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1
+build/bin/eyg-fixture gleam test --target erlang
+gleam run
+```
+
 The API listens on port 8080 by default. Use `PORT=3000 gleam run` to
 change it. The wrapper runs tests with a local upstream browser proxy,
 checks that private resources were blocked and exits. The tests cover

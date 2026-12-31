@@ -3,7 +3,8 @@
 [Screen](../../guides/cli_effects_reference.md#screen) is a host effect.
 There is no package to import. On the CLI, the Browser library and
 [WASI windows](../../guides/wasi_exec.md#guest-windows) can share the local
-display selected for Screen.
+display selected for Screen. Cloud supplies its own
+[isolated display and policy gates](../../packages/cloud/browser.md#enable-screen-on-a-cloud-replica).
 
 Run the CLI integration tests from the repository root with Go, Rust,
 Gleam, Bun, Chromium, Xvfb and xauth. Use an ordinary user with Chromium
@@ -29,7 +30,7 @@ EYG_CHROMIUM="$(command -v chromium)" EYG_SCREEN="$bin/eyg-screen" \
 
 The offline gateway serves a test form and checks the browser's private
 network restrictions. The first test checks form input and PNG captures.
-The second runs [the two applications together](./alongside.eyg).
+The second runs [the same scenario as the Cloud terminal](./alongside.eyg).
 It types into Chromium, clicks the WASI panel, types `a` and returns to
 the form. Expect `ready`, `clicked` and `typed` from the guest. The test
 checks for both repaints and verifies the final value in Chromium.

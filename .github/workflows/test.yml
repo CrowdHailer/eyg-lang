@@ -155,20 +155,26 @@ jobs:
       - *download-gleam-deps
       - run: gleam build --warnings-as-errors
         working-directory: packages/${{matrix.package}}  
-      - uses: actions/setup-go@v6
-        if: matrix.package == 'cloud'
+      - &setup-browser-go
+        uses: actions/setup-go@v6
+        if: matrix.package == 'cloud' || matrix.package == 'gleam_cli'
         with:
           go-version: '1.26.x'
           cache: false
-      - name: Build the private browser proxy and test gateway
-        if: matrix.package == 'cloud'
-        working-directory: packages/egress
+      - &build-browser
+        name: Prepare Chromium, private proxy, virtual displays and test gateway
+        if: matrix.package == 'cloud' || matrix.package == 'gleam_cli'
+        working-directory: packages
         run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth
           google-chrome --version
+          CGO_ENABLED=0 go -C egress build -o "$RUNNER_TEMP/eyg-egress" .
+          CGO_ENABLED=0 go -C screen build -o "$RUNNER_TEMP/eyg-screen" .
+          go -C egress build -o "$RUNNER_TEMP/eyg-fixture" ./integration
           echo "EYG_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/eyg-egress" .
           echo "EYG_EGRESS=$RUNNER_TEMP/eyg-egress" >> "$GITHUB_ENV"
-          go build -o "$RUNNER_TEMP/eyg-fixture" ./integration
+          echo "EYG_SCREEN=$RUNNER_TEMP/eyg-screen" >> "$GITHUB_ENV"
       - run: gleam dev migrate
         working-directory: packages/${{matrix.package}}  
         env:
@@ -178,6 +184,7 @@ jobs:
       - name: Run package tests
         run: |
           if [ "${{matrix.package}}" = cloud ]; then
+            export EYG_SCREEN_CAPTURE=1 EYG_SCREEN_INPUT=1
             "$RUNNER_TEMP/eyg-fixture" gleam test
           else
             gleam test
@@ -196,8 +203,9 @@ jobs:
           curl -fsSL -o "$profile" https://raw.githubusercontent.com/microsoft/playwright/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json
           echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $profile" | sha256sum --check
           docker run --rm --init --network none --security-opt "seccomp=$profile" \
+            -e EYG_SCREEN_CAPTURE=1 \
             --entrypoint sh eyg-cloud:test -c 'exec erl -noshell -pa /app/*/ebin \
-              -eval "{ok, _} = application:ensure_all_started(cloud), cloud@beam@browser_port:check(), halt()."'
+              -eval "{ok, _} = application:ensure_all_started(cloud), cloud@beam@box_session:check(), halt()."'
   test-bun:
     needs: wasi
     runs-on: ubuntu-latest
@@ -259,24 +267,8 @@ jobs:
         run: |
           packages/gleam_cli/bin/compile
           packages/gleam_cli/dist/eyg script entry.eyg
-      - uses: actions/setup-go@v6
-        if: matrix.package == 'gleam_cli'
-        with:
-          go-version: '1.26.x'
-          cache: false
-      - name: Prepare Chromium, private proxy, virtual displays and test gateway
-        if: matrix.package == 'gleam_cli'
-        working-directory: packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth
-          google-chrome --version
-          CGO_ENABLED=0 go -C egress build -o "$RUNNER_TEMP/eyg-egress" .
-          CGO_ENABLED=0 go -C screen build -o "$RUNNER_TEMP/eyg-screen" .
-          go -C egress build -o "$RUNNER_TEMP/eyg-fixture" ./integration
-          echo "EYG_CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
-          echo "EYG_EGRESS=$RUNNER_TEMP/eyg-egress" >> "$GITHUB_ENV"
-          echo "EYG_SCREEN=$RUNNER_TEMP/eyg-screen" >> "$GITHUB_ENV"
+      - *setup-browser-go
+      - *build-browser
       - name: Verify display isolation and independent permissions
         if: matrix.package == 'gleam_cli'
         working-directory: packages/screen

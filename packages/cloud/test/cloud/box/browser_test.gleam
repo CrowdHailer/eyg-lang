@@ -27,8 +27,8 @@ fn command(code) {
 
 pub fn browser_guide_test() {
   let assert Ok(guide) = simplifile.read("browser.md")
-  let assert [_, example, screenshot] = string.split(guide, "```eyg")
-  list.each([example, screenshot], fn(section) {
+  let assert [_, first, ..rest] = string.split(guide, "```eyg")
+  list.each([first, ..rest], fn(section) {
     let assert Ok(#(code, _)) = string.split_once(section, "```")
     let assert Ok(node) = source.parse(code, source.Inline)
     let assert infer.Done(analysis) =
