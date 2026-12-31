@@ -221,6 +221,37 @@ match perform Env("HOME") {
 ```
 
 Argument is `String` (the variable name). Returns `Option(String)`.
+### `Screen`
+
+The Linux CLI can observe or operate an explicitly selected local X11
+display. Build [eyg-screen](../packages/screen/README.md) and put it on
+`PATH`, or set `EYG_SCREEN` to its absolute path. Set `EYG_SCREEN_DISPLAY`
+to the local display number (for example `:1`). The CLI ignores an ambient
+`DISPLAY` when selecting a screen. The [Browser library](../dark/browser)
+also opens Chromium on that display when selected.
+
+Both grants default to off. Enable each independently.
+
+| Grant | EYG expression |
+| --- | --- |
+| `EYG_SCREEN_CAPTURE=1` | `perform Screen(Capture({}))` |
+| `EYG_SCREEN_INPUT=1` | `perform Screen(Move({x: 80, y: 160}))` |
+| `EYG_SCREEN_INPUT=1` | `perform Screen(Click({x: 80, y: 160}))` |
+| `EYG_SCREEN_INPUT=1` | `perform Screen(Type("hello"))` |
+| `EYG_SCREEN_INPUT=1` | `perform Screen(Press("Enter"))` |
+
+All return `Result({width: Int, height: Int, content: Binary}, String)`.
+Capture returns a PNG of the entire display (4 MiB limit). Input returns
+zero dimensions and empty content. Coordinates count pixels from the top
+left. Click uses the primary button. Type accepts 1–1024 printable ASCII
+characters. Press accepts one printable character or a named key listed
+in the helper README. Keyboard input goes to the focused window.
+
+Use a disposable display for automation. A local display grant covers
+**every application on that display**. These switches govern Screen only.
+Direct CLI programs also have independent access to processes and files.
+Run only trusted code.
+
 ### `WasiExec`
 
 `perform WasiExec({module, arguments, directory, stdin})` runs a WASI

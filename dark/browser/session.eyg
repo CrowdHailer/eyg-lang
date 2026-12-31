@@ -28,16 +28,27 @@ let downloads = (driver, dir, behavior) -> {
   ])
   check(driver.command("Browser.setDownloadBehavior", params))
 }
-let start = ({dir, path, proxy, program}) -> {
+// Only the host supplies the display, never a Browser command.
+let start_on = ({dir, path, proxy, program}, display) -> {
+  let {flags, environment} = match display {
+    Headless(_) -> { {flags: ["--headless"], environment: []} }
+    X11({name, authority}) -> {
+      {
+        flags: ["--ozone-platform=x11", "--window-position=0,0", "--force-device-scale-factor=1",
+          "--no-default-browser-check", "--disable-search-engine-choice-screen"],
+        environment: [{key: "DISPLAY", value: name}, {key: "XAUTHORITY", value: authority}]
+      }
+    }
+  }
   let process = check(chromium.launch({
     program, directory: dir, inherit_environment: False({}),
-    environment: [{key: "HOME", value: dir}, {key: "TMPDIR", value: dir}, {key: "PATH", value: path}],
+    environment: [{key: "HOME", value: dir}, {key: "TMPDIR", value: dir}, {key: "PATH", value: path}, ..environment],
     arguments: [
-      "--headless", "--log-level=3", "--no-first-run", "--no-startup-window",
+      "--log-level=3", "--no-first-run", "--no-startup-window",
       "--disable-dev-shm-usage", "--disable-background-networking",
       "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
       !string_append("--proxy-server=", proxy), "--proxy-bypass-list=<-loopback>",
-      !string_append("--user-data-dir=", dir), "--window-size=1280,720"
+      !string_append("--user-data-dir=", dir), "--window-size=1280,720", ..flags
     ]
   }))
   let browser = connect(process)
@@ -257,4 +268,5 @@ let step = (state, command) -> {
     }
   }
 }
-{start, step, close}
+let start = (config) -> { start_on(config, Headless({})) }
+{start, start_on, step, close}

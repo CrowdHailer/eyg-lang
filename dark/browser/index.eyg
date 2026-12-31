@@ -6,6 +6,20 @@ let check = match { Ok(value) -> { value } Error(reason) -> { !never(perform Abo
 let env = (name, fallback) -> {
   match perform Env(name) { Some(value) -> { value } None(_) -> { fallback } }
 }
+// Only local X11 display numbers can opt this session into headed mode.
+let local = (name) -> {
+  let invalid = "Expected EYG_SCREEN_DISPLAY to be a local display such as :1"
+  let number = match !string_split_once(name, ":") {
+    Ok({post}) -> { match !int_parse(post) { Ok(n) -> { n } Error(_) -> { !never(perform Abort(invalid)) } } }
+    Error(_) -> { !never(perform Abort(invalid)) }
+  }
+  let _ = match !int_compare(number, 0) { Lt(_) -> { !never(perform Abort(invalid)) } | (_) -> { {} } }
+  let _ = match !int_compare(number, 65535) { Gt(_) -> { !never(perform Abort(invalid)) } | (_) -> { {} } }
+  match !equal(!string_append(":", !int_to_string(number)), name) {
+    True(_) -> { name }
+    False(_) -> { !never(perform Abort(invalid)) }
+  }
+}
 let setup = (dir) -> {
   let _ = check(perform MakeDirectory(!string_append(dir, "/uploads")))
   let _ = check(perform MakeDirectory(!string_append(dir, "/downloads")))
@@ -24,7 +38,15 @@ let setup = (dir) -> {
       Ok(text) -> { text }
       Error(_) -> { !never(perform Abort("Invalid egress endpoint")) }
     }
-    let state = session.start({dir, path, proxy: endpoint, program: env("EYG_CHROMIUM", "chromium")})
+    let config = {dir, path, proxy: endpoint, program: env("EYG_CHROMIUM", "chromium")}
+    let name = env("EYG_SCREEN_DISPLAY", "")
+    let state = match !equal(name, "") {
+      True(_) -> { session.start(config) }
+      False(_) -> {
+        let authority = env("XAUTHORITY", !string_append(env("HOME", ""), "/.Xauthority"))
+        session.start_on(config, X11({name: local(name), authority}))
+      }
+    }
     {dir, proxy, state}
   })
 }

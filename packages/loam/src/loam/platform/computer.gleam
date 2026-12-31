@@ -9,6 +9,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import kryptos/eddsa
+import loam/platform/screen as display
 import loam/platform/wasi_exec as wasm
 import loam/source as source_io
 import loam/system
@@ -36,6 +37,7 @@ import touch_grass/interface
 import touch_grass/now
 import touch_grass/process
 import touch_grass/random
+import touch_grass/screen
 import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
@@ -69,7 +71,11 @@ pub fn cli_effects() {
     touch_grass.map(touch_grass.wasi_exec(), fn(input) {
       fn(origin) { system.map(wasm.run(origin, input), wasi_exec.encode) }
     })
-  [wasi, ..commands]
+  let screen =
+    touch_grass.map(screen.interface(), fn(command) {
+      fn(_) { system.map(display.run(command), screen.encode) }
+    })
+  [screen, wasi, ..commands]
 }
 
 fn child(input, origin) {

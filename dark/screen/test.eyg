@@ -1,0 +1,54 @@
+// Run on a disposable display with the offline gateway, never on a user desktop.
+let browser = import "../browser/index.eyg"
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let expect = (label, actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(label)) }
+  }
+}
+// A freshly mapped Chromium window may still be painting the form.
+// Confirm that the screen click reached the field before sending any keys.
+let focus_customer = !fix((again, attempts) -> {
+  let click = check(perform Screen(Click({x: 90, y: 220})))
+  let _ = expect("input returned pixels", !binary_size(click.content), 0)
+  let _ = perform Sleep(150)
+  let focused = check(perform Browser(Evaluate("document.hasFocus() && document.activeElement === customer")))
+  match !equal(focused.text, "true") {
+    True(_) -> { {} }
+    False(_) -> {
+      match !equal(attempts, 1) {
+        True(_) -> { !never(perform Abort("Screen click did not focus the form")) }
+        False(_) -> { again(!int_subtract(attempts, 1)) }
+      }
+    }
+  }
+})
+let run = (_) -> {
+  let _ = check(perform Browser(Navigate("http://1.1.1.1/")))
+  let setup = "customer.style='position:fixed;left:10px;top:80px;width:250px;height:100px'; customer.onkeydown=e=>{if(e.key==='Enter') document.body.style.background='red'}; [screenX,screenY,outerWidth,outerHeight,innerWidth,innerHeight]"
+  let geometry = check(perform Browser(Evaluate(setup)))
+  let _ = perform StandardOut(!string_append(geometry.text, "\n"))
+  let _ = perform Sleep(300)
+  let first = check(perform Screen(Capture({})))
+  let _ = expect("width", first.width, 1280)
+  let _ = expect("height", first.height, 720)
+  let _ = check(perform Screen(Move({x: 90, y: 220})))
+  let _ = focus_customer(8)
+  let _ = check(perform Screen(Type("Screen 42")))
+  let _ = check(perform Screen(Press("Enter")))
+  let _ = perform Sleep(250)
+  let last = check(perform Screen(Capture({})))
+  let unchanged = !equal(first.content, last.content)
+  let page = check(perform Browser(Evaluate("[customer.value,document.body.style.background]")))
+  let _ = perform StandardOut(!string_append(page.text, "\n"))
+  let _ = expect("screen did not change", unchanged, False({}))
+  expect("wrong input", page.text, "[\"Screen 42\",\"red\"]")
+}
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> { browser.run(run) })
