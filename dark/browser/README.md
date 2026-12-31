@@ -81,3 +81,17 @@ eyg run dark/browser/evaluation_test.eyg
 The Go integration test uses real Chromium and a local upstream fixture.
 It checks redirects, private subresources, binary transfers, session
 isolation, lazy startup and cleanup. Set `EYG_CHROMIUM` to enable it.
+
+## Inspect a screenshot with WASI
+
+Build the [image tool](../../packages/wasm_image_tool/) and install the
+[WASI runner](../../packages/wasi_runner/). From the repository root run
+
+```sh
+tool="$PWD/packages/wasm_image_tool/target/wasm32-wasip1/release/image-tool.wasm"
+eyg script dark/browser/inspect_screenshot.eyg "$tool"
+```
+
+This opens a blank page offline, takes a PNG screenshot and prints its
+dimensions. Only the screenshot is placed in the guest's temporary directory.
+The browser profile, network and desktop stay outside the guest.

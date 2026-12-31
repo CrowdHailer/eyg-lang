@@ -1,0 +1,40 @@
+// Run a WASI image tool on one browser viewport. The guest gets only the PNG.
+let browser = import "./index.eyg"
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let text = (data) -> {
+  match !string_from_binary(data) {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort("Expected UTF-8 output")) }
+  }
+}
+let inspect = (module, dir) -> {
+  let page = browser.run((_) -> { check(perform Browser(Screenshot({}))) })
+  let path = !string_append(dir, "/screen.png")
+  let _ = check(perform WriteFile({path, contents: page.file.content}))
+  let output = check(perform WasiExec({
+    module, arguments: ["info", "screen.png"], directory: dir,
+    stdin: !string_to_binary("")
+  }))
+  let _ = perform StandardOut(text(output.stdout))
+  let _ = perform StandardError(text(output.stderr))
+  output.exit
+}
+{script: (args) -> {
+  handle Abort((reason, _) -> {
+    let _ = perform StandardError(!string_append(reason, "\n"))
+    1
+  }, (_) -> {
+    let path = match !list_pop(args) {
+      Ok({head}) -> { head }
+      Error(_) -> { !never(perform Abort("Expected the path to image-tool.wasm")) }
+    }
+    let module = check(perform ReadFile({path, offset: 0, limit: 33554433}))
+    let dir = check(perform TemporaryDirectory({}))
+    let result = inspect(module, dir)
+    let _ = perform DiscardTemporaryDirectory(dir)
+    result
+  })
+}}
