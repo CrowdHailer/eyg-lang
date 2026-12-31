@@ -100,6 +100,23 @@ func (s screen) pointer(x, y int16, click bool) error {
 	if err := s.event(xproto.MotionNotify, 0, x, y); err != nil || !click {
 		return err
 	}
+	// Standalone Xvfb has no window manager to focus the clicked client.
+	// Never interfere with the policy of a real window manager.
+	root, err := xproto.GetWindowAttributes(s.conn, s.root).Reply()
+	if err != nil {
+		return errUnavailable
+	}
+	if root.AllEventMasks&xproto.EventMaskSubstructureRedirect == 0 {
+		pointer, err := xproto.QueryPointer(s.conn, s.root).Reply()
+		if err != nil {
+			return errUnavailable
+		}
+		if pointer.Child != 0 {
+			if err := xproto.SetInputFocusChecked(s.conn, xproto.InputFocusPointerRoot, pointer.Child, xproto.TimeCurrentTime).Check(); err != nil {
+				return errInput
+			}
+		}
+	}
 	if err := s.event(xproto.ButtonPress, 1, 0, 0); err != nil {
 		return err
 	}

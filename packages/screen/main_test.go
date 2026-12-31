@@ -233,3 +233,42 @@ func TestStopWhileAwaitingRequest(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestClicksTransferKeyboardFocusWithoutWindowManager(t *testing.T) {
+	display := start(t, "virtual input")
+	t.Setenv("XAUTHORITY", display.auth)
+	t.Setenv("DISPLAY", display.name)
+	local := start(t, "local input")
+	conn, err := xgb.NewConnDisplay(display.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	root := xproto.Setup(conn).DefaultScreen(conn).Root
+	open := func(x int16) xproto.Window {
+		id, err := xproto.NewWindowId(conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := xproto.CreateWindowChecked(conn, 0, id, root, x, 20, 100, 100, 0, xproto.WindowClassInputOutput, 0, 0, nil).Check(); err != nil {
+			t.Fatal(err)
+		}
+		if err := xproto.MapWindowChecked(conn, id).Check(); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	left, right := open(20), open(200)
+	for _, host := range []*helper{local, display} {
+		for _, next := range []struct {
+			x    int
+			want xproto.Window
+		}{{50, left}, {250, right}, {50, left}} {
+			host.request(t, fmt.Sprintf("click %d 50", next.x), "ok")
+			focus, err := xproto.GetInputFocus(conn).Reply()
+			if err != nil || focus.Focus != next.want {
+				t.Fatalf("click did not focus %x: %v %v", next.want, focus, err)
+			}
+		}
+	}
+}
