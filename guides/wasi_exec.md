@@ -101,6 +101,38 @@ You should see `hello`. The CLI resolves `work` relative to the script.
 The command sees that directory as `/`, so its `hello.txt` appears at
 `work/hello.txt`. Running it again replaces that file.
 
+## Write a command in WebAssembly text
+
+[hello.wat](../examples/wasi/hello/hello.wat) exports `_start` and calls
+the WASI function `fd_write` to print six bytes to standard output.
+The two stores describe the location and length of the greeting.
+The first argument to `$write` selects standard output.
+
+```wat
+(module
+  (import "wasi_snapshot_preview1" "fd_write"
+    (func $write (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 16) "hello\0a")
+  (func (export "_start")
+    ;; A single buffer starts at byte 16 and contains six bytes.
+    (i32.store (i32.const 0) (i32.const 16))
+    (i32.store (i32.const 4) (i32.const 6))
+    ;; Write it to stdout (fd 1), putting the number written at byte 8.
+    (if (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8))
+      (then unreachable))))
+```
+
+Assemble it with [WABT](https://github.com/WebAssembly/wabt)'s
+`wat2wasm` and run it with the same script.
+
+```sh
+wat2wasm hello.wat -o hello-text.wasm
+eyg script hello.eyg hello-text.wasm work
+```
+
+This time the script prints `hello` directly. The file is untouched.
+
 ## Compile a Gleam program
 
 Use the same `hello.eyg` script to run a larger command. The
