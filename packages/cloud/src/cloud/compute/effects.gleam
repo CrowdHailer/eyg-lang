@@ -1,6 +1,9 @@
 //// The Cloud harness extends the portable computer interfaces.
 
+import cloud/beam/browser_port
+import cloud/box/browser
 import eyg/interpreter/cast
+import eyg/interpreter/value as v
 import gleam/list
 import gleam/result
 import touch_grass
@@ -12,10 +15,14 @@ import touch_grass/wasi_exec
 pub type Effect {
   Computer(computer.Effect)
   WasiExec(wasi_exec.Input)
+  Browser(browser.Command)
 }
 
 fn extensions() {
-  [#(touch_grass.map(touch_grass.wasi_exec(), WasiExec), "wasi_exec")]
+  [
+    #(touch_grass.map(touch_grass.wasi_exec(), WasiExec), "wasi_exec"),
+    #(touch_grass.map(browser.interface(), Browser), "browser"),
+  ]
 }
 
 fn rules(extensions: List(#(interface.Interface(Effect, a), String))) {
@@ -44,4 +51,22 @@ pub fn policy_for(value) {
 
 pub fn all() -> interface.Harness(Effect, meta) {
   list.map(policy_spec(), fn(rule) { rule.0 })
+}
+
+pub fn browse(
+  command: browser.Command,
+  send: browser_port.Send,
+) -> browser.Value {
+  browser.request(command)
+  |> result.try(send)
+  |> browser_result
+}
+
+pub fn browser_result(result: Result(browser.Value, String)) -> browser.Value {
+  case result {
+    Ok(v.Tagged("Ok", v.Record(_)) as answer)
+    | Ok(v.Tagged("Error", v.String(_)) as answer) -> answer
+    Ok(_) -> v.error(v.String("Invalid browser response"))
+    Error(reason) -> v.error(v.String(reason))
+  }
 }

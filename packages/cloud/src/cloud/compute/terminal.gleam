@@ -3,7 +3,9 @@
 //// Terminals are attached to boxes.
 //// Imports and file operations are resolved in the box.
 
+import cloud/beam/browser_port
 import cloud/compute/box
+import cloud/compute/browsing
 import cloud/compute/effects
 import cloud/compute/execute
 import cloud/compute/platform
@@ -220,6 +222,7 @@ fn run_loop(
   root: mfs.Entry,
   context: storage.Context,
   cached,
+  browser,
 ) -> #(RunSegmentResult, mfs.Entry) {
   case return {
     Ok(#(value, _scope)) -> #(
@@ -231,14 +234,17 @@ fn run_loop(
     Error(#(reason, source.Location(origin, _) as meta, env, k) as debug) ->
       case reason {
         break.UnhandledEffect(label, input) -> {
-          // In Loam there is a separate platform/computer module that implements computer.execute
-          // That separation doesn't exist here so we can track output and state etc.
-          let effect = interface.cast(effects.all(), label, input)
-          case effect {
+          case browsing.dispatch(browser, label, input, meta) {
             Ok(effect) -> {
-              case platform.perform(effect, origin) {
+              case effect {
                 platform.Resume(value:) ->
-                  run_loop(block.resume(value, env, k), root, context, cached)
+                  run_loop(
+                    block.resume(value, env, k),
+                    root,
+                    context,
+                    cached,
+                    browser,
+                  )
                 platform.Unimplemented -> #(
                   Finished(Error(execute.describe_debug(debug))),
                   root,
@@ -259,13 +265,13 @@ fn run_loop(
                     Error(reason) -> #(wasi_exec.encode(Error(reason)), root)
                   }
                   block.resume(value, env, k)
-                  |> run_loop(root, context, cached)
+                  |> run_loop(root, context, cached, browser)
                 }
                 platform.Secret(name) ->
                   platform.secret(name, context)
                   |> result.unwrap(v.none())
                   |> block.resume(env, k)
-                  |> run_loop(root, context, cached)
+                  |> run_loop(root, context, cached, browser)
 
                 platform.Mutate(action) -> {
                   let #(value, root) = case storage.run(context, action(root)) {
@@ -284,7 +290,7 @@ fn run_loop(
                     }
                   }
                   block.resume(value, env, k)
-                  |> run_loop(root, context, cached)
+                  |> run_loop(root, context, cached, browser)
                 }
                 platform.FileSystem(query) -> {
                   case storage.run(context, query(root)) {
@@ -300,7 +306,7 @@ fn run_loop(
                     }
                   }
                   |> block.resume(env, k)
-                  |> run_loop(root, context, cached)
+                  |> run_loop(root, context, cached, browser)
                 }
               }
             }
@@ -313,7 +319,13 @@ fn run_loop(
         break.UndefinedReference(ir.Relative(location:)) ->
           case relative_value(origin, location, cached) {
             Ok(value) ->
-              run_loop(block.resume(value, env, k), root, context, cached)
+              run_loop(
+                block.resume(value, env, k),
+                root,
+                context,
+                cached,
+                browser,
+              )
             Error(Nil) -> #(
               Finished(Error(execute.describe_debug(debug))),
               root,
@@ -377,6 +389,7 @@ pub type Worker {
     box_id: String,
     previous: Int,
     task: Option(Task),
+    browser: browsing.Scope,
     context: storage.Context,
     hub: origin.Origin,
   )
@@ -409,6 +422,7 @@ fn init(self, context, hub, init_args) {
       box_id:,
       previous:,
       task: None,
+      browser: browsing.new(context, hub),
       context:,
       hub:,
     )
@@ -525,24 +539,28 @@ fn handle(state: Worker, message: Message) -> actor.Next(Worker, a) {
     }
     Halt(reply:) -> {
       let assert Ok(state) = record(state, terminals.Halted)
-      let state = Worker(..state, task: None)
+      let state =
+        Worker(..state, browser: browsing.close(state.browser), task: None)
       process.send(reply, Status(working: False, head: state.previous))
       actor.continue(state)
     }
   }
 }
 
-pub fn receipt_to_value(receipt: terminals.Receipt) -> v.Value(a, b) {
+pub fn receipt_to_value(
+  receipt: terminals.Receipt,
+) -> state.Value(source.Location) {
   case receipt {
     terminals.Fetched(result) -> fetch.encode(result)
     terminals.Slept -> sleep.encode(Nil)
+    terminals.Browsed(result) -> effects.browser_result(result)
   }
 }
 
 fn run_segment(step, state: Worker, head, cached) {
   let Worker(context:, hub:, box_id:, self:, ..) = state
   let #(base, base_cid, root) = head
-  let #(result, updated) = run_loop(step, root, context, cached)
+  let #(result, updated) = run_loop(step, root, context, cached, state.browser)
   let #(merged, root) = case updated == root {
     True -> #(base, base_cid)
     False -> {
@@ -560,37 +578,66 @@ fn run_segment(step, state: Worker, head, cached) {
   let event = terminals.CheckpointCommitted(root:, merged:, next:)
   case record(state, event) {
     Ok(state) -> {
-      let task = case result {
-        Finished(_) -> None
+      let #(task, browser) = case result {
+        Finished(_) -> #(None, browsing.close(state.browser))
         Waiting(action:, env:, k:) -> {
-          let pid = process.spawn(fn() { run_action(action, self, Completed) })
-          Some(Task(pid, env, k, cached))
+          let #(pid, browser) =
+            run_action(action, state.browser, self, Completed)
+          #(Some(Task(pid, env, k, cached)), browser)
         }
       }
-      Worker(..state, task:)
+      Worker(..state, task:, browser:)
     }
     Error(reason) -> {
       io.println_error(string.inspect(reason))
-      Worker(..state, task: None)
+      Worker(..state, browser: browsing.close(state.browser), task: None)
     }
   }
 }
 
 pub fn run_action(
   action: terminals.Action,
+  browser: browsing.Scope,
   worker: process.Subject(msg),
   completed: fn(process.Pid, terminals.Receipt) -> msg,
 ) {
-  let pid = process.self()
+  let done = fn(receipt) {
+    process.send(worker, completed(process.self(), receipt))
+  }
   case action {
     terminals.Fetch(request) -> {
-      let result = httpc.send_bits(request) |> result.map_error(string.inspect)
-      process.send(worker, completed(pid, terminals.Fetched(result)))
+      let pid =
+        process.spawn(fn() {
+          let result =
+            httpc.send_bits(request) |> result.map_error(string.inspect)
+          done(terminals.Fetched(result))
+        })
+      #(pid, browser)
     }
     terminals.Sleep(milliseconds) -> {
-      let message = completed(pid, terminals.Slept)
-      let _ = process.send_after(worker, milliseconds, message)
-      Nil
+      let pid =
+        process.spawn(fn() {
+          process.send_after(
+            worker,
+            milliseconds,
+            completed(process.self(), terminals.Slept),
+          )
+        })
+      #(pid, browser)
     }
+    terminals.Browse(Some(request)) -> {
+      let #(browser, session) = browsing.acquire(browser)
+      let pid =
+        process.spawn(fn() {
+          done(terminals.Browsed(browser_port.send(session, request)))
+        })
+      #(pid, browser)
+    }
+    terminals.Browse(None) -> #(
+      process.spawn(fn() {
+        done(terminals.Browsed(Error("Browser session closed")))
+      }),
+      browser,
+    )
   }
 }

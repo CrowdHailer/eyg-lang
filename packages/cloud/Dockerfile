@@ -19,14 +19,30 @@ COPY packages/wasi_runner/Cargo.toml packages/wasi_runner/Cargo.lock ./
 COPY packages/wasi_runner/src src
 RUN cargo build --release --locked
 
+FROM golang:1.26-alpine AS egress
+WORKDIR /src
+COPY packages/egress/go.mod packages/egress/main.go ./
+RUN CGO_ENABLED=0 go build -trimpath -o /eyg-egress .
+
+FROM scratch AS browser
+COPY --from=egress /eyg-egress /eyg-egress
+# Preserve relative imports in the EYG modules shared with the CLI.
+COPY dark/browser/session.eyg dark/browser/actions.eyg dark/browser/tree.eyg \
+    dark/browser/evaluation.eyg /dark/browser/
+COPY dark/chromium/index.eyg /dark/chromium/
+COPY eyg_packages/json/index.eyg eyg_packages/json/encode.eyg /eyg_packages/json/
+
 FROM erlang:28-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+# Keep the Chromium sandbox enabled.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates chromium chromium-sandbox fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home cloud
-ENV HOME=/home/cloud
+ENV HOME=/home/cloud EYG_CHROMIUM=/usr/bin/chromium EYG_BROWSER_ROOT=/app/browser EYG_EGRESS=/app/browser/eyg-egress
 COPY --from=wasi /src/target/release/eyg-wasi-run /usr/local/bin/
 COPY --from=build /app/packages/cloud/build/erlang-shipment /app
+COPY --from=browser --chmod=u=rwX,go=rX / /app/browser/
 USER cloud
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["run"]

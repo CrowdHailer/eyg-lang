@@ -1,6 +1,7 @@
 //// Execute EYG code on the cloud platform. This module drives interpreter
 //// continuations and performs their effects directly on the BEAM.
 
+import cloud/beam/browser_port
 import cloud/compute/effects
 import cloud/compute/platform
 import cloud/storage/blobs
@@ -121,8 +122,9 @@ pub fn run(
   root: mfs.Entry,
   emit: fn(Output) -> Nil,
 ) -> #(Result(String, String), State, mfs.Entry, List(String)) {
+  use send <- browser_port.with_session
   let #(outcome, state, root, output) =
-    run_tool(code, state, policy, root, emit)
+    run_tool(code, state, policy, root, emit, send)
   #(
     result.map(outcome, fn(value) {
       value |> option.map(agent.inspect_result) |> option.unwrap("")
@@ -133,11 +135,12 @@ pub fn run(
   )
 }
 
-/// A fresh EYG scope per tool call.
-pub fn run_tool(code, state, policy, root, emit) {
+/// Fresh EYG scope per tool call, with one browser shared for the agent turn.
+pub fn run_tool(code, state, policy, root, emit, send) {
   case source.parse(code, source.Inline) {
     Error(reason) -> #(Error(reason), state, root, [])
-    Ok(source) -> drive(block.execute(source, []), state, policy, root, emit)
+    Ok(source) ->
+      drive(block.execute(source, []), state, policy, root, emit, send)
   }
 }
 
@@ -150,17 +153,19 @@ pub fn call(function, input, state: State, policy: Policy, root, emit) {
 
 /// Preserve the result of a trigger while applying the normal effect policy.
 pub fn call_value(function, input, state: State, policy: Policy, root, emit) {
+  use send <- browser_port.with_session
   let returned =
     block.call(
       function,
       [#(input, source.Location(source.Inline, source.Json))],
       builtin.default([]),
     )
-  let #(outcome, state, root, _) = drive(returned, state, policy, root, emit)
+  let #(outcome, state, root, _) =
+    drive(returned, state, policy, root, emit, send)
   #(result.map(outcome, option.unwrap(_, v.unit())), state, root)
 }
 
-fn drive(returned, state, policy, root, emit) {
+fn drive(returned, state, policy, root, emit, send) {
   let harness = policy.interfaces(policy)
   outer_loop(
     policy.apply_policy(evaluation.await(returned), policy, "/")
@@ -172,6 +177,10 @@ fn drive(returned, state, policy, root, emit) {
       case interface.cast(harness, label, input) {
         Ok(effects.Computer(effect)) ->
           perform_effect(effect, label, state, root, emit)
+        Ok(effects.Browser(command)) -> #(
+          Ok(effects.browse(command, send)),
+          root,
+        )
         Ok(effects.WasiExec(input)) -> {
           let check = check_file(policy, state, meta)
           case

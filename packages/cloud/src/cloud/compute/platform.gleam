@@ -60,13 +60,11 @@ pub fn prepare_effect(
   label: String,
   input: state.Value(source.Location),
   location: source.Location,
+  dispatch: fn(state.Value(source.Location)) ->
+    Result(Effect, state.Reason(source.Location)),
 ) -> Result(Effect, state.Reason(source.Location)) {
-  let source.Location(origin, _) = location
   case policy.decide_host(policy, label, input, location, "/") {
-    evaluation.Done(policy.Perform(interface, input)) -> {
-      use effect <- result.map(interface.decode(input))
-      perform(effect, origin)
-    }
+    evaluation.Done(policy.Perform(_, input)) -> dispatch(input)
     evaluation.Done(policy.Resume(value)) -> Ok(Resume(value))
     evaluation.Done(policy.Unavailable) ->
       Error(break.UnhandledEffect(label, input))
@@ -94,6 +92,8 @@ pub fn check_file(
 // TODO add in history inline effects
 pub fn perform(effect: effects.Effect, from) {
   case effect {
+    effects.Browser(_) -> Unimplemented
+    // Handled by browsing.dispatch.
     effects.WasiExec(input) ->
       case resolve_from(from, input.directory) {
         Ok(path) ->
