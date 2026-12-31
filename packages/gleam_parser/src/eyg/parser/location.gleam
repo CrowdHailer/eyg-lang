@@ -79,7 +79,7 @@ fn do_render(
         // span not yet reached — keep scanning.
         _, True -> do_render(rest, start, end, line_num + 1, next_offset, acc)
         // span has passed — stop rendering.
-        False, False -> acc
+        False, False -> list.reverse(acc)
         True, False -> {
           let caret_start = int.max(0, start - offset)
           let caret_end = int.min(line_len, end - offset)
