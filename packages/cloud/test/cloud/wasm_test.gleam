@@ -6,9 +6,11 @@ import cloud/storage
 import cloud/wasm
 import cloud/wasm_fixture
 import eyg/hub/cache
+import eyg/interpreter/value as v
 import gleam/dict
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import multiformats/cid/v1
 import multiformats/hashes
@@ -466,4 +468,91 @@ pub fn older_named_policies_keep_their_original_effects_test() {
   assert dict.has_key(previous, "ReadFile")
   assert !dict.has_key(previous, wasi_exec.label)
   assert dict.has_key(current, wasi_exec.label)
+}
+
+pub fn guest_process_test() {
+  let context = helpers.context()
+  let #(root, _) = setup(context, "interactive.wasm")
+  let state = state(context)
+  let assert Ok(#(policy, state)) = execute.default_policy(state)
+  let spawn =
+    wasm_fixture.load(
+      "interactive.wasm",
+      "perform SpawnWasm({module, arguments: [], directory: \"/project\"})",
+    )
+  let code = "
+  let check = match {
+    Ok(value) -> { value }
+    Error(reason) -> { !never(perform Abort(reason)) }
+  }
+  handle Abort((reason, _) -> { reason }, (_) -> {
+    let process = check(" <> spawn <> ")
+    let write = (s) -> { check(perform ProcessWrite({process, fd: 0, content: !string_to_binary(s)})) }
+    let read = (_) -> { check(perform ProcessRead({process, fd: 1, until: 10, timeout: 5000, limit: 64})) }
+    let _ = write(\"hello\\n\")
+    let first = read({})
+    let _ = write(\"there\\n\")
+    let next = read({})
+    let _ = write(\"\")
+    let _ = check(perform ProcessStop(process))
+    match perform ProcessStop(process) {
+      Error(_) -> { match !string_from_binary(!binary_concat(first, next)) {
+        Ok(s) -> { s }
+        Error(_) -> { \"bad encoding\" }
+      } }
+      Ok(_) -> { \"handle reused\" }
+    }
+  })"
+  let #(outcome, _, unchanged, _) =
+    execute.run(code, state, policy, root, fn(_) { Nil })
+  assert outcome == Ok("hellothere")
+  assert unchanged == root
+  let #(result, _, _, _) =
+    execute.run(
+      "match " <> spawn <> " { Ok(id) -> { id } Error(_) -> { \"\" } }",
+      state,
+      policy,
+      root,
+      fn(_) { Nil },
+    )
+  let assert Ok(id) = result
+  assert string.length(id) == 32
+  let #(stale, _, _, _) =
+    execute.run(
+      "perform ProcessStop(\"" <> id <> "\")",
+      state,
+      policy,
+      root,
+      fn(_) { Nil },
+    )
+  assert stale == Ok("Error(\"Unknown WASI process\")")
+}
+
+pub fn spawning_cannot_bypass_wasi_exec_test() {
+  let assert Ok(code) = simplifile.read("policy.eyg")
+  let denied =
+    string.replace(
+      code,
+      "wasi_exec: pass",
+      "wasi_exec: (_) -> { Mock(Error(\"denied\")) }",
+    )
+  let assert #(Ok(policy), state) =
+    execute.load_policy(
+      denied,
+      source.Host("policy.eyg"),
+      state(helpers.context()),
+    )
+  let #(answer, _, _, _) =
+    execute.run_tool(
+      "perform SpawnWasm({module: !string_to_binary(\"\"), arguments: [], directory: \"/\"})",
+      state,
+      policy,
+      mfs.Directory([]),
+      fn(_) { Nil },
+      fn(_) { panic as "Denied spawn reached host" },
+    )
+  let assert Ok(Some(v.Tagged(
+    "Error",
+    v.String("WasiExec policy denied spawning this module"),
+  ))) = answer
 }

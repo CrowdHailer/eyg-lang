@@ -250,6 +250,19 @@ fn run_loop(
                   root,
                 )
                 platform.Wait(action) -> #(Waiting(action, env, k), root)
+                platform.SpawnWasm(input) -> {
+                  let request =
+                    box_session.SpawnWasm(
+                      context.blobs,
+                      root,
+                      input,
+                      wasm.allow_all,
+                    )
+                  #(
+                    Waiting(terminals.SessionCommand(Some(request)), env, k),
+                    root,
+                  )
+                }
                 // A terminal is the owner's, so the module may use every file.
                 platform.WasiExec(input) -> {
                   let #(value, root) = case
@@ -553,7 +566,7 @@ pub fn receipt_to_value(
   case receipt {
     terminals.Fetched(result) -> fetch.encode(result)
     terminals.Slept -> sleep.encode(Nil)
-    terminals.Browsed(result) -> effects.session_result(result)
+    terminals.SessionResult(result) -> effects.session_result(result)
   }
 }
 
@@ -625,17 +638,17 @@ pub fn run_action(
         })
       #(pid, runtime)
     }
-    terminals.Browse(Some(request)) -> {
+    terminals.SessionCommand(Some(request)) -> {
       let #(runtime, session) = resources.acquire(runtime)
       let pid =
         process.spawn(fn() {
-          done(terminals.Browsed(box_session.send(session, request)))
+          done(terminals.SessionResult(box_session.send(session, request)))
         })
       #(pid, runtime)
     }
-    terminals.Browse(None) -> #(
+    terminals.SessionCommand(None) -> #(
       process.spawn(fn() {
-        done(terminals.Browsed(Error("Browser session closed")))
+        done(terminals.SessionResult(Error("Box session closed")))
       }),
       runtime,
     )

@@ -4,27 +4,48 @@ import cloud/beam/box_session
 import cloud/box/browser
 import envoy
 import eyg/interpreter/cast
+import eyg/interpreter/evaluation
 import eyg/interpreter/value as v
+import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/result
 import touch_grass
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/process
 import touch_grass/screen
+import touch_grass/spawn_wasm
 import touch_grass/wasi_exec
+import unixfs/mfs
 
 pub type Effect {
   Computer(computer.Effect)
   WasiExec(wasi_exec.Input)
   Browser(browser.Command)
   Screen(screen.Command)
+  SpawnWasm(wasi_exec.Input)
+  Process(process.Request)
 }
 
 fn extensions() {
+  // Never include native Spawn, temporary directories or arbitrary descriptors.
+  let channels =
+    list.filter_map(process.effects(), fn(effect) {
+      use gate <- result.map(case effect.name {
+        "ProcessRead" -> Ok("process_read")
+        "ProcessWrite" -> Ok("process_write")
+        "ProcessStop" -> Ok("process_stop")
+        _ -> Error(Nil)
+      })
+      #(touch_grass.map(effect, Process), gate)
+    })
   [
+    #(touch_grass.map(spawn_wasm.interface(), SpawnWasm), "spawn_wasm"),
     #(touch_grass.map(touch_grass.wasi_exec(), WasiExec), "wasi_exec"),
     #(touch_grass.map(browser.interface(), Browser), "browser"),
+    ..channels
   ]
 }
 
@@ -67,7 +88,8 @@ pub fn session_request(effect: Effect) -> Result(box_session.Request, String) {
     Browser(command) ->
       result.map(browser.request(command), box_session.Browser)
     Screen(command) -> screen_request(command)
-    Computer(_) | WasiExec(_) -> Error("Invalid browser request")
+    Process(action) -> Ok(box_session.Process(action))
+    Computer(_) | WasiExec(_) | SpawnWasm(_) -> Error("Invalid browser request")
   }
 }
 
@@ -93,9 +115,34 @@ fn screen_request(
 
 pub fn session_result(result: Result(browser.Value, String)) -> browser.Value {
   case result {
-    Ok(v.Tagged("Ok", v.Record(_)) as answer)
+    Ok(v.Tagged("Ok", v.String(_)) as answer)
+    | Ok(v.Tagged("Ok", v.Binary(_)) as answer)
+    | Ok(v.Tagged("Ok", v.Record(_)) as answer)
     | Ok(v.Tagged("Error", v.String(_)) as answer) -> answer
-    Ok(_) -> v.error(v.String("Invalid browser response"))
+    Ok(_) -> v.error(v.String("Invalid session response"))
     Error(reason) -> v.error(v.String(reason))
+  }
+}
+
+/// A process grant never circumvents the module and directory restrictions
+/// on foreground execution. Secondary gates must permit the exact request.
+pub fn authorize_spawn(gates, input: wasi_exec.Input, meta) {
+  use <- bool.guard(
+    result.map(mfs.resolve_path([], input.directory), mfs.path_to_string)
+      != Ok(input.directory),
+    Error("Expected a canonical guest directory"),
+  )
+  let value =
+    v.Record(
+      dict.from_list([
+        #("module", v.Binary(input.module)),
+        #("directory", v.String(input.directory)),
+        #("arguments", v.LinkedList(list.map(input.arguments, v.String))),
+        #("stdin", v.Binary(<<>>)),
+      ]),
+    )
+  case policy.decide(gates, "WasiExec", value, meta) {
+    evaluation.Done(policy.Perform(_, checked)) if checked == value -> Ok(Nil)
+    _ -> Error("WasiExec policy denied spawning this module")
   }
 }

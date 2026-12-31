@@ -55,25 +55,36 @@ fn load(code, context: storage.Context, hub) {
 }
 
 /// Existing terminal effects keep their box-relative path and secret semantics.
-/// Browser and Screen share this additional policy gate and the same session.
+/// Session resources share this additional policy gate and the same session.
 pub fn dispatch(scope: Scope, label, input, meta: source.Location) {
   case label {
-    "Browser" | "Screen" -> {
+    "Browser"
+    | "Screen"
+    | "SpawnWasm"
+    | "ProcessRead"
+    | "ProcessWrite"
+    | "ProcessStop" -> {
       let decision = {
         use #(gate, state) <- result.try(scope.gate)
         let #(action, _) =
-          policy.decide(gate, label, input, meta)
+          policy.decide_host(gate, label, input, meta, "/")
           |> evaluation.map(Ok)
           |> execute.pure(state)
-        action
+        result.map(action, fn(action) { #(gate, action) })
       }
       case decision {
-        Ok(policy.Resume(value)) -> Ok(platform.Resume(value))
-        Ok(policy.Perform(interface, rewritten)) -> {
+        Ok(#(_, policy.Resume(value))) -> Ok(platform.Resume(value))
+        Ok(#(gate, policy.Perform(interface, rewritten))) -> {
           use action <- result.map(interface.decode(rewritten))
-          case effects.session_request(action) {
-            Ok(request) -> platform.Wait(terminals.Browse(Some(request)))
-            Error(reason) -> platform.Resume(v.error(v.String(reason)))
+          case action {
+            effects.SpawnWasm(guest) ->
+              platform.approved_spawn(gate, guest, meta)
+            _ ->
+              case effects.session_request(action) {
+                Ok(request) ->
+                  platform.Wait(terminals.SessionCommand(Some(request)))
+                Error(reason) -> platform.Resume(v.error(v.String(reason)))
+              }
           }
         }
         _ ->

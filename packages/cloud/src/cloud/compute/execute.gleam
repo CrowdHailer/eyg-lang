@@ -177,7 +177,17 @@ fn drive(returned, state, policy, root, emit, send) {
       case interface.cast(harness, label, input) {
         Ok(effects.Computer(effect)) ->
           perform_effect(effect, label, state, root, emit)
-        Ok(effects.Browser(_) as action) | Ok(effects.Screen(_) as action) -> {
+        Ok(effects.SpawnWasm(input)) -> {
+          let response = {
+            use _ <- result.try(effects.authorize_spawn(policy, input, meta))
+            let check = check_file(policy, state, meta)
+            send(box_session.SpawnWasm(state.blobs, root, input, check))
+          }
+          #(Ok(effects.session_result(response)), root)
+        }
+        Ok(effects.Browser(_) as action)
+        | Ok(effects.Screen(_) as action)
+        | Ok(effects.Process(_) as action) -> {
           let response = effects.session_request(action) |> result.try(send)
           #(Ok(effects.session_result(response)), root)
         }

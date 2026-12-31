@@ -406,3 +406,35 @@ fn access_block(store, check, known, message) {
     _ -> Error("Unexpected WASI file request")
   }
 }
+
+pub opaque type Access {
+  Access(respond: fn(BitArray) -> Result(#(BitArray, Access), String))
+}
+
+fn access(store, path, check, known) {
+  Access(fn(packet) {
+    use message <- result.try(wasi.decode(packet, path))
+    use #(reply, known, _) <- result.try(access_block(
+      store,
+      check,
+      known,
+      message,
+    ))
+    Ok(#(reply, access(store, path, check, known)))
+  })
+}
+
+pub fn interactive(store, root, input: wasi_exec.Input, check) {
+  use prepared <- result.try(blobs.run(store, prepare(root, input)))
+  use prepared <- result.try(prepared)
+  use executable <- result.try(runner())
+  let args =
+    wasi_exec.arguments(
+      prepared.directory,
+      wasi_exec.default_limits,
+      input.arguments,
+    )
+  let known = set.from_list([prepared.directory])
+  let Access(respond) = access(store, prepared.path, check, known)
+  Ok(#(executable, args, respond))
+}

@@ -54,7 +54,9 @@ pub fn terminal_checks_permissions_and_input_before_pausing_test() {
     let expected = case envoy.get(permission) {
       Ok("1") -> {
         let assert Ok(command) = screen.decode(input)
-        platform.Wait(terminals.Browse(Some(box_session.Screen(command))))
+        platform.Wait(
+          terminals.SessionCommand(Some(box_session.Screen(command))),
+        )
       }
       _ -> platform.Resume(v.error(v.String(reason)))
     }

@@ -416,14 +416,14 @@ pub fn browser_checkpoints_record_only_markers_test() {
             terminals.CheckpointCommitted(
               _,
               _,
-              terminals.Pending(terminals.Browse(None)),
+              terminals.Pending(terminals.SessionCommand(None)),
             ),
           ),
           #(
             _,
             terminals.Completed(
               None,
-              terminals.Browsed(Error("Browser session closed")),
+              terminals.SessionResult(Error("Box session closed")),
             ),
           ),
           #(
@@ -489,8 +489,8 @@ fn screen_terminal() {
   let assert Ok(markers) =
     "SELECT count(*) FROM organisation_events
      WHERE organisation = $1 AND entity_type = 'terminal' AND entity_id = $2
-       AND (payload->'next' = '{\"key\":\"browser\",\"data\":{}}'
-         OR payload->'receipt' = '{\"key\":\"browsed\",\"data\":{}}')"
+       AND (payload->'next' = '{\"key\":\"session\",\"data\":{}}'
+         OR payload->'receipt' = '{\"key\":\"session_result\",\"data\":{}}')"
     |> pog.query
     |> pog.parameter(pog.text(context.organisation))
     |> pog.parameter(pog.text(id))

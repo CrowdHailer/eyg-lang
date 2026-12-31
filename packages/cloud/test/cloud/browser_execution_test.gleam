@@ -136,7 +136,7 @@ pub fn worker_failures_resume_as_eyg_errors_test() {
     [
       #(Error("timeout"), "timeout"),
       #(Ok(v.error(v.String("closed tab"))), "closed tab"),
-      #(Ok(v.unit()), "Invalid browser response"),
+      #(Ok(v.unit()), "Invalid session response"),
     ],
     fn(example) {
       let #(response, expected) = example
@@ -311,8 +311,9 @@ pub fn terminal_browser_policy_before_worker_test() {
     == Ok(platform.Resume(v.error(v.String("Browser policy unavailable"))))
   assert check("(_) -> { Mock(Error(\"denied\")) }")
     == Ok(platform.Resume(v.error(v.String("denied"))))
-  let assert Ok(platform.Wait(terminals.Browse(Some(box_session.Browser(request))))) =
-    check("(_) -> { Pass(Navigate(\"https://example.com\")) }")
+  let assert Ok(platform.Wait(terminals.SessionCommand(Some(box_session.Browser(
+    request,
+  ))))) = check("(_) -> { Pass(Navigate(\"https://example.com\")) }")
   assert request == v.Tagged("Navigate", v.String("https://example.com"))
   assert check("123")
     == Ok(platform.Resume(v.error(v.String("Browser policy unavailable"))))

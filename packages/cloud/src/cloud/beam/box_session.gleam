@@ -2,11 +2,16 @@
 //// Screen uses the same line protocol and X11 coordinates as the CLI.
 
 import cloud/box/browser.{type Value}
+import cloud/storage/blobs
+import cloud/wasm
 import envoy
 import eyg/interpreter/cast
 import eyg/interpreter/value as v
 import gleam/result
+import touch_grass/process
 import touch_grass/screen
+import touch_grass/wasi_exec
+import unixfs/mfs
 
 pub type Session
 
@@ -31,7 +36,25 @@ pub fn screen(session, command) {
 pub type Request {
   Browser(Value)
   Screen(screen.Command)
+  SpawnWasm(blobs.Store, mfs.Entry, wasi_exec.Input, wasm.Check)
+  Process(process.Request)
 }
+
+@external(erlang, "cloud_session_ffi", "spawn_guest")
+fn spawn_guest(
+  session: Session,
+  executable: String,
+  args: List(String),
+  module: BitArray,
+  respond: fn(BitArray) -> Result(#(BitArray, wasm.Access), String),
+) -> Result(process.Response, String)
+
+@external(erlang, "cloud_session_ffi", "io")
+fn io(
+  session: Session,
+  id: String,
+  action: process.Request,
+) -> Result(process.Response, String)
 
 @external(erlang, "cloud_session_ffi", "browser")
 fn browser(session: Session, command: Value) -> Result(Value, String)
@@ -46,6 +69,25 @@ pub fn with_session(run: fn(fn(Request) -> Result(Value, String)) -> a) -> a {
 
 pub fn send(session, request) {
   case request {
+    SpawnWasm(store, root, input, check) -> {
+      let response = {
+        use #(program, args, respond) <- result.try(wasm.interactive(
+          store,
+          root,
+          input,
+          check,
+        ))
+        spawn_guest(session, program, args, input.module, respond)
+      }
+      Ok(process.encode(response))
+    }
+    Process(action) -> {
+      case action {
+        process.Read(id, ..) | process.Write(id, ..) | process.Stop(id) ->
+          Ok(process.encode(io(session, id, action)))
+        _ -> Error("Only WASI process handles are available")
+      }
+    }
     Browser(command) -> browser(session, command)
     Screen(command) -> Ok(screen.encode(screen(session, command)))
   }

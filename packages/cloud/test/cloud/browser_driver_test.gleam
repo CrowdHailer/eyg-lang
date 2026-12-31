@@ -35,15 +35,19 @@ pub fn host_operations_are_private_test() {
   list.each(
     [
       "Spawn",
-      "ProcessRead",
-      "ProcessWrite",
-      "ProcessStop",
+      "DiscardTemporaryDirectory",
       "TemporaryDirectory",
     ],
     fn(name) {
       assert !list.any(effects.all(), fn(effect) { effect.name == name })
     },
   )
+  // Public Process* effects address guest handles only. The trusted
+  // evaluator never exposes its CDP process to the box.
+  list.each(["ProcessRead", "ProcessWrite", "ProcessStop"], fn(name) {
+    assert evaluate("(_) -> { perform " <> name <> "({}) }")
+      == Error("Unhandled browser driver effect " <> name)
+  })
   assert !list.any(effects.all(), fn(effect) { effect.name == "BrowserFile" })
 }
 

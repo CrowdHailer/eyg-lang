@@ -17,7 +17,7 @@ box directory. Supply the program bytes in `module`, for example with a policy-a
 Cloud checks file operations as they happen. The command can handle a
 denial (`EACCES`) and continue. Approved changes become visible to the box
 on normal exit, including a nonzero exit. A trap or exhausted fuel discards
-them.
+them. Interactive guests keep their changes in a private snapshot.
 
 ### Terminals
 

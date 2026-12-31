@@ -252,7 +252,7 @@ launcher with `Spawn` and keeps its own policy gate. Cloud has no host shell.
 
 Use `SpawnWasm` for a process that must stay alive across effects. Copy
 the [interactive echo fixture](../packages/wasi_runner/fixtures/interactive.wasm)
-to `interactive.wasm` beside your script. Create the `work` directory.
+to `interactive.wasm` beside your script or in your box. Create the `work` directory.
 
 ```eyg
 let check = match {
@@ -277,10 +277,17 @@ The runner is ready before spawn returns. Read stdout on descriptor 1 or
 stderr on 2. Reads consume the delimiter and return the preceding bytes.
 Write an empty binary to stdin to send EOF. Stop releases the handle.
 Handles expire with the execution session, including on halt or error.
+Cloud allows four handles per session and limits each read to 12 seconds.
 The module's fuel and output budgets apply across its entire lifetime.
 
 `SpawnWasm` and `SpawnWindow` each receive a private filesystem snapshot.
 Their writes disappear when the guest ends. Use `WasiExec` to keep changes.
+
+In Cloud the process gates are `spawn_wasm`, `process_read`, `process_write`
+and `process_stop`. The `wasi_exec` gate must also approve the module, arguments
+and directory with empty initial stdin. The mounted files still pass read
+checks. Cloud process handles cannot launch native commands or address
+another session's pipes.
 
 ## Guest windows
 

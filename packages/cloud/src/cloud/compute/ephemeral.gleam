@@ -3,6 +3,8 @@
 ////
 //// What do we do to show the break 
 
+import cloud/beam/box_session
+
 import cloud/compute/box
 import cloud/compute/execute
 import cloud/compute/platform
@@ -383,6 +385,28 @@ pub fn loop(return, context: Context, segment: Segment) -> Step {
                   |> loop(context, segment)
                 }
                 platform.Wait(action) -> Waiting(action, env, k)
+                platform.SpawnWasm(input) -> {
+                  case box.head(context.storage, context.box_id) {
+                    Ok(#(_, _, root)) -> {
+                      let check = platform.check_file(context.policy, meta)
+                      let request =
+                        box_session.SpawnWasm(
+                          context.storage.blobs,
+                          root,
+                          input,
+                          check,
+                        )
+                      Waiting(terminals.SessionCommand(Some(request)), env, k)
+                    }
+                    Error(reason) ->
+                      block.resume(
+                        v.error(v.String(box.describe(reason))),
+                        env,
+                        k,
+                      )
+                      |> loop(context, segment)
+                  }
+                }
                 platform.WasiExec(input) ->
                   run_module(context, input, meta)
                   |> wasi_exec.encode

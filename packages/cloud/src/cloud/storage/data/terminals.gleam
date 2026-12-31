@@ -60,7 +60,7 @@ pub type Receipt {
   Fetched(Result(response.Response(BitArray), String))
   Slept
   // Never persist page content, screenshots or credentials as receipts.
-  Browsed(Result(browser.Value, String))
+  SessionResult(Result(browser.Value, String))
 }
 
 pub fn event_kind(event: Event) {
@@ -106,7 +106,7 @@ fn receipt_to_json(receipt: Receipt) -> json.Json {
       json.object([#("key", json.string(key)), #("data", json.object(rest))])
     })
     Slept -> #("slept", json.object([]))
-    Browsed(_) -> #("browsed", json.object([]))
+    SessionResult(_) -> #("session_result", json.object([]))
   }
   json.object([#("key", json.string(key)), #("data", data)])
 }
@@ -118,7 +118,8 @@ fn receipt_decoder() -> decode.Decoder(Receipt) {
     case key {
       "fetched" -> decode.map(fetch_result_decoder(), Fetched)
       "slept" -> decode.success(Slept)
-      "browsed" -> decode.success(Browsed(Error("Browser session closed")))
+      "browsed" | "session_result" ->
+        decode.success(SessionResult(Error("Box session closed")))
       _ -> decode.failure(Slept, "receipt key")
     },
     decode.success,
@@ -154,13 +155,13 @@ pub type Action {
   Fetch(request: request.Request(BitArray))
   Sleep(milliseconds: Int)
   // Only the live task has the request. A replay must never repeat a click.
-  Browse(request: Option(box_session.Request))
+  SessionCommand(request: Option(box_session.Request))
 }
 
 pub fn next_to_json(next: Next) {
   let #(key, rest) = case next {
     Pending(Fetch(..)) -> #("fetch", [])
-    Pending(Browse(_)) -> #("browser", [])
+    Pending(SessionCommand(_)) -> #("session", [])
     Pending(Sleep(milliseconds)) -> #("sleep", [
       #("milliseconds", json.int(milliseconds)),
     ])
@@ -181,7 +182,7 @@ fn next_decoder() {
     "data",
     {
       case key {
-        "browser" -> decode.success(Pending(Browse(None)))
+        "browser" | "session" -> decode.success(Pending(SessionCommand(None)))
         "fetch" ->
           decode.success(
             // The dummy request is built because it should always return with a network error and so is not needed.

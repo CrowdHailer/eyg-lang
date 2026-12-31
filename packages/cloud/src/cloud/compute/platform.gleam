@@ -50,6 +50,7 @@ pub type Effect {
   Secret(name: String)
   // Run a WebAssembly module against the box file system, see `cloud/wasm`.
   WasiExec(wasi_exec.Input)
+  SpawnWasm(wasi_exec.Input)
   Unimplemented
 }
 
@@ -64,12 +65,25 @@ pub fn prepare_effect(
     Result(Effect, state.Reason(source.Location)),
 ) -> Result(Effect, state.Reason(source.Location)) {
   case policy.decide_host(policy, label, input, location, "/") {
-    evaluation.Done(policy.Perform(_, input)) -> dispatch(input)
+    evaluation.Done(policy.Perform(_, input)) -> {
+      use action <- result.map(dispatch(input))
+      case action {
+        SpawnWasm(guest) -> approved_spawn(policy, guest, location)
+        _ -> action
+      }
+    }
     evaluation.Done(policy.Resume(value)) -> Ok(Resume(value))
     evaluation.Done(policy.Unavailable) ->
       Error(break.UnhandledEffect(label, input))
     evaluation.Done(policy.Failed(#(reason, _, _, _)))
     | evaluation.Conclude(#(reason, _, _, _), _) -> Error(reason)
+  }
+}
+
+pub fn approved_spawn(gates, guest, location) {
+  case effects.authorize_spawn(gates, guest, location) {
+    Ok(Nil) -> SpawnWasm(guest)
+    Error(reason) -> Resume(v.error(v.String(reason)))
   }
 }
 
@@ -93,7 +107,10 @@ pub fn check_file(
 pub fn perform(effect: effects.Effect, from) {
   case effect {
     // Handled by resources.dispatch.
-    effects.Browser(_) | effects.Screen(_) -> Unimplemented
+    effects.Browser(_)
+    | effects.Screen(_)
+    | effects.Process(_)
+    | effects.SpawnWasm(_) -> Unimplemented
     effects.WasiExec(input) ->
       case resolve_from(from, input.directory) {
         Ok(path) ->
