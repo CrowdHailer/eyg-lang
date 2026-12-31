@@ -1,61 +1,189 @@
-# Run a WebAssembly command from the EYG CLI
+# Run a WebAssembly command from an EYG script
 
-`WasiExec` runs a WASI Preview 1 command and waits for it to finish.
-Pass the WebAssembly program as a `Binary` in `module`, a working directory, a list of string
-arguments and binary stdin. The command sees the directory as `/`.
+`WasiExec` waits for a WASI command to finish. Give it a directory and it
+can work on the files inside. Start with a Rust command that writes `hello.txt`.
+The CLI writes the file before control returns to the Rust program.
 
-## Compile a Gleam program
+## Prepare the CLI
 
-The [EYG example](../packages/wasm_gleam_compiler/examples/compile.eyg)
-runs the WASI build of Gleam twice. It formats a copy of a
-[two-module project](../packages/wasm_gleam_compiler/examples/hello/src/),
-then compiles it to JavaScript. Both commands use the same directory.
-
-Install Rust through rustup, Gleam, Bun, Clang with WebAssembly support
-and LLVM tools including `llvm-ar`. Run from the repository root.
+With Rust installed through rustup, Gleam and Bun, run these commands
+from the repository root. The last two commands prepare the example directory.
 
 ```sh
 cargo install --locked --path packages/wasi_runner
 packages/gleam_cli/bin/compile
 export PATH="$PWD/packages/gleam_cli/dist:$PATH"
-cd packages/wasm_gleam_compiler
-./build.sh
-cp target/wasm32-wasip1/release/gleam.wasm target/
-cp -R examples/hello examples/compile.eyg target/
-eyg run target/compile.eyg
-bun -p "(await import('./target/hello/build/main.mjs')).main()"
+rustup target add wasm32-wasip1
+cd examples/wasi/hello
+mkdir -p work
 ```
 
-The script reads `gleam.wasm` once and passes the bytes to both calls.
-The paths are relative to the script. The guest only sees the `hello` directory.
-The read limit is one byte over 32 MiB so oversized programs are rejected
-instead of silently truncated.
+## Write a file in Rust
 
-```eyg
-match perform ReadFile({path: "gleam.wasm", offset: 0, limit: 33554433}) {
-  Ok(module) -> {
-    perform WasiExec({
-      module, arguments: ["format"], directory: "hello", stdin: !string_to_binary("")
-    })
-  }
-  Error(reason) -> { Error(reason) }
+The whole command is [hello.rs](../examples/wasi/hello/hello.rs).
+
+```rust
+fn main() -> std::io::Result<()> {
+    std::fs::write("hello.txt", "hello\n")
 }
 ```
 
-The script prints the formatted source and generated JavaScript.
-Bun runs the generated module and prints `Hello, EYG!`.
+Compile it for WASI Preview 1.
 
-## Results and file access
+```sh
+rustc --target wasm32-wasip1 -O hello.rs -o hello.wasm
+```
 
-A normal exit returns `Ok({exit: Int, stdout: Binary, stderr: Binary})`,
-including when the exit code is nonzero. A trap, invalid module or
-exhausted fuel returns `Error(reason)`.
+The caller supplies the complete WebAssembly program as a `Binary`.
+The script below reads it from disk. If you already have the bytes, pass
+them directly. The read limit is one byte over the 32 MiB maximum so an
+oversized file is rejected even if its first 32 MiB form a valid module.
 
-The CLI performs each file operation before returning its result to the
-guest. The guest can handle a failed operation and continue. Completed
-changes remain on disk even if the guest later traps or runs out of fuel.
+## Write the EYG script
 
-Use a dedicated directory of regular files without symlinks or hard links.
-The guest has no sockets or environment variables. See the
-[runner limits](../packages/wasi_runner/README.md) for fuel, memory,
-file growth and output.
+Save this as [hello.eyg](../examples/wasi/hello/hello.eyg). The CLI calls
+the [`script` function](writing_scripts.md) at the bottom with the command
+line arguments. The first two identify the module and the working directory.
+`WasiExec` passes the remaining arguments to the module with empty standard
+input.
+
+```eyg
+let argument = (args) -> {
+  match !list_pop(args) {
+    Ok(item) -> { item }
+    Error(_) -> { !never(perform Abort("Usage: eyg script hello.eyg MODULE.wasm DIRECTORY [ARGS...]")) }
+  }
+}
+
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort("Expected UTF-8 output")) }
+  }
+}
+
+let run = (args) -> {
+  let {head: path, tail: rest} = argument(args)
+  let module = match perform ReadFile({path, offset: 0, limit: 33554433}) {
+    Ok(bytes) -> { bytes }
+    Error(reason) -> { !never(perform Abort(reason)) }
+  }
+  let {head: directory, tail: arguments} = argument(rest)
+  match perform WasiExec({module, directory, arguments, stdin: !string_to_binary("")}) {
+    Error(reason) -> { !never(perform Abort(reason)) }
+    Ok({stdout, stderr, exit}) -> {
+      let _ = perform StandardOut(text(stdout))
+      let _ = perform StandardError(text(stderr))
+      exit
+    }
+  }
+}
+
+{script: (args) -> {
+  handle Abort((reason, _) -> {
+    let _ = perform StandardError(!string_append(reason, "\n"))
+    1
+  }, (_) -> { run(args) })
+}}
+```
+
+The script's `text` helper decodes the captured bytes as UTF-8. A nonzero
+exit still returns `Ok` and the script forwards that status. If the module
+traps, the script prints the error and returns 1.
+
+```sh
+eyg check hello.eyg
+eyg script hello.eyg hello.wasm work
+cat work/hello.txt
+```
+
+You should see `hello`. The CLI resolves `work` relative to the script.
+The command sees that directory as `/`, so its `hello.txt` appears at
+`work/hello.txt`. Running it again replaces that file.
+
+## Compile a Gleam program
+
+Use the same `hello.eyg` script to run a larger command. The
+[WASI compiler](../packages/wasm_gleam_compiler/) packages Gleam 1.19.2's
+compiler and formatter for WASI Preview 1. It reads a project's `src`
+directory and writes generated modules to `build`. It cannot fetch
+dependencies, so the [example project](../packages/wasm_gleam_compiler/examples/hello/src/)
+uses just two local modules.
+
+```gleam
+import hello/greet
+
+pub fn main() {
+  greet.hello("EYG")
+}
+```
+
+Return to the repository root with `cd ../../..` if you followed the examples
+above. The compiler build needs rustup, Cargo, Clang with WebAssembly support
+and `llvm-ar` on your PATH. On Debian the last two come from the `clang`
+and `llvm` packages. Build the compiler once, then pass its file path, the project
+directory and the compiler arguments to EYG.
+
+```sh
+tool=packages/wasm_gleam_compiler
+"$tool/build.sh"
+compiler="$PWD/$tool/target/wasm32-wasip1/release/gleam.wasm"
+eyg script examples/wasi/hello/hello.eyg "$compiler" "$PWD/$tool/examples/hello" compile javascript
+```
+
+When `WasiExec` returns, the JavaScript is ready. Run the generated
+`main` function with Bun.
+
+```sh
+bun -p "(await import('./$tool/examples/hello/build/main.mjs')).main()"
+```
+
+Expected output is `Hello, EYG, from Gleam compiled inside a box`.
+
+## Check the exit status and output
+
+The included echo command writes a file and exits with status 3. From the
+repository root run
+
+```sh
+mkdir -p work
+cp packages/wasi_runner/fixtures/echo.wasm work/
+```
+
+Save this as `echo.eyg` in the repository root and run `eyg run echo.eyg`.
+
+```eyg
+let result = match perform ReadFile({path: "work/echo.wasm", offset: 0, limit: 33554433}) {
+  Ok(module) -> {
+    perform WasiExec({module, arguments: [], directory: "work", stdin: !string_to_binary("hello")})
+  }
+  Error(reason) -> { Error(reason) }
+}
+match result {
+  Ok(output) -> { perform StandardOut(!int_to_string(output.exit)) }
+  Error(reason) -> { perform StandardError(reason) }
+}
+```
+
+This fixture echoes up to 64 bytes to `output.stdout`, writes `work/out.txt`
+and deliberately exits with status 3. The result is
+`Ok({exit: Int, stdout: Binary, stderr: Binary})` even on a nonzero exit.
+A trap, invalid module or exhausted fuel returns `Error(reason)`. A host
+failure may stop the run.
+
+In the CLI each file operation runs directly in the selected directory.
+The command receives the result or a WASI error code at that call.
+If the command later traps or runs out of fuel, earlier changes remain
+on disk. This includes creating or truncating a file when opening it.
+
+## What the guest receives
+
+- Argument zero is `main`. Arguments
+  are literal strings. No shell is involved.
+- Only the selected directory appears at `/`. The CLI resolves relative
+  paths from the source. Use a dedicated directory of regular files
+  without symlinks or hard links.
+- There are no guest sockets, host paths, environment variables or display.
+  Clock values are zero. Random bytes repeat and are unsuitable for secrets.
+- The CLI applies [runner limits](../packages/wasi_runner/README.md)
+  on fuel, memory, file growth and output.

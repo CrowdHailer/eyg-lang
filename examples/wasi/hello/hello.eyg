@@ -1,0 +1,37 @@
+let argument = (args) -> {
+  match !list_pop(args) {
+    Ok(item) -> { item }
+    Error(_) -> { !never(perform Abort("Usage: eyg script hello.eyg MODULE.wasm DIRECTORY [ARGS...]")) }
+  }
+}
+
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(value) -> { value }
+    Error(_) -> { !never(perform Abort("Expected UTF-8 output")) }
+  }
+}
+
+let run = (args) -> {
+  let {head: path, tail: rest} = argument(args)
+  let module = match perform ReadFile({path, offset: 0, limit: 33554433}) {
+    Ok(bytes) -> { bytes }
+    Error(reason) -> { !never(perform Abort(reason)) }
+  }
+  let {head: directory, tail: arguments} = argument(rest)
+  match perform WasiExec({module, directory, arguments, stdin: !string_to_binary("")}) {
+    Error(reason) -> { !never(perform Abort(reason)) }
+    Ok({stdout, stderr, exit}) -> {
+      let _ = perform StandardOut(text(stdout))
+      let _ = perform StandardError(text(stderr))
+      exit
+    }
+  }
+}
+
+{script: (args) -> {
+  handle Abort((reason, _) -> {
+    let _ = perform StandardError(!string_append(reason, "\n"))
+    1
+  }, (_) -> { run(args) })
+}}

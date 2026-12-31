@@ -5,8 +5,31 @@ compile it to JavaScript and print the source and generated module. The WASI com
 wraps Gleam v1.19.2's `gleam-core` and `gleam-format` libraries.
 
 [Compile and run the example from the CLI](../../guides/wasi_exec.md#compile-a-gleam-program)
-using the bytes of your local build. The script formats files
-in place, so the guide runs it on a copy of the project.
+using your local compiler build. The steps below also format the source
+and print the generated module.
+
+## Run locally
+
+Install [eyg-wasi-run](../wasi_runner/) and use a CLI with `WasiExec`.
+Install rustup, Clang with WebAssembly support and LLVM tools (`llvm-ar`).
+From `packages/wasm_gleam_compiler`, run
+
+```sh
+./build.sh
+cp target/wasm32-wasip1/release/gleam.wasm target/
+```
+
+The build pins the Rust toolchain and dependencies and remaps host paths.
+
+Formatting rewrites files in place. Run the example on a copy to preserve the original.
+
+```sh
+cp -R examples/hello examples/compile.eyg target/
+eyg run target/compile.eyg
+```
+
+The guest sees the script's sibling `hello` directory as `/`. Output appears in
+`target/hello/build`, including `gleam_prelude.mjs` for JavaScript.
 
 ## Commands
 
