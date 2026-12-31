@@ -88,7 +88,7 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 
 #### Agent roles
 
-`/role` lists `~/.config/eyg/policies/<name>.eyg` files. Each returns `{colour, policy}`.
+`/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
 To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [role](../overlay/README.md#configuration).
 Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
 

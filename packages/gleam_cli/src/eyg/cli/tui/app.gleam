@@ -347,13 +347,7 @@ fn pick_provider(app: App) {
   let directory = providers.directory(app.dirs)
   case providers.list(directory), app.agent {
     Error(reason), _ -> provider_error(app, reason)
-    Ok([]), _ ->
-      provider_error(
-        app,
-        "No providers. Create "
-          <> directory
-          <> "/local.json, then use /provider.\n{\"provider\":\"ollama\",\"origin\":\"http://localhost:11434\",\"model\":\"llama3.2\"}",
-      )
+    Ok([]), _ -> provider_error(app, "No providers.")
     Ok([name]), Waiting(..) -> select_provider(app, name)
     Ok(names), _ ->
       picker(

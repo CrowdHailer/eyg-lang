@@ -32,7 +32,7 @@ Starting a shell with `eyg tui` or `eyg chat` will default to the `user` role.
 
 The chat welcome message warns when the agent has unrestricted access.
 
-Roles are defined in `~/.config/eyg/policies/<name>.eyg`, alongside provider configuration.
+Roles are defined in `~/.config/eyg/roles/<name>.eyg`, alongside provider configuration.
 Each file returns `{colour, policy}`. The filename gives the role its name. A role can import shared policy modules.
 Its rules are fixed: role construction cannot perform effects, including `CWD`.
 

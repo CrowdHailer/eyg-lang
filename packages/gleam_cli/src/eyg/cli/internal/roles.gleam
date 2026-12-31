@@ -28,7 +28,7 @@ pub fn name(role: Option(Role)) -> String {
 }
 
 pub fn directory(dirs: os.Directories) {
-  path.join(dirs.config_dir, "eyg/policies")
+  path.join(dirs.config_dir, "eyg/roles")
 }
 
 pub fn list(directory: String) -> Result(List(String), String) {
