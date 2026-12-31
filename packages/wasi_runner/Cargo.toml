@@ -6,6 +6,7 @@ description = "Run WASI commands in a local directory."
 publish = false
 
 [dependencies]
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
 anyhow = "1"
 
 [target.'cfg(unix)'.dependencies]
