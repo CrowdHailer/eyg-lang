@@ -32,6 +32,7 @@ import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
 import touch_grass/visit
+import touch_grass/wasi_exec
 
 pub fn abort() -> Interface(String, a) {
   Interface(abort.label, abort.lift(), abort.lower(), abort.decode)
@@ -150,6 +151,15 @@ pub fn prompt() -> Interface(String, a) {
 
 pub fn random() -> Interface(Int, a) {
   Interface(random.label, random.lift(), random.lower(), random.decode)
+}
+
+pub fn wasi_exec() -> Interface(wasi_exec.Input, a) {
+  Interface(
+    wasi_exec.label,
+    wasi_exec.lift(),
+    wasi_exec.lower(),
+    wasi_exec.decode,
+  )
 }
 
 pub fn read_directory() -> Interface(String, a) {
