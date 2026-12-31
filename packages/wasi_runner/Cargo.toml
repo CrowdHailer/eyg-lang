@@ -1,0 +1,15 @@
+[package]
+name = "eyg-wasi-run"
+version = "0.1.0"
+edition = "2024"
+description = "Run WASI commands in a local directory."
+publish = false
+
+[dependencies]
+anyhow = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
