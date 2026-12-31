@@ -1,23 +1,27 @@
 //! Foreground CLI commands work on the mounted directory as each syscall runs.
 //! Keep open files by descriptor so rename and unlink preserve their identity.
 
-use crate::fs::{Open, Outcome, Stat, errno};
+use crate::channel::Channel;
+use crate::fs::{Listing, Open, Outcome, Stat, Volume, errno};
 use crate::local::Local;
 use std::fs::File;
 #[cfg(unix)]
 use std::os::unix::fs::{FileExt, MetadataExt};
 #[cfg(windows)]
 use std::os::windows::fs::FileExt;
+use std::rc::Rc;
 
 pub struct Native {
     mount: Local,
+    channel: Channel,
     remaining: u64,
 }
 
 impl Native {
-    pub fn new(mount: Local, max_write: u64) -> Self {
+    pub fn new(channel: Channel, mount: Local, max_write: u64) -> Self {
         Self {
             mount,
+            channel,
             remaining: max_write,
         }
     }
@@ -35,18 +39,24 @@ fn entry_cost(path: &[String]) -> u64 {
     64 + path.last().map_or(0, |s| s.len() as u64)
 }
 
-impl Native {
-    pub fn stat(&mut self, path: &[String]) -> Outcome<Stat> {
+impl Volume for Native {
+    type File = Rc<File>;
+
+    fn channel(&mut self) -> &mut Channel {
+        &mut self.channel
+    }
+
+    fn stat(&mut self, path: &[String]) -> Outcome<Stat> {
         self.mount.stat(path)
     }
 
     #[cfg(windows)]
-    pub fn file_stat(&self, file: &File) -> Outcome<Stat> {
+    fn file_stat(&self, file: &Self::File) -> Outcome<Stat> {
         crate::local::file_stat(file)
     }
 
     #[cfg(unix)]
-    pub fn file_stat(&self, file: &File) -> Outcome<Stat> {
+    fn file_stat(&self, file: &Self::File) -> Outcome<Stat> {
         let meta = file.metadata()?;
         // An unlinked open file has no names. Additional links are forbidden.
         if meta.nlink() > 1 {
@@ -59,20 +69,20 @@ impl Native {
         })
     }
 
-    pub fn open(&mut self, path: &[String], options: Open) -> Outcome<Option<File>> {
+    fn open(&mut self, path: &[String], options: Open) -> Outcome<Option<Self::File>> {
         let cost = entry_cost(path);
         let (file, created) = self.mount.open(path, options, cost <= self.remaining)?;
         if created {
             self.remaining -= cost;
         }
-        Ok(file)
+        Ok(file.map(Rc::new))
     }
 
-    pub fn entries(&mut self, path: &[String]) -> Outcome<Vec<(String, u64, bool)>> {
+    fn entries(&mut self, path: &[String]) -> Outcome<Listing> {
         self.mount.entries(path)
     }
 
-    pub fn mkdir(&mut self, path: &[String]) -> Outcome<()> {
+    fn mkdir(&mut self, path: &[String]) -> Outcome<()> {
         let cost = entry_cost(path);
         self.check_growth(cost)?;
         self.mount.mkdir(path)?;
@@ -80,11 +90,11 @@ impl Native {
         Ok(())
     }
 
-    pub fn remove(&mut self, path: &[String], directory: bool) -> Outcome<()> {
+    fn remove(&mut self, path: &[String], directory: bool) -> Outcome<()> {
         self.mount.remove(path, directory)
     }
 
-    pub fn rename(&mut self, from: &[String], to: &[String]) -> Outcome<()> {
+    fn rename(&mut self, from: &[String], to: &[String]) -> Outcome<()> {
         let cost = if from == to { 0 } else { entry_cost(to) };
         self.check_growth(cost)?;
         self.mount.rename(from, to)?;
@@ -92,7 +102,13 @@ impl Native {
         Ok(())
     }
 
-    pub fn read(&mut self, file: &File, offset: u64, len: usize) -> Outcome<Vec<u8>> {
+    fn read(
+        &mut self,
+        _: Option<&[String]>,
+        file: &Self::File,
+        offset: u64,
+        len: usize,
+    ) -> Outcome<Vec<u8>> {
         let size = self.file_stat(file)?.size;
         let available = size.saturating_sub(offset).min(32 * 1024 * 1024);
         let mut bytes = vec![0; len.min(available as usize)];
@@ -106,9 +122,10 @@ impl Native {
         Ok(bytes)
     }
 
-    pub fn write(
+    fn write(
         &mut self,
-        file: &File,
+        _: Option<&[String]>,
+        file: &Self::File,
         offset: Option<u64>,
         data: &[u8],
     ) -> Outcome<(usize, u64)> {
@@ -130,7 +147,7 @@ impl Native {
         Ok((written, position))
     }
 
-    pub fn resize(&mut self, file: &File, size: u64) -> Outcome<()> {
+    fn resize(&mut self, _: Option<&[String]>, file: &Self::File, size: u64) -> Outcome<()> {
         let growth = size.saturating_sub(self.file_stat(file)?.size);
         self.check_growth(growth)?;
         file.set_len(size)?;
@@ -138,7 +155,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn sync(&mut self, file: &File, data_only: bool) -> Outcome<()> {
+    fn sync(&mut self, file: &Self::File, data_only: bool) -> Outcome<()> {
         self.file_stat(file)?;
         if data_only {
             file.sync_data()?;
@@ -166,7 +183,7 @@ mod tests {
         fs::create_dir(&base).unwrap();
         fs::create_dir(&dir).unwrap();
         let mount = Local::new(dir.to_str().unwrap()).unwrap();
-        let mut volume = Native::new(mount, 1024);
+        let mut volume = Native::new(Channel::new(), mount, 1024);
         test(&mut volume, &dir);
         fs::remove_dir_all(base).unwrap();
     }
@@ -208,14 +225,17 @@ mod tests {
         mounted("handles", |v, dir| {
             let path = ["file".into()];
             let file = v.open(&path, create()).unwrap().unwrap();
-            v.write(&file, None, b"old").unwrap();
+            v.write(Some(&path), &file, None, b"old").unwrap();
             fs::hard_link(dir.join("file"), dir.join("alias")).unwrap();
-            assert!(matches!(v.resize(&file, 0), Err(Fail(errno::ACCES))));
+            assert!(matches!(
+                v.resize(Some(&path), &file, 0),
+                Err(Fail::Errno(errno::ACCES))
+            ));
             fs::remove_file(dir.join("alias")).unwrap();
             v.remove(&path, false).unwrap();
             fs::write(dir.join("file"), "new").unwrap();
-            v.write(&file, None, b"!").unwrap();
-            assert_eq!(v.read(&file, 0, 4).unwrap(), b"old!");
+            v.write(None, &file, None, b"!").unwrap();
+            assert_eq!(v.read(None, &file, 0, 4).unwrap(), b"old!");
             assert_eq!(fs::read(dir.join("file")).unwrap(), b"new");
         });
     }
@@ -229,18 +249,21 @@ mod tests {
             let left = v.remaining;
             assert!(matches!(
                 v.remove(&["d".into()], true),
-                Err(Fail(errno::NOTEMPTY))
+                Err(Fail::Errno(errno::NOTEMPTY))
             ));
-            assert!(matches!(v.resize(&file, left + 1), Err(Fail(errno::NOSPC))));
-            v.write(&file, Some(left + 1), b"").unwrap();
+            assert!(matches!(
+                v.resize(Some(&path), &file, left + 1),
+                Err(Fail::Errno(errno::NOSPC))
+            ));
+            v.write(Some(&path), &file, Some(left + 1), b"").unwrap();
             assert_eq!(v.remaining, left);
             assert_eq!(fs::metadata(dir.join("d/file")).unwrap().len(), 0);
-            v.resize(&file, left).unwrap();
+            v.resize(Some(&path), &file, left).unwrap();
             assert_eq!(v.remaining, 0);
-            v.write(&file, Some(0), b"x").unwrap();
+            v.write(Some(&path), &file, Some(0), b"x").unwrap();
             assert!(matches!(
-                v.write(&file, None, b"x"),
-                Err(Fail(errno::NOSPC))
+                v.write(Some(&path), &file, None, b"x"),
+                Err(Fail::Errno(errno::NOSPC))
             ));
         });
     }

@@ -2,14 +2,16 @@
 name = "eyg-wasi-run"
 version = "0.1.0"
 edition = "2024"
-description = "Run WASI commands in a local directory."
+description = "Run WASI commands in a local directory or an EYG Cloud box."
 publish = false
 
 [dependencies]
 wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
 anyhow = "1"
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rustix = { version = "1.1", features = ["fs"] }
 
 [target."cfg(windows)".dependencies]

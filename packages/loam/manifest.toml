@@ -55,6 +55,7 @@ packages = [
   { name = "tom", version = "2.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time"], otp_app = "tom", source = "hex", outer_checksum = "DCF04CB7AB35D58CFC598C66EA2E1816D160759802C89B2BA6238780D59BC256" },
   { name = "touch_grass", version = "0.4.4", build_tools = ["gleam"], requirements = ["eyg_analysis", "eyg_interpreter", "eyg_ir", "eyg_parser", "filepath", "gleam_http", "gleam_json", "gleam_stdlib", "gleam_time", "julienne", "multiformats", "ogre"], source = "local", path = "../touch_grass" },
   { name = "trie_again", version = "1.1.4", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "trie_again", source = "hex", outer_checksum = "E3BD66B4E126EF567EA8C4944EAB216413392ADF6C16C36047AF79EE5EF13466" },
+  { name = "unixfs", version = "0.1.0", build_tools = ["gleam"], requirements = ["eyg_analysis", "eyg_hub", "eyg_ir", "eyg_parser", "gleam_crypto", "gleam_stdlib", "gleam_x", "multiformats", "simplifile"], source = "local", path = "../unixfs" },
   { name = "untethered", version = "0.0.0", build_tools = ["gleam"], requirements = ["dag_json", "gleam_http", "gleam_json", "gleam_stdlib", "multiformats", "ogre"], source = "local", path = "../untethered" },
 ]
 
@@ -83,4 +84,5 @@ ogre = { version = ">= 1.1.0 and < 2.0.0" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }
 simplifile = { version = ">= 2.7.0 and < 3.0.0" }
 touch_grass = { path = "../touch_grass" }
+unixfs = { path = "../unixfs" }
 untethered = { path = "../untethered" }

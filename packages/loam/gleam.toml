@@ -31,6 +31,7 @@ shellout = ">= 1.8.0 and < 2.0.0"
 simplifile = ">= 2.7.0 and < 3.0.0"
 touch_grass = { path = "../touch_grass" }
 untethered = { path = "../untethered" }
+unixfs = { path = "../unixfs" }
 
 [dev_dependencies]
 birdie = ">= 2.0.0 and < 3.0.0"

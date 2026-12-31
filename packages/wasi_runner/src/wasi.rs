@@ -1,14 +1,24 @@
 //! WASI Preview 1 imports. Each filesystem operation completes on the
 //! selected volume before returning a result or an errno to the guest.
-use crate::fs::{self, Fail, Open, Outcome, Stat, errno};
-use crate::native::Native;
+use crate::fs::{self, Fail, Open, Outcome, Stat, Volume, errno};
 use std::collections::BTreeMap;
-use std::fs::File;
 use wasmi::{Caller, Error, Linker, StoreLimits};
 
 const MODULE: &str = "wasi_snapshot_preview1";
 
-enum Fd {
+/// The host failed, the run has no answer.
+#[derive(Debug)]
+pub struct HostFailure(pub String);
+
+impl std::fmt::Display for HostFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl wasmi::errors::HostError for HostFailure {}
+
+enum Fd<T> {
     Stdin,
     Stdout,
     Stderr,
@@ -17,7 +27,8 @@ enum Fd {
         preopen: bool,
     },
     File {
-        node: File,
+        path: Option<Vec<String>>,
+        node: T,
         at: u64,
         append: bool,
         read: bool,
@@ -25,30 +36,31 @@ enum Fd {
     },
 }
 
-pub struct State {
-    fs: Native,
-    fds: BTreeMap<u32, Fd>,
-    args: Vec<String>,
-    stdin: Vec<u8>,
-    stdin_at: usize,
+pub struct State<B: Volume> {
+    pub fs: B,
+    fds: BTreeMap<u32, Fd<B::File>>,
+    pub args: Vec<String>,
+    pub stdin: Vec<u8>,
+    pub stdin_at: usize,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     output_left: [usize; 2],
-    random: u64,
+    interactive: bool,
+    /// Start sections run before the host receives a usable process handle.
+    pub ready: bool,
+    eof: bool,
+    pub random: u64,
     pub limits: StoreLimits,
 }
 
-fn descriptor(fds: &mut BTreeMap<u32, Fd>, fd: i32) -> Outcome<&mut Fd> {
-    fds.get_mut(&(fd as u32)).ok_or(errno::BADF.into())
-}
-
-impl State {
+impl<B: Volume> State<B> {
     pub fn new(
-        fs: Native,
+        fs: B,
         args: Vec<String>,
         stdin: Vec<u8>,
         max_output: usize,
         limits: StoreLimits,
+        interactive: bool,
     ) -> Self {
         let mut fds = BTreeMap::new();
         fds.insert(0, Fd::Stdin);
@@ -70,21 +82,30 @@ impl State {
             stdout: Vec::new(),
             stderr: Vec::new(),
             output_left: [max_output; 2],
+            interactive,
+            ready: !interactive,
+            eof: !interactive,
             random: RANDOM_SEED,
             limits,
         }
     }
 
-    fn insert_fd(&mut self, fd: Fd) -> u32 {
+    fn insert_fd(&mut self, fd: Fd<B::File>) -> u32 {
         // The lowest free number, as POSIX does.
         let number = (0..).find(|n| !self.fds.contains_key(n)).unwrap();
         self.fds.insert(number, fd);
         number
     }
 
+    fn fd(&mut self, fd: i32) -> Outcome<&mut Fd<B::File>> {
+        self.fds
+            .get_mut(&(fd as u32))
+            .ok_or(Fail::Errno(errno::BADF))
+    }
+
     /// The path of a directory descriptor, that paths in calls are relative to.
     fn base(&mut self, fd: i32) -> Outcome<Vec<String>> {
-        match descriptor(&mut self.fds, fd)? {
+        match self.fd(fd)? {
             Fd::Directory { path, .. } => path.clone().ok_or(errno::BADF.into()),
             Fd::File { .. } => Err(errno::NOTDIR.into()),
             _ => Err(errno::BADF.into()),
@@ -96,11 +117,11 @@ impl State {
         fs::resolve(&base, bytes(mem, ptr, len)?)
     }
 
-    // Directory-relative calls still need the directory name. Regular
-    // files keep the open OS handle across renames and unlinks.
+    // A writable descriptor follows the opened file. Never authorize or
+    // write through its old name after a rename, unlink or replacement.
     fn moved(&mut self, from: &[String], to: Option<&[String]>) {
         for fd in self.fds.values_mut() {
-            let Fd::Directory { path, .. } = fd else {
+            let (Fd::Directory { path, .. } | Fd::File { path, .. }) = fd else {
                 continue;
             };
             let Some(current) = path else { continue };
@@ -114,15 +135,16 @@ impl State {
 
     fn remove(&mut self, path: &[String], directory: bool) -> Outcome<()> {
         self.fs.remove(path, directory)?;
-        if directory {
-            self.moved(path, None);
-        }
+        self.moved(path, None);
         Ok(())
     }
 
     fn sync(&mut self, fd: i32, data_only: bool) -> Outcome<()> {
-        match descriptor(&mut self.fds, fd)? {
-            Fd::File { node, .. } => self.fs.sync(node, data_only),
+        match self.fd(fd)? {
+            Fd::File { node, .. } => {
+                let file = node.clone();
+                self.fs.sync(&file, data_only)
+            }
             _ => Ok(()),
         }
     }
@@ -146,16 +168,16 @@ fn splitmix64(state: &mut u64) -> u64 {
 
 // --- Guest memory ---
 
-fn range(mem: &[u8], ptr: i32, len: usize) -> Outcome<std::ops::Range<usize>> {
+pub(crate) fn range(mem: &[u8], ptr: i32, len: usize) -> Outcome<std::ops::Range<usize>> {
     let start = ptr as u32 as usize;
-    let end = start.checked_add(len).ok_or(Fail(errno::FAULT))?;
+    let end = start.checked_add(len).ok_or(Fail::Errno(errno::FAULT))?;
     if end > mem.len() {
         return Err(errno::FAULT.into());
     }
     Ok(start..end)
 }
 
-fn bytes(mem: &[u8], ptr: i32, len: i32) -> Outcome<&[u8]> {
+pub(crate) fn bytes(mem: &[u8], ptr: i32, len: i32) -> Outcome<&[u8]> {
     Ok(&mem[range(mem, ptr, len as u32 as usize)?])
 }
 
@@ -240,12 +262,18 @@ fn node_filestat(mem: &mut [u8], ptr: i32, stat: Stat) -> Outcome<()> {
 
 // --- Files ---
 
-fn output(state: &mut State, tag: u8, data: &[u8]) -> Outcome<()> {
+fn output<B: Volume>(state: &mut State<B>, tag: u8, data: &[u8]) -> Outcome<()> {
+    if !state.ready {
+        return Err(errno::BUSY.into());
+    }
+    // Preserve the same output limit across all writes, including live ones.
     let left = &mut state.output_left[usize::from(tag == b'E')];
     let data = &data[..data.len().min(*left)];
     *left -= data.len();
     if !data.is_empty() {
-        if tag == b'O' {
+        if state.interactive {
+            state.fs.channel().send(tag, data).map_err(Fail::Host)?;
+        } else if tag == b'O' {
             state.stdout.extend_from_slice(data);
         } else {
             state.stderr.extend_from_slice(data);
@@ -254,9 +282,9 @@ fn output(state: &mut State, tag: u8, data: &[u8]) -> Outcome<()> {
     Ok(())
 }
 
-fn read(
+fn read<B: Volume>(
     mem: &mut [u8],
-    state: &mut State,
+    state: &mut State<B>,
     fd: i32,
     iovs: i32,
     count: i32,
@@ -267,18 +295,30 @@ fn read(
         range(mem, ptr, len)?;
         wanted = wanted.saturating_add(len).min(mem.len());
     }
-    let data = match (descriptor(&mut state.fds, fd)?, offset) {
+    let data = match (state.fd(fd)?, offset) {
         (Fd::Stdin, None) => {
+            if !state.ready {
+                return Err(errno::BUSY.into());
+            }
+            if wanted > 0 && !state.eof && state.stdin_at == state.stdin.len() {
+                let host = state.fs.channel();
+                host.send(b'S', &[]).map_err(Fail::Host)?;
+                state.stdin = host.stdin().map_err(Fail::Host)?;
+                state.stdin_at = 0;
+                state.eof = state.stdin.is_empty();
+            }
             let start = state.stdin_at.min(state.stdin.len());
             let end = start.saturating_add(wanted).min(state.stdin.len());
             state.stdin_at = end;
             state.stdin[start..end].to_vec()
         }
         (Fd::File { read: false, .. }, _) => return Err(errno::BADF.into()),
-        (Fd::File { node, at, .. }, offset) => {
-            let from = offset.unwrap_or(*at);
-            let data = state.fs.read(node, from, wanted)?;
-            if offset.is_none() {
+        (Fd::File { path, node, at, .. }, offset) => {
+            let (path, node, from) = (path.clone(), node.clone(), offset.unwrap_or(*at));
+            let data = state.fs.read(path.as_deref(), &node, from, wanted)?;
+            if offset.is_none()
+                && let Fd::File { at, .. } = state.fd(fd)?
+            {
                 *at = from + data.len() as u64;
             }
             data
@@ -290,32 +330,39 @@ fn read(
     scatter(mem, iovs, count, &data)
 }
 
-fn write_fd(
+fn write_fd<B: Volume>(
     mem: &[u8],
-    state: &mut State,
+    state: &mut State<B>,
     fd: i32,
     iovs: i32,
     count: i32,
     offset: Option<u64>,
 ) -> Outcome<usize> {
     let data = gather(mem, iovs, count)?;
-    match (descriptor(&mut state.fds, fd)?, offset) {
+    match (state.fd(fd)?, offset) {
         (Fd::Stdout, None) => output(state, b'O', &data)?,
         (Fd::Stderr, None) => output(state, b'E', &data)?,
         (Fd::File { write: false, .. }, _) => return Err(errno::BADF.into()),
         (
             Fd::File {
-                node, at, append, ..
+                path,
+                node,
+                at,
+                append,
+                ..
             },
             offset,
         ) => {
+            let (path, node) = (path.clone(), node.clone());
             let position = match (offset, *append) {
                 (Some(offset), _) => Some(offset),
                 (None, true) => None,
                 (None, false) => Some(*at),
             };
-            let (written, end) = state.fs.write(node, position, &data)?;
-            if offset.is_none() {
+            let (written, end) = state.fs.write(path.as_deref(), &node, position, &data)?;
+            if offset.is_none()
+                && let Fd::File { at, .. } = state.fd(fd)?
+            {
                 *at = end;
             }
             return Ok(written);
@@ -339,8 +386,8 @@ const FD_WRITE: i64 = 1 << 6;
 const FD_FILESTAT_GET: i64 = 1 << 21;
 const FD_FILESTAT_SET_SIZE: i64 = 1 << 22;
 
-fn open(
-    state: &mut State,
+fn open<B: Volume>(
+    state: &mut State<B>,
     path: Vec<String>,
     oflags: i32,
     rights: i64,
@@ -368,6 +415,7 @@ fn open(
             preopen: false,
         },
         Some(node) => Fd::File {
+            path: Some(path),
             node,
             at: 0,
             append: fdflags & FD_APPEND != 0,
@@ -378,9 +426,9 @@ fn open(
     Ok(state.insert_fd(fd))
 }
 
-fn readdir(
+fn readdir<B: Volume>(
     mem: &mut [u8],
-    state: &mut State,
+    state: &mut State<B>,
     fd: i32,
     buf: i32,
     len: i32,
@@ -415,9 +463,9 @@ fn readdir(
 
 // --- Linking ---
 
-fn call(
-    caller: &mut Caller<'_, State>,
-    f: impl FnOnce(&mut [u8], &mut State) -> Outcome<()>,
+pub(crate) fn call<B: Volume>(
+    caller: &mut Caller<'_, State<B>>,
+    f: impl FnOnce(&mut [u8], &mut State<B>) -> Outcome<()>,
 ) -> Result<i32, Error> {
     let memory = caller
         .get_export("memory")
@@ -426,13 +474,14 @@ fn call(
     let (mem, state) = memory.data_and_store_mut(caller);
     match f(mem, state) {
         Ok(()) => Ok(0),
-        Err(Fail(errno)) => Ok(errno as i32),
+        Err(Fail::Errno(errno)) => Ok(errno as i32),
+        Err(Fail::Host(error)) => Err(Error::host(HostFailure(format!("{error:#}")))),
     }
 }
 
 macro_rules! wasi {
     ($linker:expr, $name:literal, |$mem:ident, $state:ident $(, $arg:ident : $ty:ty)*| $body:expr) => {
-        $linker.func_wrap(MODULE, $name, |mut caller: Caller<'_, State>, $($arg: $ty),*| -> Result<i32, Error> {
+        $linker.func_wrap(MODULE, $name, |mut caller: Caller<'_, State<B>>, $($arg: $ty),*| -> Result<i32, Error> {
             call(&mut caller, |$mem, $state| {
                 let _ = (&$mem, &$state);
                 $body
@@ -447,7 +496,7 @@ macro_rules! unsupported {
     };
 }
 
-pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
+pub fn add<B: Volume>(linker: &mut Linker<State<B>>) -> anyhow::Result<()> {
     wasi!(
         linker,
         "args_sizes_get",
@@ -526,10 +575,10 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
             .fds
             .remove(&(fd as u32))
             .map(|_| ())
-            .ok_or(Fail(errno::BADF))
+            .ok_or(Fail::Errno(errno::BADF))
     });
     wasi!(linker, "fd_fdstat_get", |mem, state, fd: i32, ptr: i32| {
-        let (filetype, flags, base, inheriting) = match descriptor(&mut state.fds, fd)? {
+        let (filetype, flags, base, inheriting) = match state.fd(fd)? {
             Fd::Stdin => (
                 FILETYPE_CHARACTER_DEVICE,
                 0u16,
@@ -571,7 +620,7 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         linker,
         "fd_fdstat_set_flags",
         |mem, state, fd: i32, flags: i32| {
-            if let Fd::File { append, .. } = descriptor(&mut state.fds, fd)? {
+            if let Fd::File { append, .. } = state.fd(fd)? {
                 *append = flags & FD_APPEND != 0;
             }
             Ok(())
@@ -581,9 +630,15 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         linker,
         "fd_filestat_get",
         |mem, state, fd: i32, ptr: i32| {
-            let stat = match descriptor(&mut state.fds, fd)? {
-                Fd::Directory { path, .. } => state.fs.stat(path.as_deref().ok_or(errno::BADF)?)?,
-                Fd::File { node, .. } => state.fs.file_stat(node)?,
+            let stat = match state.fd(fd)? {
+                Fd::Directory { path, .. } => {
+                    let path = path.clone().ok_or(errno::BADF)?;
+                    state.fs.stat(&path)?
+                }
+                Fd::File { node, .. } => {
+                    let node = node.clone();
+                    state.fs.file_stat(&node)?
+                }
                 _ => return write_filestat(mem, ptr, 0, FILETYPE_CHARACTER_DEVICE, 0),
             };
             node_filestat(mem, ptr, stat)
@@ -594,26 +649,29 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         "fd_filestat_set_size",
         |mem, state, fd: i32, size: i64| {
             let Fd::File {
-                node, write: true, ..
-            } = descriptor(&mut state.fds, fd)?
+                path,
+                node,
+                write: true,
+                ..
+            } = state.fd(fd)?
             else {
                 return Err(errno::BADF.into());
             };
-            state.fs.resize(node, size as u64)
+            let (path, node) = (path.clone(), node.clone());
+            state.fs.resize(path.as_deref(), &node, size as u64)
         }
     );
     wasi!(
         linker,
         "fd_advise",
-        |mem, state, fd: i32, _offset: i64, _len: i64, _advice: i32| descriptor(&mut state.fds, fd)
-            .map(|_| ())
+        |mem, state, fd: i32, _offset: i64, _len: i64, _advice: i32| state.fd(fd).map(|_| ())
     );
     wasi!(linker, "fd_datasync", |mem, state, fd: i32| state
         .sync(fd, true));
     wasi!(linker, "fd_sync", |mem, state, fd: i32| state
         .sync(fd, false));
     wasi!(linker, "fd_prestat_get", |mem, state, fd: i32, ptr: i32| {
-        match descriptor(&mut state.fds, fd)? {
+        match state.fd(fd)? {
             Fd::Directory { preopen: true, .. } => {
                 write(mem, ptr, &[0, 0, 0, 0])?;
                 write_u32(mem, ptr + 4, 1)
@@ -625,7 +683,7 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         linker,
         "fd_prestat_dir_name",
         |mem, state, fd: i32, ptr: i32, len: i32| {
-            match descriptor(&mut state.fds, fd)? {
+            match state.fd(fd)? {
                 Fd::Directory { preopen: true, .. } if len >= 1 => write(mem, ptr, b"/"),
                 Fd::Directory { preopen: true, .. } => Err(errno::INVAL.into()),
                 _ => Err(errno::BADF.into()),
@@ -672,28 +730,29 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         linker,
         "fd_seek",
         |mem, state, fd: i32, offset: i64, whence: i32, new_offset: i32| {
-            range(mem, new_offset, 8)?;
-            let (node, at) = match descriptor(&mut state.fds, fd)? {
-                Fd::File { node, at, .. } => (node, at),
+            let (node, at) = match state.fd(fd)? {
+                Fd::File { node, at, .. } => (node.clone(), *at),
                 Fd::Directory { .. } => return Err(errno::BADF.into()),
                 _ => return Err(errno::SPIPE.into()),
             };
             let base = match whence {
                 0 => 0,
-                1 => *at as i64,
-                2 => state.fs.file_stat(node)?.size as i64,
+                1 => at as i64,
+                2 => state.fs.file_stat(&node)?.size as i64,
                 _ => return Err(errno::INVAL.into()),
             };
             let position = base
                 .checked_add(offset)
                 .filter(|p| *p >= 0)
-                .ok_or(Fail(errno::INVAL))? as u64;
-            *at = position;
+                .ok_or(Fail::Errno(errno::INVAL))? as u64;
+            if let Fd::File { at, .. } = state.fd(fd)? {
+                *at = position;
+            }
             write_u64(mem, new_offset, position)
         }
     );
     wasi!(linker, "fd_tell", |mem, state, fd: i32, ptr: i32| {
-        match descriptor(&mut state.fds, fd)? {
+        match state.fd(fd)? {
             Fd::File { at, .. } => {
                 let at = *at;
                 write_u64(mem, ptr, at)
@@ -711,7 +770,10 @@ pub fn add(linker: &mut Linker<State>) -> anyhow::Result<()> {
         }
     );
     wasi!(linker, "fd_renumber", |mem, state, from: i32, to: i32| {
-        let fd = state.fds.remove(&(from as u32)).ok_or(Fail(errno::BADF))?;
+        let fd = state
+            .fds
+            .remove(&(from as u32))
+            .ok_or(Fail::Errno(errno::BADF))?;
         state.fds.insert(to as u32, fd);
         Ok(())
     });

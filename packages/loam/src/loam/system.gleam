@@ -362,7 +362,14 @@ fn run_loop(scope: child.Scope, effect: Effect(a)) -> Promise(a) {
       use answer <- promise.await(child.exec(scope, input))
       run_loop(scope, resume(answer))
     }
-    WasiExec(input, resume) -> run_loop(scope, resume(wasm.run(input)))
+    WasiExec(input, resume) -> {
+      use answer <- promise.await(wasm.run(
+        scope,
+        input,
+        wasi_exec.default_limits,
+      ))
+      run_loop(scope, resume(answer))
+    }
     Process(input, resume) -> {
       use answer <- promise.await(child.perform(scope, input))
       run_loop(scope, resume(answer))

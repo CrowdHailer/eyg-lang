@@ -13,7 +13,7 @@ pub struct Local(OwnedFd);
 impl From<Errno> for Fail {
     fn from(e: Errno) -> Self {
         // WASI Preview 1 has its own numbering, independent of the host OS.
-        Fail(match e {
+        Fail::Errno(match e {
             Errno::ACCESS | Errno::PERM | Errno::LOOP => errno::ACCES,
             Errno::BADF => errno::BADF,
             Errno::BUSY => errno::BUSY,
@@ -155,7 +155,7 @@ impl Local {
             Ok(item) if item.directory => return open_directory(options),
             Ok(_) if options.directory => return Err(errno::NOTDIR.into()),
             Ok(_) => false,
-            Err(Fail(errno::NOENT)) if options.create => {
+            Err(Fail::Errno(errno::NOENT)) if options.create => {
                 if options.directory {
                     return Err(errno::INVAL.into());
                 }
@@ -213,7 +213,7 @@ impl Local {
         let (dst, new) = self.parent(to)?;
         entry(&src, old)?;
         match entry(&dst, new) {
-            Ok(_) | Err(Fail(errno::NOENT)) => {}
+            Ok(_) | Err(Fail::Errno(errno::NOENT)) => {}
             Err(e) => return Err(e),
         }
         Ok(fs::renameat(src, old, dst, new)?)

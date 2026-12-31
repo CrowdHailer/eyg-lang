@@ -1,4 +1,5 @@
 //! The operations a WASI import can perform on its one granted directory.
+use crate::channel::Channel;
 
 pub mod errno {
     pub const ACCES: u16 = 2;
@@ -18,13 +19,17 @@ pub mod errno {
     pub const NOTCAPABLE: u16 = 76;
 }
 
-/// A WASI error number returned to the command.
+/// Why an operation did not complete: an error number for the module,
+/// or a failure of the host, such as a missing block, which stops the run without an answer.
 #[derive(Debug)]
-pub struct Fail(pub u16);
+pub enum Fail {
+    Errno(u16),
+    Host(anyhow::Error),
+}
 
 impl From<u16> for Fail {
     fn from(errno: u16) -> Self {
-        Fail(errno)
+        Fail::Errno(errno)
     }
 }
 
@@ -45,9 +50,47 @@ pub struct Open {
     pub directory: bool,
 }
 
+pub type Listing = Vec<(String, u64, bool)>;
+
+pub trait Volume: 'static {
+    type File: Clone;
+    fn channel(&mut self) -> &mut Channel;
+    fn finish(&mut self) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    fn stat(&mut self, path: &[String]) -> Outcome<Stat>;
+    fn file_stat(&self, file: &Self::File) -> Outcome<Stat>;
+    /// None is a directory. A file retains its identity across renames.
+    fn open(&mut self, path: &[String], options: Open) -> Outcome<Option<Self::File>>;
+    fn entries(&mut self, path: &[String]) -> Outcome<Listing>;
+    fn mkdir(&mut self, path: &[String]) -> Outcome<()>;
+    fn remove(&mut self, path: &[String], directory: bool) -> Outcome<()>;
+    fn rename(&mut self, from: &[String], to: &[String]) -> Outcome<()>;
+    /// A removed or replaced open file has no path in the mount.
+    fn read(
+        &mut self,
+        path: Option<&[String]>,
+        file: &Self::File,
+        offset: u64,
+        len: usize,
+    ) -> Outcome<Vec<u8>>;
+    /// None means append. Return bytes written and the resulting position.
+    fn write(
+        &mut self,
+        path: Option<&[String]>,
+        file: &Self::File,
+        offset: Option<u64>,
+        data: &[u8],
+    ) -> Outcome<(usize, u64)>;
+    fn resize(&mut self, path: Option<&[String]>, file: &Self::File, size: u64) -> Outcome<()>;
+    fn sync(&mut self, _file: &Self::File, _data_only: bool) -> Outcome<()> {
+        Ok(())
+    }
+}
+
 /// Resolve a path from a directory to absolute components. Paths cannot leave the root.
 pub fn resolve(base: &[String], path: &[u8]) -> Outcome<Vec<String>> {
-    let path = std::str::from_utf8(path).map_err(|_| Fail(errno::INVAL))?;
+    let path = std::str::from_utf8(path).map_err(|_| Fail::Errno(errno::INVAL))?;
     if path.contains('\0') {
         return Err(errno::INVAL.into());
     }

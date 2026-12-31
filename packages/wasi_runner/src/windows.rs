@@ -1,7 +1,7 @@
 //! Walk a drive-local mount one component at a time. Retain handles on all
 //! ancestors without write or delete sharing while using a path by name.
 
-use crate::fs::{Fail, Open, Outcome, Stat, errno};
+use crate::fs::{Fail, Listing, Open, Outcome, Stat, errno};
 use anyhow::Context;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind};
@@ -20,7 +20,7 @@ pub struct Local {
 
 impl From<io::Error> for Fail {
     fn from(error: io::Error) -> Self {
-        Fail(match error.kind() {
+        Fail::Errno(match error.kind() {
             ErrorKind::PermissionDenied => errno::ACCES,
             ErrorKind::AlreadyExists => errno::EXIST,
             ErrorKind::NotFound => errno::NOENT,
@@ -178,7 +178,7 @@ impl Local {
         entry(&self.target(path)?.path)
     }
 
-    pub fn entries(&self, path: &[String]) -> Outcome<Vec<(String, u64, bool)>> {
+    pub fn entries(&self, path: &[String]) -> Outcome<Listing> {
         let dir = self.directory(path)?;
         let mut listing = Vec::new();
         for child in fs::read_dir(&dir.path)? {
@@ -213,7 +213,7 @@ impl Local {
             Ok(item) if item.directory => return Ok((None, false)),
             Ok(_) if options.directory => return Err(errno::NOTDIR.into()),
             Ok(_) => false,
-            Err(Fail(errno::NOENT)) if options.create => {
+            Err(Fail::Errno(errno::NOENT)) if options.create => {
                 if options.directory {
                     return Err(errno::INVAL.into());
                 }
@@ -267,7 +267,7 @@ impl Local {
         let dst = self.target(to)?;
         entry(&src.path)?;
         match entry(&dst.path) {
-            Ok(_) | Err(Fail(errno::NOENT)) => {}
+            Ok(_) | Err(Fail::Errno(errno::NOENT)) => {}
             Err(e) => return Err(e),
         }
         Ok(fs::rename(src.path, dst.path)?)

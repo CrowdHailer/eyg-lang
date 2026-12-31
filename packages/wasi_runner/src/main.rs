@@ -1,4 +1,17 @@
-//! Run the module supplied on stdin with one directory and no host environment.
+//! Run a WASI Preview 1 command with one filesystem mounted as `/`.
+//! The CLI grants a local directory. A box supplies a UnixFS root and
+//! authorizes individual operations. Guest arguments cannot select a mount.
+//!
+//! Work is bounded by fuel rather than time, so running out is the same on every machine.
+//! Use deterministic floating point and no native code generation.
+//!
+//! The host talks to this process over stdin and stdout, see `channel.rs`.
+//! Outcomes are `exit <status>`, `out-of-fuel`, `trap <message>`,
+//! `mount-error <message>` or `invalid-module <message>`.
+//! This process exits non zero only when the host failed, such as a block that could not be fetched.
+
+mod channel;
+mod dag;
 mod fs;
 #[cfg(unix)]
 mod local;
@@ -6,100 +19,248 @@ mod local;
 #[path = "windows.rs"]
 mod local;
 mod native;
+mod tree;
 mod wasi;
 
-use anyhow::{Context, Result, bail, ensure};
-use std::io::{self, Read, Write};
+use anyhow::{Context, Result, bail};
+use std::collections::HashMap;
 use wasmi::{Config, Engine, Linker, Module, Store, StoreLimitsBuilder, TrapCode};
 
-const MIB: usize = 1024 * 1024;
-const FUEL: u64 = 2_000_000_000;
+enum Mount {
+    Local(String),
+    Tree(dag::Cid),
+}
+
+struct Options {
+    interactive: bool,
+    mount: Mount,
+    fuel: u64,
+    max_memory: usize,
+    max_output: usize,
+    max_write: u64,
+    args: Vec<String>,
+}
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("{error:#}");
-        std::process::exit(1);
+        eprintln!("eyg-wasi-run: {error:#}");
+        std::process::exit(2);
     }
 }
 
 fn run() -> Result<()> {
-    let mut args = std::env::args().skip(1);
-    let path = args.next().context("missing directory")?;
-    let argv = std::iter::once("main".to_string()).chain(args).collect();
-    let mount =
-        local::Local::new(&path).with_context(|| format!("Cannot mount WASI directory: {path}"))?;
-    let fs = native::Native::new(mount, (32 * MIB) as u64);
+    let options = parse(std::env::args().skip(1).collect())?;
+    let mut channel = channel::Channel::new();
+    #[cfg(unix)]
+    if options.interactive {
+        channel::watch_host()?;
+    }
+    let stdin = channel.stdin()?;
 
-    let mut input = io::stdin().lock();
-    let mut size = [0; 4];
-    input.read_exact(&mut size)?;
-    let size = u32::from_be_bytes(size) as usize;
-    ensure!(size <= 32 * MIB, "Module exceeds 32 MiB");
-    let mut module = vec![0; size];
-    input.read_exact(&mut module)?;
-    let mut stdin = Vec::new();
-    input.take((64 * MIB + 1) as u64).read_to_end(&mut stdin)?;
-    ensure!(stdin.len() <= 64 * MIB, "WASI stdin exceeds 64 MiB");
-
-    let (exit, state) = execute(fs, &module, argv, stdin, FUEL)?;
-    // Preserve the full guest status, including nonzero exits. A failing
-    // runner uses its own exit code and sends a diagnostic on stderr.
-    let mut out = io::stdout().lock();
-    out.write_all(&exit.to_be_bytes())?;
-    out.write_all(&state.stdout)?;
-    io::stderr().write_all(&state.stderr)?;
-    Ok(())
-}
-
-fn execute(
-    fs: native::Native,
-    bytes: &[u8],
-    argv: Vec<String>,
-    stdin: Vec<u8>,
-    fuel: u64,
-) -> Result<(i32, wasi::State)> {
     let mut config = Config::default();
     config.consume_fuel(true);
     let engine = Engine::new(&config);
-    let module = Module::new(&engine, bytes).context("invalid WebAssembly module")?;
+    let (tag, bytes) = channel.receive()?;
+    if tag != b'M' || bytes.len() > 32 * 1024 * 1024 {
+        bail!("expected a WebAssembly module of at most 32 MiB");
+    }
+    let module = match Module::new(&engine, &bytes) {
+        Ok(module) => module,
+        Err(error) => {
+            let reason = error.to_string();
+            return finish(
+                &mut channel,
+                None,
+                (!options.interactive).then_some((vec![], vec![])),
+                &format!("invalid-module {}", reason.lines().next().unwrap_or("")),
+            );
+        }
+    };
+
+    match &options.mount {
+        Mount::Local(path) => {
+            let mount = match local::Local::new(path) {
+                Ok(mount) => mount,
+                Err(error) => {
+                    return finish(
+                        &mut channel,
+                        None,
+                        Some((vec![], vec![])),
+                        &format!("mount-error {path}: {error}"),
+                    );
+                }
+            };
+            let fs = native::Native::new(channel, mount, options.max_write);
+            execute(fs, &options, &engine, &module, stdin)
+        }
+        Mount::Tree(root) => {
+            let fs = tree::Tree::new(
+                channel,
+                root.clone(),
+                options.max_write,
+                options.interactive,
+            );
+            execute(fs, &options, &engine, &module, stdin)
+        }
+    }
+}
+
+fn execute<B: fs::Volume>(
+    fs: B,
+    options: &Options,
+    engine: &Engine,
+    module: &Module,
+    stdin: Vec<u8>,
+) -> Result<()> {
     let limits = StoreLimitsBuilder::new()
-        .memory_size(256 * MIB)
+        .memory_size(options.max_memory)
         .memories(1)
         .tables(8)
         .table_elements(100_000)
         .instances(1)
         .build();
-    let state = wasi::State::new(fs, argv, stdin, 8 * MIB, limits);
-    let mut store = Store::new(&engine, state);
+    let mut argv = vec!["main".to_string()];
+    argv.extend(options.args.iter().cloned());
+    let state = wasi::State::new(
+        fs,
+        argv,
+        stdin,
+        options.max_output,
+        limits,
+        options.interactive,
+    );
+    let mut store = Store::new(engine, state);
     store.limiter(|state| &mut state.limits);
-    store.set_fuel(fuel)?;
-    let mut linker = Linker::new(&engine);
+    store.set_fuel(options.fuel)?;
+
+    let mut linker: Linker<wasi::State<B>> = Linker::new(engine);
     wasi::add(&mut linker)?;
     let outcome = linker
-        .instantiate_and_start(&mut store, &module)
+        .instantiate_and_start(&mut store, module)
         .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
-        .and_then(|start| start.call(&mut store, ()));
-    let exit = match outcome {
-        Ok(()) => 0,
-        Err(error) if error.as_trap_code() == Some(TrapCode::OutOfFuel) => bail!("out of fuel"),
-        Err(error) => match error.i32_exit_status() {
-            Some(code) => code,
-            None => bail!("trap: {error}"),
-        },
+        .and_then(|start| {
+            if options.interactive {
+                store.data_mut().ready = true;
+                store
+                    .data_mut()
+                    .fs
+                    .channel()
+                    .send(b'Y', &[])
+                    .map_err(|err| wasmi::Error::host(wasi::HostFailure(err.to_string())))?;
+            }
+            start.call(&mut store, ())
+        });
+
+    let line = match outcome {
+        Ok(()) => "exit 0".to_string(),
+        Err(error) => {
+            if let Some(failure) = error.downcast_ref::<wasi::HostFailure>() {
+                bail!("{failure}");
+            } else if let Some(code) = error.i32_exit_status() {
+                format!("exit {code}")
+            } else if error.as_trap_code() == Some(TrapCode::OutOfFuel) {
+                "out-of-fuel".to_string()
+            } else {
+                let message = error.to_string();
+                format!("trap {}", message.lines().next().unwrap_or(""))
+            }
+        }
     };
-    Ok((exit, store.into_data()))
+    let state = store.into_data();
+    let mut fs = state.fs;
+    // Only a normal exit can publish a box revision. Local writes are already visible.
+    let directory = if line.starts_with("exit ") {
+        fs.finish()?
+    } else {
+        None
+    };
+    let output = (!options.interactive).then_some((state.stdout, state.stderr));
+    finish(fs.channel(), directory, output, &line)
+}
+
+fn finish(
+    channel: &mut channel::Channel,
+    directory: Option<dag::Cid>,
+    output: Option<(Vec<u8>, Vec<u8>)>,
+    line: &str,
+) -> Result<()> {
+    if let Some(directory) = directory {
+        channel.send(b'D', &directory)?;
+    }
+    if let Some((stdout, stderr)) = output {
+        channel.send(b'O', &stdout)?;
+        channel.send(b'E', &stderr)?;
+    }
+    channel.send(b'R', line.as_bytes())
+}
+
+const USAGE: &str = "usage: eyg-wasi-run [--interactive] (--directory PATH | --root CID_HEX) --fuel N --max-memory BYTES --max-output BYTES --max-write BYTES [-- ARGS...]";
+
+fn parse(arguments: Vec<String>) -> Result<Options> {
+    let mut values = HashMap::new();
+    let mut rest = arguments.into_iter().peekable();
+    let interactive = rest.next_if(|arg| arg == "--interactive").is_some();
+    let mut args = Vec::new();
+    while let Some(flag) = rest.next() {
+        if flag == "--" {
+            args = rest.collect();
+            break;
+        }
+        let Some(name) = flag.strip_prefix("--") else {
+            bail!("unexpected argument {flag}\n{USAGE}")
+        };
+        let value = rest
+            .next()
+            .with_context(|| format!("missing value for {flag}\n{USAGE}"))?;
+        if values.insert(name.to_string(), value).is_some() {
+            bail!("duplicate option {flag}")
+        }
+    }
+    let mount = match (values.remove("directory"), values.remove("root")) {
+        (Some(path), None) if !interactive => Mount::Local(path),
+        (None, Some(text)) => {
+            let root = dag::from_hex(&text)?;
+            if dag::codec(&root)? != dag::DAG_PB {
+                bail!("the root must be a directory")
+            }
+            Mount::Tree(root)
+        }
+        _ => bail!("expected exactly one mount; interactive commands need --root"),
+    };
+    let mut take = |name: &str| {
+        values
+            .remove(name)
+            .with_context(|| format!("missing --{name}\n{USAGE}"))
+    };
+    let options = Options {
+        interactive,
+        mount,
+        fuel: take("fuel")?.parse()?,
+        max_memory: take("max-memory")?.parse()?,
+        max_output: take("max-output")?.parse()?,
+        max_write: take("max-write")?.parse()?,
+        args,
+    };
+    if let Some(unknown) = values.keys().next() {
+        bail!("unknown option --{unknown}\n{USAGE}");
+    }
+    Ok(options)
 }
 
 #[test]
 fn long_loops_stop_at_the_fuel_limit() {
-    let path = std::env::current_dir().unwrap().canonicalize().unwrap();
-    let mount = local::Local::new(path.to_str().unwrap()).unwrap();
-    let result = execute(
-        native::Native::new(mount, 0),
-        include_bytes!("../fixtures/spin.wasm"),
-        vec![],
-        vec![],
-        100_000,
-    );
-    assert_eq!(result.err().unwrap().to_string(), "out of fuel");
+    // Debug builds must also dispatch guest instructions without growing
+    // the native stack on each step.
+    let mut config = Config::default();
+    config.consume_fuel(true);
+    let engine = Engine::new(&config);
+    let module = Module::new(&engine, include_bytes!("../fixtures/spin.wasm")).unwrap();
+    let mut store = Store::new(&engine, ());
+    store.set_fuel(100_000).unwrap();
+    let instance = Linker::new(&engine)
+        .instantiate_and_start(&mut store, &module)
+        .unwrap();
+    let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
+    let error = start.call(&mut store, ()).unwrap_err();
+    assert_eq!(error.as_trap_code(), Some(TrapCode::OutOfFuel));
 }
