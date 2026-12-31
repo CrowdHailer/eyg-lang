@@ -219,6 +219,8 @@ pub fn run(
       )
     system.WasiExec(_, resume) ->
       run(resume(Error("No WASI runner supplied")), sandbox)
+    system.SpawnWasm(_, resume) ->
+      run(resume(Error("No WASI runner supplied")), sandbox)
     system.Process(input, resume) ->
       run(resume(sandbox.processes(input)), sandbox)
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)

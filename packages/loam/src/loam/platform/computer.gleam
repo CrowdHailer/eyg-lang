@@ -40,6 +40,7 @@ import touch_grass/random
 import touch_grass/screen
 import touch_grass/sleep
 import touch_grass/source
+import touch_grass/spawn_wasm
 import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
@@ -71,11 +72,15 @@ pub fn cli_effects() {
     touch_grass.map(touch_grass.wasi_exec(), fn(input) {
       fn(origin) { system.map(wasm.run(origin, input), wasi_exec.encode) }
     })
+  let spawn =
+    touch_grass.map(spawn_wasm.interface(), fn(input) {
+      fn(origin) { system.map(wasm.spawn(origin, input), process.encode) }
+    })
   let screen =
     touch_grass.map(screen.interface(), fn(command) {
       fn(_) { system.map(display.run(command), screen.encode) }
     })
-  [screen, wasi, ..commands]
+  [screen, spawn, wasi, ..commands]
 }
 
 fn child(input, origin) {

@@ -26,3 +26,21 @@ pub fn process_types_test() {
   let assert #(sandbox.Returned(Error(_)), _) =
     check.execute(invalid, helpers.config) |> sandbox.run(sandbox.sandbox())
 }
+
+pub fn spawn_wasm_types_test() {
+  let input =
+    source.Code(
+      "match perform SpawnWasm({module: !string_to_binary(\"\"), arguments: [], directory: \".\"}) {
+       Ok(id) -> { perform ProcessStop(id) }
+       Error(reason) -> { Error(reason) }
+     }",
+    )
+  let assert #(sandbox.Returned(Ok(0)), _) =
+    check.execute(input, helpers.config) |> sandbox.run(sandbox.sandbox())
+  let invalid =
+    source.Code(
+      "perform SpawnWasm({module: 1, arguments: [], directory: \".\"})",
+    )
+  let assert #(sandbox.Returned(Error(_)), _) =
+    check.execute(invalid, helpers.config) |> sandbox.run(sandbox.sandbox())
+}

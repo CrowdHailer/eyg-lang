@@ -222,3 +222,37 @@ on disk. This includes creating or truncating a file when opening it.
 
 Use `Exec` for a trusted installed host command in the CLI. It shares its
 launcher with `Spawn` and keeps its own policy gate.
+
+## Interactive commands
+
+Use `SpawnWasm` for a process that must stay alive across effects. Copy
+the [interactive echo fixture](../packages/wasi_runner/fixtures/interactive.wasm)
+to `interactive.wasm` beside your script. Create the `work` directory.
+
+```eyg
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let process = check(perform SpawnWasm({
+  module: check(perform ReadFile({path: "interactive.wasm", offset: 0, limit: 33554433})),
+  arguments: [], directory: "work"
+}))
+let _ = check(perform ProcessWrite({
+  process, fd: 0, content: !string_to_binary("hello\n")
+}))
+let line = check(perform ProcessRead({
+  process, fd: 1, until: 10, timeout: 5000, limit: 64
+}))
+let _ = check(perform ProcessStop(process))
+line
+```
+
+The runner is ready before spawn returns. Read stdout on descriptor 1 or
+stderr on 2. Reads consume the delimiter and return the preceding bytes.
+Write an empty binary to stdin to send EOF. Stop releases the handle.
+Handles expire with the execution session, including on halt or error.
+The module's fuel and output budgets apply across its entire lifetime.
+
+`SpawnWasm` receives a private filesystem snapshot.
+Its writes disappear when the guest ends. Use `WasiExec` to keep changes.

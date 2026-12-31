@@ -124,3 +124,79 @@ pub fn runner_test() {
     }
   }
 }
+
+fn spawn_guest(scope, directory, module) {
+  let input = wasi_exec.Input(module, ["--window"], directory, <<>>)
+  wasm.spawn(scope, input, wasi_exec.default_limits)
+}
+
+pub fn interactive_streams_test() {
+  case envoy.get("EYG_WASI_RUN") {
+    Error(_) -> promise.resolve(Nil)
+    Ok(_) -> {
+      use scope, directory <- in_directory
+      use result <- promise.await(spawn_guest(
+        scope,
+        directory,
+        fixture("interactive"),
+      ))
+      let assert Ok(handle) = result
+      let request = child.perform(scope, _)
+      let read = fn(timeout, limit) {
+        request(process.Read(handle, 1, 10, timeout, limit))
+      }
+      use result <- promise.await(read(1, 10))
+      let assert Error(_) = result
+      use result <- promise.await(request(process.Write(handle, 1, <<0>>)))
+      let assert Error(_) = result
+      use result <- promise.await(
+        request(process.Write(handle, 0, <<255, 0, 10, 42, 10>>)),
+      )
+      assert result == Ok(process.Success)
+      use result <- promise.await(read(3000, 1))
+      let assert Error(_) = result
+      use result <- promise.await(read(3000, 2))
+      assert result == Ok(process.Bytes(<<255, 0>>))
+      use result <- promise.await(read(3000, 1))
+      assert result == Ok(process.Bytes(<<42>>))
+      use result <- promise.await(
+        request(process.Write(handle, 0, <<"again\n">>)),
+      )
+      assert result == Ok(process.Success)
+      use result <- promise.await(read(3000, 5))
+      assert result == Ok(process.Bytes(<<"again">>))
+      use result <- promise.await(request(process.Stop(handle)))
+      assert result == Ok(process.Success)
+      use result <- promise.map(read(3000, 1))
+      assert result == Error("Unknown process")
+    }
+  }
+}
+
+pub fn interactive_snapshot_and_exit_test() {
+  case envoy.get("EYG_WASI_RUN") {
+    Error(_) -> promise.resolve(Nil)
+    Ok(_) -> {
+      use scope, directory <- in_directory
+      use result <- promise.await(
+        spawn_guest(scope, directory, <<"not a wasm module">>),
+      )
+      let assert Error("invalid WebAssembly module: " <> _) = result
+      use result <- promise.await(spawn_guest(scope, directory, fixture("echo")))
+      let assert Ok(handle) = result
+      use result <- promise.await(child.perform(
+        scope,
+        process.Write(handle, 0, <<>>),
+      ))
+      assert result == Ok(process.Success)
+      use result <- promise.await(child.perform(
+        scope,
+        process.Read(handle, 1, 10, 3000, 1),
+      ))
+      assert result == Error("Process pipe closed")
+      assert simplifile.is_file(directory <> "/out.txt") == Ok(False)
+      use result <- promise.map(child.perform(scope, process.Stop(handle)))
+      assert result == Ok(process.Success)
+    }
+  }
+}

@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
+import { PassThrough } from "node:stream";
 import { mkdtempSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { BitArray$BitArray, Result$Error, Result$Ok } from "../../gleam.mjs";
+import { BitArray$BitArray, Result$Error, Result$isError, Result$Ok } from "../../gleam.mjs";
 import { Output$Output } from "../../../touch_grass/touch_grass/exec.mjs";
 import { Mode$isCapture, Mode$isPackets } from "./process.mjs";
 import {
@@ -156,6 +157,7 @@ export async function wait(scope, handle) {
 }
 
 async function stop(state) {
+  state.input?.end();
   if (state.child) {
     const child = state.child;
     const done = once(child, "exit");
@@ -223,9 +225,8 @@ function packetReader(stream) {
   };
 }
 
-export async function exchange(scope, handle, run) {
-  const state = scope.children.get(handle);
-  const send = async body => {
+function packetSender(state) {
+  return async body => {
     const bytes = body.rawBuffer;
     if (bytes.length > maxPacket) return Result$Error("Process packet too large");
     const packet = Buffer.allocUnsafe(bytes.length + 4);
@@ -238,12 +239,56 @@ export async function exchange(scope, handle, run) {
       return Result$Error(error.message);
     }
   };
+}
+
+export async function exchange(scope, handle, run) {
+  const state = scope.children.get(handle);
   try {
-    return await run(send, state.readers.get(1));
+    return await run(packetSender(state), state.readers.get(1));
   } finally {
     await stop(state);
     scope.children.delete(handle);
   }
+}
+
+// The helper owns the physical pipes. Only its guest's virtual streams are
+// addressable by ProcessRead and ProcessWrite, including after a guest exits.
+export function interactive(scope, handle, serve) {
+  const state = scope.children.get(handle);
+  const receive = state.readers.get(1);
+  const input = state.input = new PassThrough({ highWaterMark: capacity });
+  const chunks = input[Symbol.asyncIterator]();
+  const outputs = new Map([[1, new EventEmitter()], [2, new EventEmitter()]]);
+  for (const [fd, stream] of outputs) state.readers.set(fd, reader(stream));
+  const read = async () => {
+    const { value, done } = await chunks.next();
+    return Result$Ok(BitArray$BitArray(done ? Buffer.alloc(0) : value));
+  };
+  const emit = (fd, data) => outputs.get(fd).emit("data", Buffer.from(data.rawBuffer));
+  return new Promise(resolve => {
+    let started = false;
+    let finished = false;
+    const ready = () => {
+      clearTimeout(timer);
+      started = true;
+      resolve(Result$Ok(handle));
+    };
+    const finish = result => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      input.end();
+      for (const stream of outputs.values()) stream.emit("end");
+      if (!started) {
+        scope.children.delete(handle);
+        resolve(Result$isError(result) ? result : Result$Error("Process exited before ready"));
+      }
+      if (state.child) signal(state, "SIGKILL");
+    };
+    const timer = setTimeout(() => finish(Result$Error("Process startup timed out")), 12000);
+    serve(packetSender(state), receive, ready, read, emit)
+      .then(finish, error => finish(Result$Error(error.message)));
+  });
 }
 
 export async function perform(scope, input) {
@@ -269,6 +314,15 @@ export async function perform(scope, input) {
     } else if (Request$isRead(input)) {
       const read = state.readers.get(input.fd);
       return read ? await read(input) : Result$Error("Invalid read descriptor");
+    } else if (state.input) {
+      if (input.fd !== 0) return Result$Error("Invalid write descriptor");
+      if (!state.child || !state.input.writable) return Result$Error("Process pipe closed");
+      const bytes = input.content.rawBuffer;
+      if (state.input.readableLength + bytes.length > capacity) {
+        return Result$Error("Process pipe buffer exceeded");
+      }
+      if (bytes.length) state.input.write(Buffer.from(bytes));
+      else state.input.end();
     } else {
       await write(state, input.fd, input.content.rawBuffer, 12000);
     }

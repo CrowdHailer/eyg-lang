@@ -57,6 +57,24 @@ fn exchange(
   run: fn(Send, Receive) -> Promise(Result(a, String)),
 ) -> Promise(Result(a, String))
 
+/// Keep the helper's private control channel separate from the pipes exposed
+/// to the program. Resolve the handle only after the helper signals readiness.
+pub type Serve =
+  fn(Send, Receive, fn() -> Nil, Receive, fn(Int, BitArray) -> Nil) ->
+    Promise(Result(Nil, String))
+
+pub fn spawn_packets(scope: Scope, command: exec.Input, serve: Serve) {
+  use handle <- promise.try_await(start(scope, command, False, [], Packets))
+  interactive(scope, handle, serve)
+}
+
+@external(javascript, "./process_ffi.mjs", "interactive")
+fn interactive(
+  scope: Scope,
+  handle: String,
+  serve: Serve,
+) -> Promise(Result(String, String))
+
 pub fn perform(scope: Scope, input: process.Request) {
   case input {
     process.Spawn(command, inherit, pipes) -> {
