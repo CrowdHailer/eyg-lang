@@ -14,10 +14,12 @@ import input
 import kryptos/eddsa
 import loam/exec
 import loam/internal/crypto
+import loam/internal/wasm
 import midas/effect
 import shellout
 import simplifile
 import touch_grass/exec as exec_effect
+import touch_grass/wasi_exec
 import untethered/keypair
 
 pub type Metadata {
@@ -38,6 +40,7 @@ pub type Effect(a) {
   Env(String, fn(Option(String)) -> Effect(a))
   /// Run a program on the host, see `loam/exec`.
   Exec(exec_effect.Input, fn(Result(exec_effect.Output, String)) -> Effect(a))
+  WasiExec(wasi_exec.Input, fn(Result(wasi_exec.Output, String)) -> Effect(a))
   Exit(Int)
   FileInfo(String, fn(Result(Metadata, simplifile.FileError)) -> Effect(a))
   Fetch(
@@ -238,6 +241,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       DeleteFile(path, fn(result) { then(resume(result), func) })
     Env(name, resume) -> Env(name, fn(value) { then(resume(value), func) })
     Exec(input, resume) -> Exec(input, fn(value) { then(resume(value), func) })
+    WasiExec(input, resume) ->
+      WasiExec(input, fn(value) { then(resume(value), func) })
     FileInfo(path, resume) ->
       FileInfo(path, fn(result) { then(resume(result), func) })
     Now(resume) -> Now(fn(value) { then(resume(value), func) })
@@ -343,6 +348,7 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
     DeleteFile(path, resume) -> run(resume(simplifile.delete(path)))
     Env(name, resume) -> run(resume(envoy.get(name) |> option.from_result))
     Exec(input, resume) -> run(resume(exec.run(input)))
+    WasiExec(input, resume) -> run(resume(wasm.run(input)))
     FileInfo(path, resume) -> {
       let result =
         simplifile.file_info(path)

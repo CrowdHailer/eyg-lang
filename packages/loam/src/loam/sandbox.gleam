@@ -206,6 +206,8 @@ pub fn run(
         resume(dict.get(sandbox.environment, name) |> option.from_result),
         sandbox,
       )
+    system.WasiExec(_, resume) ->
+      run(resume(Error("No WASI runner supplied")), sandbox)
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {
