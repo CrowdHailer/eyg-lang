@@ -196,7 +196,7 @@ pub fn execute(
             geometry.rect_new(0, 0, tty.columns(stdout), tty.rows(stdout))
           let _ = mutable_reference.set(screen_ref, screen)
           let _ = mutable_reference.set(previous, None)
-          draw()
+          dispatch_input([backend.Resize(screen.size.width, screen.size.height)])
         }),
       )
       tty.set_raw_mode(stdin, True)

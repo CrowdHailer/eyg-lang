@@ -1,0 +1,18 @@
+// In eyg tui: import "examples/key_counter.eyg".tui({})
+let count_keys = !fix((self, count) -> {
+  let event = perform TerminalFrame([
+    !string_append("Keys pressed: ", !int_to_string(count)),
+    "Press q to return the count."
+  ])
+  match event {
+    Key(key) -> {
+      match !equal(key, "q") {
+        True(_) -> { count }
+        False(_) -> { self(!int_add(count, 1)) }
+      }
+    }
+    | (_) -> { self(count) }
+  }
+})
+
+{tui: (_) -> { count_keys(0) }}

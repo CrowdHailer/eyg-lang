@@ -1,0 +1,99 @@
+// Remove the first matching message. Preserve skipped messages in order.
+let prepend_reversed = (backwards, rest) -> {
+  !list_fold(backwards, rest, (item, acc) -> { [item, ..acc] })
+}
+
+let receive = (inbox, accept) -> {
+  let scan = !fix((self, skipped, messages) -> {
+    match !list_pop(messages) {
+      Error(_) -> { self(skipped, perform Ready({})) }
+      Ok({head, tail}) -> {
+        match accept(head) {
+          True(_) -> {
+            let rest = prepend_reversed(skipped, tail)
+            {message: head, rest}
+          }
+          False(_) -> { self([head, ..skipped], tail) }
+        }
+      }
+    }
+  })
+  scan([], inbox)
+}
+
+// Replacing the reference abandons the old reply without stopping the work.
+let key = (request, ui, code) -> {
+  match !equal(code, "r") {
+    True(_) -> {
+      let ref = perform Start((_) -> { Fetched(perform Fetch(request)) })
+      {data: Pending(ref), ..ui}
+    }
+    False(_) -> {
+      match !equal(code, "c") {
+        True(_) -> {
+          match ui.data {
+            Pending(ref) -> {
+              let _ = perform Stop(ref)
+              {data: Cancelled({}), ..ui}
+            }
+            | (_) -> { ui }
+          }
+        }
+        False(_) -> {
+          match !equal(code, "j") {
+            True(_) -> { {line: !int_add(ui.line, 1), ..ui} }
+            False(_) -> { ui }
+          }
+        }
+      }
+    }
+  }
+}
+
+let commit = (ui, ref, data) -> {
+  match !equal(ui.data, Pending(ref)) {
+    True(_) -> { {data, ..ui} }
+    False(_) -> { ui }
+  }
+}
+
+let run = (request) -> {
+  let clock = (_) -> { Tick(perform Sleep(1000)) }
+  let _ = perform Start(clock)
+  let loop = !fix((self, ui, paused, inbox) -> {
+    let _ = perform Draw(ui)
+    let {message, rest} = receive(inbox, (msg) -> {
+      match msg {
+        Key(_) -> { True({}) }
+        Reply({result}) -> {
+          match result {
+            Tick(_) -> { True({}) }
+            Fetched(_) -> { !equal(paused, False({})) }
+          }
+        }
+        Down(_) -> { True({}) }
+      }
+    })
+    match message {
+      Key(code) -> {
+        match !equal(code, "p") {
+          True(_) -> { self(ui, !equal(paused, False({})), rest) }
+          False(_) -> { self(key(request, ui, code), paused, rest) }
+        }
+      }
+      Reply({ref, result}) -> {
+        match result {
+          Tick(_) -> {
+            let _ = perform Start(clock)
+            self({ticks: !int_add(ui.ticks, 1), ..ui}, paused, rest)
+          }
+          Fetched(reply) -> { self(commit(ui, ref, Complete(reply)), paused, rest) }
+        }
+      }
+      Down({ref, reason}) -> { self(commit(ui, ref, Failed(reason)), paused, rest) }
+    }
+  })
+  loop({line: 1, ticks: 0, data: Idle({})}, False({}), [])
+}
+
+{run}

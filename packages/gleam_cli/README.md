@@ -164,6 +164,21 @@ Press `q` to import a file relative to the working directory. Type a path, use
 Tab to complete file or directory names, and Enter to insert it. Hidden entries
 appear when their name starts with a dot. Esc cancels the picker.
 
+#### Running a TUI written in EYG
+
+In `eyg tui` started from the repository root, paste this expression and press
+Enter once the import has loaded:
+
+```eyg
+import "examples/key_counter.eyg".tui({})
+```
+
+Press a few keys, then `q`. The [counter](../../examples/key_counter.eyg) returns
+the count to the shell. A published module can expose the same function as
+`@lib.tui({})`. Each [TerminalFrame](../../guides/cli_effects_reference.md#terminalframe)
+displays the application's rows until a key, paste or resize resumes the EYG
+function. Esc cancels the evaluation and returns to the shell.
+
 ### Evaluate an expression
 
 To evaluate a file, without running any effects, pass in the file to the CLI `eval` command.

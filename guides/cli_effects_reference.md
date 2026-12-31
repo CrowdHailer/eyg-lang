@@ -222,6 +222,37 @@ match perform StandardIn({}) {
 
 Argument is unit (`{}`). Returns `Ok(Binary) | Error(String)`.
 
+### `TerminalFrame`
+
+In the structural shell (`eyg tui`), show a full screen of plain text and
+wait for one terminal event. `StandardIn` asks for a complete input and
+`StandardOut` records output in shell history. A picker, editor or other
+interactive view needs to replace its previous screen and react to individual
+keys. `TerminalFrame` does both using the shell's existing terminal event loop.
+
+```eyg
+let next = !fix((self, text) -> {
+  match perform TerminalFrame([text, "Press q to finish."]) {
+    Key(key) -> {
+      match !equal(key, "q") {
+        True(_) -> { text }
+        False(_) -> { self(key) }
+      }
+    }
+    Paste(pasted) -> { self(pasted) }
+    Resize(_) -> { self(text) }
+  }
+})
+next("Press a key")
+```
+
+The argument is a `List(String)`, one row per string, clipped to the screen.
+The reply is `Key(String)` (for example `"a"`, `"up"` or `"enter"`),
+`Paste(String)` or `Resize({width: Integer, height: Integer})` in terminal cells.
+Each call waits for a new event. Return a value to finish the interaction and
+continue the calling expression. Esc cancels the whole evaluation; Ctrl+Q quits
+the CLI. The shell omits frames and their replies from effect history.
+
 ### `Exit`
 
 Stop the process immediately with an integer status.

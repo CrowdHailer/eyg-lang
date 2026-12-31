@@ -80,6 +80,17 @@ pub fn render_app(
 }
 
 pub fn render(state: state.State, screen: geometry.Rect) {
+  case state.mode {
+    state.Running(state.Presenting(rows), ..) -> {
+      let lines =
+        rows |> list.take(screen.size.height) |> list.map(span.line_plain)
+      paragraph.render_styled(buffer.buffer_new(screen), screen, lines)
+    }
+    _ -> render_shell(state, screen)
+  }
+}
+
+fn render_shell(state: state.State, screen: geometry.Rect) {
   let status_lines = info.status(state)
   let assert [code_area, status_line] =
     geometry.split_v(screen, [

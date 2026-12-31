@@ -1,0 +1,90 @@
+// One named load slot. Reserve it now; launch only on the load task's turn.
+let spawn = (ui) -> {
+  match ui.data {
+    Pending(_) -> { ui }
+    Queued(_) -> { ui }
+    | (_) -> { {data: Queued({}), ..ui} }
+  }
+}
+
+let cancel = (ui) -> {
+  match ui.data {
+    Pending(ref) -> {
+      let _ = perform Stop(ref)
+      {data: Cancelled({}), ..ui}
+    }
+    Queued(_) -> { {data: Cancelled({}), ..ui} }
+    | (_) -> { ui }
+  }
+}
+
+let input = (event, ui) -> {
+  match event {
+    Key(key) -> {
+      match !equal(key, "r") {
+        True(_) -> { spawn(ui) }
+        False(_) -> {
+          match !equal(key, "c") {
+            True(_) -> { cancel(ui) }
+            False(_) -> {
+              match !equal(key, "j") {
+                True(_) -> { {line: !int_add(ui.line, 1), ..ui} }
+                False(_) -> { ui }
+              }
+            }
+          }
+        }
+      }
+    }
+    | (_) -> { ui }
+  }
+}
+
+// Never write a snapshot from before the fetch back over the current model.
+let commit = (ui, ref, data) -> {
+  match !equal(ui.data, Pending(ref)) {
+    True(_) -> { {data, ..ui} }
+    False(_) -> { ui }
+  }
+}
+
+// One clock activation at a time. Re-arm it only after handling its tick.
+let clock = (_) -> { Tick(perform Sleep(1000)) }
+
+let completion = (event, ui) -> {
+  match event {
+    Reply({ref, result}) -> {
+      match result {
+        Fetched(reply) -> { commit(ui, ref, Complete(reply)) }
+        Tick(_) -> {
+          let _ = perform Start(clock)
+          {ticks: !int_add(ui.ticks, 1), ..ui}
+        }
+      }
+    }
+    Down({ref, reason}) -> { commit(ui, ref, Failed(reason)) }
+    | (_) -> { ui }
+  }
+}
+
+let run = (request) -> {
+  let load = (_) -> { Fetched(perform Fetch(request)) }
+  let _ = perform Start(clock)
+  let loop = !fix((self, ui) -> {
+    let _ = perform Draw(ui)
+    let batch = perform Ready({})
+    // Input first, then completions. FIFO within each priority.
+    let latest = !list_fold(batch, ui, input)
+    let updated = !list_fold(batch, latest, completion)
+    match updated.data {
+      Queued(_) -> {
+        let ref = perform Start(load)
+        self({data: Pending(ref), ..updated})
+      }
+      | (_) -> { self(updated) }
+    }
+  })
+  loop({line: 1, ticks: 0, data: Idle({})})
+}
+
+{run}
