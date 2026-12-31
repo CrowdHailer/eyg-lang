@@ -13,6 +13,7 @@ import loam/source as source_io
 import loam/system
 import midas/effect as host_effect
 import simplifile
+import touch_grass
 import touch_grass/cryptography/create_key
 import touch_grass/cryptography/hash
 import touch_grass/cryptography/sign
@@ -38,6 +39,7 @@ import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
+import touch_grass/wasi_exec
 
 pub fn cast(
   label: String,
@@ -48,6 +50,18 @@ pub fn cast(
 
 pub fn effects() -> interface.Harness(computer.Effect, meta) {
   computer.effects()
+}
+
+/// The CLI owns resources for the full duration of a run. Keep this
+/// extension out of the shared computer harness and policy-driven agents.
+pub fn cli_effects() {
+  let commands =
+    list.map(effects(), touch_grass.map(_, fn(input) { extrinsic(input, _) }))
+  let wasi =
+    touch_grass.map(touch_grass.wasi_exec(), fn(input) {
+      fn(origin) { system.map(run_wasi(origin, input), wasi_exec.encode) }
+    })
+  [wasi, ..commands]
 }
 
 pub fn extrinsic(
@@ -102,6 +116,12 @@ pub fn extrinsic(
     computer.WriteFile(input) ->
       system.map(write_file(origin, input), write_file.encode)
   }
+}
+
+fn run_wasi(origin, input: wasi_exec.Input) {
+  use path <- system.then(source_io.resolve_filepath(origin, input.directory))
+  use directory <- system.try(path)
+  system.WasiExec(wasi_exec.Input(..input, directory:), system.Done)
 }
 
 /// Run a program in a directory relative to the source.

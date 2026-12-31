@@ -172,6 +172,18 @@ jobs:
         ]
     steps:
       - uses: actions/checkout@v4
+      - name: Build the WASI runner
+        if: matrix.package == 'loam' || matrix.package == 'gleam_cli'
+        working-directory: packages/wasi_runner
+        run: |
+          cargo build --locked
+          echo "EYG_WASI_RUN=$PWD/target/debug/eyg-wasi-run" >> "$GITHUB_ENV"
+      - name: Test the WASI runner
+        if: matrix.package == 'loam'
+        working-directory: packages/wasi_runner
+        run: |
+          cargo fmt --check
+          cargo test --locked
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{matrix.bun}}
@@ -197,6 +209,33 @@ jobs:
         run: |
           packages/gleam_cli/bin/compile
           packages/gleam_cli/dist/eyg script entry.eyg
+      - name: Run a WASI command through the compiled CLI
+        if: matrix.package == 'gleam_cli'
+        run: |
+          export PATH="$PWD/packages/gleam_cli/dist:$PATH"
+          work=$(mktemp -d)
+          cp packages/wasi_runner/fixtures/echo.wasm "$work/"
+          cat > "$work/test.eyg" <<'EOF'
+          let result = match perform ReadFile({path: "echo.wasm", offset: 0, limit: 33554433}) {
+            Ok(module) -> {
+              perform WasiExec({module, arguments: [], directory: ".", stdin: !string_to_binary("hello")})
+            }
+            Error(reason) -> { Error(reason) }
+          }
+          match result {
+            Ok({exit, stdout}) -> {
+              let _ = perform StandardOut(!int_to_string(exit))
+              match !string_from_binary(stdout) {
+                Ok(text) -> { perform StandardOut(text) }
+                Error(_) -> { perform StandardError("invalid stdout") }
+              }
+            }
+            Error(reason) -> { perform StandardError(reason) }
+          }
+          EOF
+          eyg check "$work/test.eyg"
+          test "$(eyg run "$work/test.eyg")" = "3hello"
+          test "$(cat "$work/out.txt")" = "written by wasm"
   test-eyg-latest:
     runs-on: ubuntu-latest
     steps:

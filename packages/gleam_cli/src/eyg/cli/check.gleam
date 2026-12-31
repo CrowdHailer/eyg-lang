@@ -25,7 +25,7 @@ pub fn execute(
   use #(source, cwd) <- system.try(loaded)
 
   let context =
-    infer.pure() |> infer.with_effects(interface.types(computer.effects()))
+    infer.pure() |> infer.with_effects(interface.types(computer.cli_effects()))
   let state = execute.State(config.client.origin, cache.empty())
 
   use #(_poly, type_, errors, _) <- system.then(check_from(

@@ -253,6 +253,17 @@ eyg publish package-name path/to/file.eyg
 The package name must first be granted to your signatory by a hub administrator.
 Use `eyg signatory list` to inspect your local identity and its status on the hub.
 
+### Run WebAssembly
+
+Pass WebAssembly bytes as the `module` field of `perform WasiExec(...)`.
+Use `ReadFile` to load a WASI Preview 1 command from disk. See
+[the runner](../wasi_runner/) for installation.
+
+Use a dedicated directory of regular files without symlinks or hard links.
+`WasiExec` performs each file operation directly in that directory before
+returning to the guest. Completed changes remain on disk even if the guest
+later traps or runs out of fuel.
+
 ## Contributing
 
 Much TUI code is agent generated, so that I can dog food the end product of using the TUI.
