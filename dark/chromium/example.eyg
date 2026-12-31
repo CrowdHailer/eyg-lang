@@ -1,0 +1,29 @@
+// Ask a real Chromium for its version, without opening a network connection.
+let chromium = import "./index.eyg"
+let d = import "../../eyg_packages/json/index.eyg"
+let check = match { Ok(value) -> { value } Error(reason) -> { !never(perform Abort(reason)) } }
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let program = match perform Env("EYG_CHROMIUM") {
+    Some(path) -> { path }
+    None(_) -> { "chromium" }
+  }
+  let directory = check(perform TemporaryDirectory({}))
+  let process = check(chromium.launch({
+    program, directory, inherit_environment: False({}),
+    arguments: [
+      "--headless", "--no-first-run", "--no-startup-window", "--disable-background-networking",
+      "--proxy-server=127.0.0.1:1", "--proxy-bypass-list=<-loopback>",
+      !string_append("--user-data-dir=", directory)
+    ],
+    environment: [{key: "PATH", value: "/usr/bin:/bin"}, {key: "HOME", value: directory}]
+  }))
+  let browser = chromium.connect(process, 12000, 65536)
+  let version = check(browser.command("Browser.getVersion", "{}"))
+  let _ = check(browser.stop({}))
+  let _ = check(perform DiscardTemporaryDirectory(directory))
+  let product = d.decode.object(d.decode.field("product", d.decode.string))
+  perform StandardOut(!string_append(check(chromium.decode(version, product)), "\n"))
+})
