@@ -31,6 +31,24 @@ eyg run target/compile.eyg
 The guest sees the script's sibling `hello` directory as `/`. Output appears in
 `target/hello/build`, including `gleam_prelude.mjs` for JavaScript.
 
+## Run in a local Cloud box
+
+Start the local [Cloud services](../cloud/CONTRIBUTING.md#local-setup) and put `eyg-wasi-run` on the host PATH.
+From the same shell as above, seed the box with the same
+module and project. The example reads the module from the box with `ReadFile`.
+
+```bash
+(
+  cd ../cloud
+  source .env.local
+  tool=../wasm_gleam_compiler
+  gleam dev box run "$tool/examples/compile.eyg" \
+    "$tool/target/wasm32-wasip1/release/gleam.wasm:/gleam.wasm" \
+    "$tool/examples/hello/src/main.gleam:/hello/src/main.gleam" \
+    "$tool/examples/hello/src/hello/greet.gleam:/hello/src/hello/greet.gleam"
+)
+```
+
 ## Commands
 
 Only modules under `/src` are compiled. There is no dependency resolution, so the

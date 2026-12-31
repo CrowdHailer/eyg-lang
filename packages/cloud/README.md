@@ -10,6 +10,15 @@ The root of a single distributed durable type safe file system.
 A box is a single timeline of changes to a file system.
 Terminals are scoped to a single box.
 
+### WebAssembly
+
+Use [WasiExec](../../guides/wasi_exec.md) to run a WASI command against a
+box directory. Supply the program bytes in `module`, for example with a policy-approved `ReadFile`. The command has no sockets or access to the host filesystem.
+Cloud checks file operations as they happen. The command can handle a
+denial (`EACCES`) and continue. Approved changes become visible to the box
+on normal exit, including a nonzero exit. A trap or exhausted fuel discards
+them.
+
 ### Terminals
 
 API terminals live in memory and close after 30 minutes idle. The idle period

@@ -208,6 +208,31 @@ The command receives the result or a WASI error code at that call.
 If the command later traps or runs out of fuel, earlier changes remain
 on disk. This includes creating or truncating a file when opening it.
 
+## In a box
+
+Place the program in the box as a regular file. The script needs permission
+to read it as well as permission to run it. Start
+the [local services](../packages/cloud/CONTRIBUTING.md), then from
+`packages/cloud` try the same file against a fresh local box filesystem.
+
+```sh
+source .env.local
+gleam dev box run ../../echo.eyg ../wasi_runner/fixtures/echo.wasm:/work/echo.wasm
+```
+
+In a terminal use an existing box directory. The owner has access to the
+box files. A named policy must opt in with `wasi_exec`. Restrict that gate to
+the programs and directories the program needs.
+
+Cloud checks reads, directory listings and changes against the corresponding
+file gates as they happen. A denial returns `EACCES` to the command, which
+can recover and try another path. A gate that redirects an operation or
+supplies mock data cannot authorize it for a module.
+
+The command sees its approved changes immediately. Cloud publishes them
+together on normal exit, including the echo example's exit status of 3.
+A trap or exhausted fuel leaves the box directory unchanged.
+
 ## What the guest receives
 
 - Argument zero is `main`. Arguments
@@ -217,11 +242,11 @@ on disk. This includes creating or truncating a file when opening it.
   without symlinks or hard links.
 - There are no guest sockets, host paths, environment variables or display.
   Clock values are zero. Random bytes repeat and are unsuitable for secrets.
-- The CLI applies [runner limits](../packages/wasi_runner/README.md)
+- The CLI and Cloud share [runner limits](../packages/wasi_runner/README.md)
   on fuel, memory, file growth and output.
 
 Use `Exec` for a trusted installed host command in the CLI. It shares its
-launcher with `Spawn` and keeps its own policy gate.
+launcher with `Spawn` and keeps its own policy gate. Cloud has no host shell.
 
 ## Interactive commands
 

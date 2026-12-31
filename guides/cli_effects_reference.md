@@ -256,14 +256,17 @@ Run only trusted code.
 ### `WasiExec`
 
 `perform WasiExec({module, arguments, directory, stdin})` runs a WASI
-Preview 1 command in the direct CLI. The `module` field holds the WebAssembly bytes as a `Binary`. The guest receives the mounted directory, string arguments and
+Preview 1 command in the direct CLI or a Cloud box. The `module` field holds the WebAssembly bytes as a `Binary`. The guest receives the mounted directory, string arguments and
 binary stdin. The CLI performs each file operation before returning to
-the guest. Completed changes survive a trap. See [examples and permissions](wasi_exec.md).
+the guest. Completed changes survive a trap. Cloud checks each operation
+as it happens and publishes approved changes on normal exit, including
+nonzero exits. See [examples and permissions](wasi_exec.md).
 
 ### `SpawnWasm` and `SpawnWindow`
 
 `perform SpawnWasm({module, arguments, directory})` starts a headless WASI
-process on a private snapshot. Use the returned handle with `ProcessWrite`,
+process on a private snapshot. Supply the same binary `module` as for `WasiExec`. Its file changes are discarded on exit.
+Use the returned handle with `ProcessWrite`,
 `ProcessRead` and `ProcessStop`. See [interactive commands](wasi_exec.md#interactive-commands).
 
 `perform SpawnWindow({module, arguments, directory})` also lets the guest

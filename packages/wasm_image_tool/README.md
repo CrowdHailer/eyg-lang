@@ -21,6 +21,26 @@ It resizes each photo to fit a 240-pixel cell before filtering so the final
 command can assemble all twelve prints within its fuel budget.
 Open `target/demo/out/contact.png` to see the result.
 
+## Run in a local Cloud box
+
+Start the local [Cloud services](../cloud/CONTRIBUTING.md#local-setup) and put `eyg-wasi-run` on the host PATH.
+From `packages/cloud`, load the local configuration and seed the box with the same
+module and photos. The example reads the module from the box with `ReadFile`.
+
+```bash
+(
+  source .env.local
+  tool=../wasm_image_tool
+  photos=()
+  for file in "$tool"/examples/photos/*.jpg; do
+    photos+=("$file:/photos/${file##*/}")
+  done
+  gleam dev box run "$tool/examples/prints.eyg" \
+    "$tool/target/wasm32-wasip1/release/image-tool.wasm:/image-tool.wasm" \
+    "${photos[@]}"
+)
+```
+
 ## Commands
 
 The tool reads PNG and JPEG files and writes PNG files.

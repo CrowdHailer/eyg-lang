@@ -18,6 +18,16 @@ To run Gleam with the same configuration:
 (set -a; source .env.local; set +a; gleam test)
 ```
 
+### WASI commands
+
+Cloud tests use the same [WASI runner](../wasi_runner/README.md) as the CLI.
+From this directory install it with `cargo install --locked --path ../wasi_runner`.
+For a development build use `(cd ../wasi_runner && cargo build --locked)` and
+`export EYG_WASI_RUN="$PWD/../wasi_runner/target/debug/eyg-wasi-run"`.
+The Cloud Dockerfile builds a release binary. No Rust toolchain is needed
+in the running container. See the [effect guide](../../guides/wasi_exec.md)
+for loading modules, policy checks and testing locally.
+
 ### Database
 
 Run a SQL query against the configured database using the dev task:
