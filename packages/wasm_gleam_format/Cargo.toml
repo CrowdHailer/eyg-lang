@@ -1,0 +1,24 @@
+[package]
+name = "gleam-format-wasm"
+version = "1.19.2"
+edition = "2024"
+license = "Apache-2.0"
+description = "The Gleam formatter as a pure function, for the EYG WasmCall effect."
+publish = false
+
+[lib]
+name = "gleam_format_wasm"
+crate-type = ["cdylib"]
+
+[dependencies]
+gleam-format = { git = "https://github.com/gleam-lang/gleam", tag = "v1.19.2" }
+camino = "1"
+# A dependency of gleam-core. It has no source of randomness on this target.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -14,10 +14,12 @@ import input
 import kryptos/eddsa
 import loam/exec
 import loam/internal/crypto
+import loam/wasm
 import midas/effect
 import shellout
 import simplifile
 import touch_grass/exec as exec_effect
+import touch_grass/wasm_call
 import untethered/keypair
 
 pub type Metadata {
@@ -76,6 +78,8 @@ pub type Effect(a) {
   Stdin(fn(Result(String, String)) -> Effect(a))
   Stdout(String, fn(Nil) -> Effect(a))
   Wait(Int, fn(Nil) -> Effect(a))
+  /// Call a function in a WebAssembly module, see `loam/wasm`.
+  WasmCall(wasm_call.Input, fn(Result(BitArray, String)) -> Effect(a))
   WriteFile(String, String, fn(Result(Nil, String)) -> Effect(a))
   WriteFileBits(
     String,
@@ -151,6 +155,10 @@ pub fn write_stderr(text) {
 
 pub fn wait(milliseconds) {
   Wait(milliseconds, Done)
+}
+
+pub fn wasm_call(input) {
+  WasmCall(input, Done)
 }
 
 pub fn generate_key() {
@@ -282,6 +290,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       Stdout(text, fn(response) { then(resume(response), func) })
     Wait(timeout, resume) ->
       Wait(timeout, fn(response) { then(resume(response), func) })
+    WasmCall(input, resume) ->
+      WasmCall(input, fn(output) { then(resume(output), func) })
   }
 }
 
@@ -407,6 +417,10 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
     Wait(duration, resume) -> {
       use response <- promise.await(promise.wait(duration))
       run(resume(response))
+    }
+    WasmCall(input, resume) -> {
+      use output <- promise.await(wasm.call(input, wasm.timeout))
+      run(resume(output))
     }
   }
 }

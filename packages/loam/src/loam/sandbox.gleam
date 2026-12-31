@@ -207,6 +207,8 @@ pub fn run(
         sandbox,
       )
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
+    system.WasmCall(_, resume) ->
+      run(resume(Error("WasmCall is unavailable")), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {
       let assert [value, ..rest] = sandbox.random_values

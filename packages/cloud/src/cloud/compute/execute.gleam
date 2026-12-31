@@ -49,6 +49,7 @@ import touch_grass/sleep
 import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_out
+import touch_grass/wasm_call
 import unixfs/mfs
 
 pub type Output {
@@ -261,6 +262,10 @@ fn perform_effect(effect, label, state: State, root, emit) {
       |> change(state, root, delete_file.encode)
     computer.Env(name:) -> #(get_env(name, state.secrets), root)
     computer.Exec(_) -> #(Ok(exec.encode(Error("Exec is unavailable"))), root)
+    computer.WasmCall(_) -> #(
+      Ok(wasm_call.encode(Error("WasmCall is unavailable"))),
+      root,
+    )
     computer.Fetch(request) -> #(fetch(request), root)
     computer.Flip -> #(flip(), root)
     computer.Hash(input) -> #(hash(input), root)

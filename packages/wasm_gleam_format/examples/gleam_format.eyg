@@ -1,0 +1,24 @@
+// Wrap the module as a function `(String) -> Ok(String) | Error(String)`.
+(module) -> {
+  (source) -> {
+    match perform WasmCall({module, function: "format", input: !string_to_binary(source)}) {
+      Error(reason) -> { Error(reason) }
+      Ok(output) -> {
+        match !string_from_binary(output) {
+          Error(_) -> { Error("output is not text") }
+          Ok(text) -> {
+            match !string_split_once(text, "\n") {
+              Error(_) -> { Error("output has no status") }
+              Ok({pre: status, post: body}) -> {
+                match !equal(status, "ok") {
+                  True(_) -> { Ok(body) }
+                  False(_) -> { Error(body) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -244,6 +244,24 @@ match perform Exec({
 Returns `Result({exit: Int, output: String}, String)`.
 A program that runs returns `Ok`, `Error` means it could not be started.
 
+### `WasmCall`
+
+Call a pure function in a WebAssembly module, from a binary to a binary.
+
+```eyg
+match perform WasmCall({module, function: "format", input: !string_to_binary(source)}) {
+  Ok(output) -> { !string_from_binary(output) }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+- `module` is the bytes of a WebAssembly module, for example from `ReadFile`. It must not have any imports.
+- `function` is the name of an exported function, see [the calling convention](../packages/touch_grass/src/touch_grass/wasm_call.gleam).
+
+Returns `Result(Binary, String)`.
+`Error` means the module is invalid, the function trapped or it ran for more than 30 seconds.
+See the [Gleam formatter](../packages/wasm_gleam_format/README.md) for a complete example.
+
 ## Network
 
 ### `Fetch`

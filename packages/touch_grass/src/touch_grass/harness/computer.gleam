@@ -17,6 +17,7 @@ import touch_grass/file_system/read_file
 import touch_grass/file_system/write_file
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/wasm_call
 
 /// The case effect requested before any processing.
 /// 
@@ -46,6 +47,7 @@ pub type Effect {
   StandardError(String)
   StandardIn
   StandardOut(String)
+  WasmCall(wasm_call.Input)
   WriteFile(write_file.Input)
 }
 
@@ -81,6 +83,7 @@ pub fn effects() -> interface.Harness(Effect, meta) {
     tg.standard_error() |> tg.map(StandardError),
     tg.standard_in() |> tg.replace(StandardIn),
     tg.standard_out() |> tg.map(StandardOut),
+    tg.wasm_call() |> tg.map(WasmCall),
     tg.write_file() |> tg.map(WriteFile),
   ]
 }
@@ -115,5 +118,6 @@ const rule_mapping = [
   #("StandardError", policy.PolicyField("standard_error")),
   #("StandardIn", policy.PolicyField("standard_in")),
   #("StandardOut", policy.PolicyField("standard_out")),
+  #("WasmCall", policy.Unchecked),
   #("WriteFile", policy.PolicyField("write_file")),
 ]
