@@ -1,0 +1,20 @@
+// Wrap the module as a function `(String) -> Ok(String) | Error(String)`.
+(module) -> {
+  (source) -> {
+    let text = (bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "output is not text" }
+      }
+    }
+    match perform WasiCall({module, arguments: ["format", "--stdin"], stdin: !string_to_binary(source)}) {
+      Error(reason) -> { Error(reason) }
+      Ok({exit, stdout, stderr}) -> {
+        match !equal(exit, 0) {
+          True(_) -> { Ok(text(stdout)) }
+          False(_) -> { Error(text(stderr)) }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+// Format Gleam source from stdin to stdout.
+let gleam_format = import "./gleam_format.eyg"
+let path = "../target/wasm32-wasip1/release/gleam.wasm"
+
+let result = match perform ReadFile({path, offset: 0, limit: 10000000}) {
+  Error(reason) -> { Error(reason) }
+  Ok(module) -> {
+    match perform StandardIn({}) {
+      Error(reason) -> { Error(reason) }
+      Ok(bytes) -> {
+        match !string_from_binary(bytes) {
+          Error(_) -> { Error("stdin is not text") }
+          Ok(source) -> { gleam_format(module)(source) }
+        }
+      }
+    }
+  }
+}
+match result {
+  Ok(formatted) -> { perform StandardOut(formatted) }
+  Error(reason) -> {
+    let _ = perform StandardError(reason)
+    !never(perform Exit(1))
+  }
+}

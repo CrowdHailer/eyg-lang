@@ -38,6 +38,7 @@ import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
+import touch_grass/wasi_call
 
 pub fn cast(
   label: String,
@@ -99,6 +100,8 @@ pub fn extrinsic(
     }
     computer.StandardOut(text) ->
       system.map(system.write_stdout(text), standard_out.encode)
+    computer.WasiCall(input) ->
+      system.map(system.wasi_call(input), wasi_call.encode)
     computer.WriteFile(input) ->
       system.map(write_file(origin, input), write_file.encode)
   }

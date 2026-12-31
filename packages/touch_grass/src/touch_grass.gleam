@@ -32,6 +32,7 @@ import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
 import touch_grass/visit
+import touch_grass/wasi_call
 
 pub fn abort() -> Interface(String, a) {
   Interface(abort.label, abort.lift(), abort.lower(), abort.decode)
@@ -207,6 +208,15 @@ pub fn standard_out() -> Interface(String, a) {
 
 pub fn visit() -> Interface(uri.Uri, a) {
   Interface(visit.label, visit.lift(), visit.lower(), visit.decode)
+}
+
+pub fn wasi_call() -> Interface(wasi_call.Input, a) {
+  Interface(
+    wasi_call.label,
+    wasi_call.lift(),
+    wasi_call.lower(),
+    wasi_call.decode,
+  )
 }
 
 pub fn write_file() -> Interface(write_file.Input, a) {

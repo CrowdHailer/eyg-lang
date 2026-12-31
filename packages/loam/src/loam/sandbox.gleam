@@ -17,6 +17,7 @@ import gleam/result
 import loam/internal/crypto.{generate_key} as _
 import loam/sandbox/fs
 import loam/system
+import loam/wasi
 import midas/effect
 import simplifile
 import touch_grass/exec
@@ -207,6 +208,8 @@ pub fn run(
         sandbox,
       )
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
+    // A command cannot reach the host, so it does not need to be simulated.
+    system.WasiCall(input, resume) -> run(resume(wasi.call(input)), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {
       let assert [value, ..rest] = sandbox.random_values

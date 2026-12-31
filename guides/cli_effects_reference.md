@@ -244,6 +244,27 @@ match perform Exec({
 Returns `Result({exit: Int, output: String}, String)`.
 A program that runs returns `Ok`, `Error` means it could not be started.
 
+### `WasiCall`
+
+Run a WebAssembly (WASI Preview 1) command as a pure function.
+
+```eyg
+match perform WasiCall({module, arguments: ["format", "--stdin"], stdin: !string_to_binary(source)}) {
+  Ok({exit, stdout, stderr}) -> { !string_from_binary(stdout) }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+- `module` is the bytes of a WebAssembly module, for example from `ReadFile`.
+- `arguments` do not include the name of the program.
+
+Returns `Result({exit: Int, stdout: Binary, stderr: Binary}, String)`.
+A command that runs returns `Ok`, `Error` means the module is not a valid command or that it trapped.
+
+The command has no files, network or environment variables. The time is always zero and random bytes are always the same.
+There is no time limit, a command that does not finish blocks the program.
+See the [Gleam compiler](../packages/wasm_gleam_compiler/README.md) for a complete example.
+
 ## Network
 
 ### `Fetch`
