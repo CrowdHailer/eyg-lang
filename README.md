@@ -27,6 +27,7 @@ Projects in this repo introduce extra contraints, over regular programming langu
 - The language syntax is described in [`guides/syntax.md`](./guides/syntax.md).
 - Every `!builtin` is catalogued in [`guides/builtins_reference.md`](./guides/builtins_reference.md).
 - Full effect reference is in [`./guides/cli_effects_reference.md`](./guides/cli_effects_reference.md).
+- Automate a [local browser](./dark/browser/README.md) or call [Chromium DevTools](./dark/chromium/README.md) from EYG.
 - Write assertions and ordered effect expectations with [aok](./guides/writing_tests_with_aok.md).
 - File and import path resolution is explained in [`guides/file_resolution.md`](./guides/file_resolution.md).
 - To install from source see [`./guides/install_from_source.md`](./guides/install_from_source.md).

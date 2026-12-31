@@ -1,0 +1,127 @@
+// Runtime.evaluate returns a RemoteObject. Only its by-value JSON belongs
+// in page.text. No object handles or JavaScript wrappers are needed.
+let json = import "../../eyg_packages/json/index.eyg"
+let d = json.decode
+let abort = (reason) -> { !never(perform Abort(reason)) }
+let cat = (parts) -> { !list_fold(parts, "", (part, acc) -> { !string_append(acc, part) }) }
+
+let number = ({sign, integer, decimal, exponent}) -> {
+  let prefix = match sign { Positive(_) -> { "" } Negative(_) -> { "-" } }
+  let fraction = match !equal(decimal.size, 0) {
+    True(_) -> { "" }
+    False(_) -> {
+      let pad = !fix((self, digits) -> {
+        match !int_compare(!string_length(digits), decimal.size) {
+          Lt(_) -> { self(!string_append("0", digits)) }
+          | (_) -> { digits }
+        }
+      })
+      !string_append(".", pad(!int_to_string(decimal.numerator)))
+    }
+  }
+  let suffix = match !equal(exponent, 0) {
+    True(_) -> { "" }
+    False(_) -> { !string_append("e", !int_to_string(exponent)) }
+  }
+  cat([prefix, !int_to_string(integer), fraction, suffix])
+}
+
+// Extend the json decoder protocol for arbitrary JSON returned from a page.
+let encode = !fix((self, events) -> {
+  let {head, tail} = match !list_pop(events) {
+    Ok(parts) -> { parts }
+    Error(_) -> { abort("Missing evaluation value") }
+  }
+  let scalar = (value) -> { {value, rest: tail} }
+  match head.term {
+    String(text) -> { scalar(json.encode.string(text)) }
+    Integer(n) -> { scalar(!int_to_string(n)) }
+    Number(n) -> { scalar(number(n)) }
+    True(_) -> { scalar("true") }
+    False(_) -> { scalar("false") }
+    Null(_) -> { scalar("null") }
+    Array(_) -> {
+      let {value, rest} = d.list(self, events)
+      {value: json.encode.array(value), rest}
+    }
+    Object(_) -> {
+      let fields = !fix((next, rest, text, separator) -> {
+        let done = {value: !string_append(text, "}"), rest}
+        match !list_pop(rest) {
+          Error(_) -> { done }
+          Ok({head: field, tail}) -> {
+            match !int_compare(field.depth, head.depth) {
+              Gt(_) -> {
+                match field.term {
+                  Field(key) -> {
+                    let {value, rest} = self(tail)
+                    next(rest, cat([text, separator, json.encode.string(key), ":", value]), ",")
+                  }
+                  | (_) -> { abort("Invalid evaluation object") }
+                }
+              }
+              | (_) -> { done }
+            }
+          }
+        }
+      })
+      fields(tail, "{", "")
+    }
+    Field(_) -> { abort("Invalid evaluation value") }
+  }
+})
+
+// json.encode.string escapes the common whitespace controls. Escape the
+// remaining C0 bytes once across the whole document, including object keys.
+let escape = (text) -> {
+  let replacements = [
+    "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+    "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f",
+    "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017",
+    "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f"
+  ]
+  !list_fold(replacements, {text, n: 0}, (replacement, {text, n}) -> {
+    match !string_from_binary(!binary_from_integers([n])) {
+      Ok(control) -> { {text: !string_replace(text, control, replacement), n: !int_add(n, 1)} }
+      Error(_) -> { abort("Invalid control character") }
+    }
+  }).text
+}
+
+let optional = (fields, key) -> {
+  handle Abort((_, _) -> { None({}) }, (_) -> {
+    Some(d.field(key, (events) -> { {value: events, rest: events} }, fields))
+  })
+}
+let remote = d.object((fields) -> {
+  let _ = d.field("type", d.string, fields)
+  match optional(fields, "value") {
+    None(_) -> { "null" }
+    Some(events) -> { encode(events).value }
+  }
+})
+let response = d.object(d.field("result", d.object((fields) -> {
+  match optional(fields, "exceptionDetails") {
+    None(_) -> { d.field("result", remote, fields) }
+    Some(events) -> {
+      let reason = handle Abort((_, _) -> { "Page evaluation failed" }, (_) -> {
+        d.object(d.field("text", d.string), events).value
+      })
+      abort(reason)
+    }
+  }
+})))
+
+let evaluate = (raw) -> {
+  match json.parse(raw, response) {
+    Error(reason) -> { abort(reason) }
+    Ok(value) -> {
+      let text = escape(value)
+      match !int_compare(!binary_size(!string_to_binary(text)), 65536) {
+        Gt(_) -> { abort("Evaluation exceeds 64 KiB") }
+        | (_) -> { text }
+      }
+    }
+  }
+}
+evaluate

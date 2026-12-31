@@ -1,9 +1,9 @@
-
+let {list} = import "../eyg_packages/standard/index.eyg.json"
 let program = (program) -> {
   {program, arguments: [], directory: ".", environment: []}
 }
 let with_arg = (command, argument) -> {
-  let arguments = @standard.list.append(command.arguments, [argument])
+  let arguments = list.append(command.arguments, [argument])
   {arguments, ..command}
 }
 let run = (command) -> {

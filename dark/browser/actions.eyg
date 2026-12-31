@@ -1,0 +1,282 @@
+// DOM and Input commands. Selectors, text and filenames stay JSON data.
+let json = import "../../eyg_packages/json/index.eyg"
+let chromium = import "../chromium/index.eyg"
+let d = json.decode
+let e = json.encode
+let fail = (reason) -> { !never(perform Abort(reason)) }
+let check = match { Ok(v) -> { v } Error(reason) -> { fail(reason) } }
+let required = match { Ok(v) -> { v } Error(_) -> { fail("Invalid DOM response") } }
+let read = (driver, method, fields, key, decoder) -> {
+  let raw = check(driver.command(method, e.object(fields)))
+  check(chromium.decode(raw, d.object(d.field(key, decoder))))
+}
+let send = (driver, method, fields) -> {
+  let _ = check(driver.command(method, e.object(fields)))
+  {}
+}
+let first = (items) -> {
+  match !list_pop(items) {
+    Error(_) -> { fail("Element not found") }
+    Ok({head}) -> { head }
+  }
+}
+let frame = (driver) -> {
+  let info = d.object((fields) -> {
+    {id: d.field("id", d.string, fields), loader: d.field("loaderId", d.string, fields)}
+  })
+  read(driver, "Page.getFrameTree", [], "frameTree", d.object(d.field("frame", info)))
+}
+
+let node = (id) -> { e.field("nodeId", e.integer(id)) }
+let query = (driver, id, css) -> {
+  let fields = [node(id), e.field("selector", e.string(css))]
+  read(driver, "DOM.querySelectorAll", fields, "nodeIds", d.list(d.integer))
+}
+// Frontend node IDs are valid only within this document request. Convert
+// a saved AX backend ID only after verifying the frame and loader.
+let locate = (driver, current, target) -> {
+  let root = read(driver, "DOM.getDocument", [e.field("depth", "0")], "root", d.object(d.field("nodeId", d.integer)))
+  match target {
+    Css(css) -> {
+      match !list_pop(query(driver, root, css)) {
+        Error(_) -> { fail("Element not found") }
+        Ok({head, tail}) -> {
+          match !list_pop(tail) {
+            Error(_) -> { head }
+            Ok(_) -> { fail("Ambiguous selector") }
+          }
+        }
+      }
+    }
+    Ref(ref) -> {
+      let stale = (_) -> { fail("Unknown or stale reference. Read the current tree again.") }
+      let _ = match !equal(frame(driver), current.document) {
+        False(_) -> { stale({}) }
+        True(_) -> { {} }
+      }
+      let backend = !list_fold(current.targets, 0, (item, found) -> {
+        match !equal(ref, item.ref) { True(_) -> { item.node } False(_) -> { found } }
+      })
+      let _ = match !equal(backend, 0) { True(_) -> { stale({}) } False(_) -> { {} } }
+      let ids = e.field("backendNodeIds", e.array([e.integer(backend)]))
+      let id = first(read(driver, "DOM.pushNodesByBackendIdsToFrontend", [ids], "nodeIds", d.list(d.integer)))
+      match !equal(id, 0) { True(_) -> { stale({}) } False(_) -> { id } }
+    }
+  }
+}
+
+// CSS positions can have fractional pixels. Round toward zero when
+// converting them into integer coordinates for Input.dispatchMouseEvent.
+let coordinate = (events) -> {
+  let {head, tail} = required(!list_pop(events))
+  let value = match head.term {
+    Integer(n) -> { n }
+    Number({sign, integer}) -> {
+      match sign { Positive(_) -> { integer } Negative(_) -> { !int_subtract(0, integer) } }
+    }
+    | (_) -> { fail("Invalid CSS coordinate") }
+  }
+  {value, rest: tail}
+}
+let center = (driver, id) -> {
+  let points = first(read(driver, "DOM.getContentQuads", [node(id)], "quads", d.list(d.list(coordinate))))
+  // A quad contains the x and y coordinates of each corner in turn.
+  let totals = !list_fold(points, {x: 0, y: 0}, (n, sum) -> { {x: sum.y, y: !int_add(sum.x, n)} })
+  {x: required(!int_divide(totals.x, 4)), y: required(!int_divide(totals.y, 4))}
+}
+let wait = (driver, current, target) -> {
+  let deadline = !int_add(perform Now({}), 12000)
+  let poll = !fix((again, _) -> {
+    let shown = handle Abort((_, _) -> { False({}) }, (_) -> {
+      let _ = center(driver, locate(driver, current, target))
+      True({})
+    })
+    match shown {
+      True(_) -> { {} }
+      False(_) -> {
+        match !int_compare(perform Now({}), deadline) {
+          Lt(_) -> { let _ = perform Sleep(100) again({}) }
+          | (_) -> { fail("Timed out waiting for visible element") }
+        }
+      }
+    }
+  })
+  poll({})
+}
+
+let attributes = d.field("attributes", d.list(d.string))
+let attribute = !fix((again, pairs, key, fallback) -> {
+  match !list_pop(pairs) {
+    Error(_) -> { fallback }
+    Ok({head, tail}) -> {
+      let {head: value, tail: rest} = required(!list_pop(tail))
+      match !equal(head, key) {
+        True(_) -> { value }
+        False(_) -> { again(rest, key, fallback) }
+      }
+    }
+  }
+})
+let option_value = d.object((fields) -> {
+  let children = d.field("children", d.list(d.object(d.field("nodeValue", d.string))), fields)
+  let label = !list_fold(children, "", (part, text) -> { !string_append(text, part) })
+  attribute(attributes(fields), "value", label)
+})
+let press = (driver, combination) -> {
+  let _ = match !int_compare(!binary_size(!string_to_binary(combination)), 128) {
+    Gt(_) -> { fail("Key combination too long") }
+    | (_) -> { {} }
+  }
+  let keys = [
+    {name: "Backspace", code: 8}, {name: "Tab", code: 9},
+    {name: "Enter", code: 13}, {name: "Escape", code: 27},
+    {name: "Space", code: 32}, {name: "PageUp", code: 33},
+    {name: "PageDown", code: 34}, {name: "End", code: 35},
+    {name: "Home", code: 36}, {name: "ArrowLeft", code: 37},
+    {name: "ArrowUp", code: 38}, {name: "ArrowRight", code: 39},
+    {name: "ArrowDown", code: 40}, {name: "Delete", code: 46}
+  ]
+  let modifiers = [{name: "Alt", code: 1}, {name: "Control", code: 2}, {name: "Meta", code: 4}, {name: "Shift", code: 8}]
+  let lookup = (items, key) -> {
+    !list_fold(items, 0, ({name, code}, found) -> {
+      match !equal(name, key) { True(_) -> { code } False(_) -> { found } }
+    })
+  }
+  let {head, tail} = !string_split(combination, "+")
+  let {key, mask} = !list_fold(tail, {key: head, mask: 0}, (next, {key, mask}) -> {
+    let bit = lookup(modifiers, key)
+    match !equal(bit, 0) {
+      True(_) -> { fail("Invalid key modifier") }
+      False(_) -> { {key: next, mask: !int_add(mask, bit)} }
+    }
+  })
+  let code = lookup(keys, key)
+  let vk = match !equal(code, 0) {
+    False(_) -> { code }
+    True(_) -> {
+      match !equal(!string_length(key), 1) {
+        False(_) -> { fail("Unknown key") }
+        True(_) -> { !binary_fold(!string_to_binary(!string_uppercase(key)), 0, (n, _) -> { n }) }
+      }
+    }
+  }
+  let text = match !equal(code, 0) {
+    True(_) -> { key }
+    False(_) -> {
+      match !equal(code, 32) {
+        True(_) -> { " " }
+        False(_) -> { match !equal(code, 13) { True(_) -> { "\r" } False(_) -> { "" } } }
+      }
+    }
+  }
+  let fields = [
+    e.field("key", e.string(key)), e.field("windowsVirtualKeyCode", e.integer(vk)),
+    e.field("modifiers", e.integer(mask))
+  ]
+  let extra = match !int_compare(mask, 8) {
+    Eq(_) -> { !string_uppercase(text) }
+    | (_) -> { match !equal(mask, 0) { True(_) -> { text } False(_) -> { "" } } }
+  }
+  let _ = send(driver, "Input.dispatchKeyEvent", [e.field("type", e.string("keyDown")), e.field("text", e.string(extra)), ..fields])
+  send(driver, "Input.dispatchKeyEvent", [e.field("type", e.string("keyUp")), ..fields])
+}
+// Navigate the enabled options using native keyboard events so the select
+// element runs its own input/change handling, even when scripts are disabled.
+let select = (driver, id, value) -> {
+  let choose = !fix((again, options, steps) -> {
+    match !list_pop(options) {
+      Error(_) -> { fail("Unknown select option") }
+      Ok({head, tail}) -> {
+        let fields = [node(head), e.field("depth", "1")]
+        let actual = read(driver, "DOM.describeNode", fields, "node", option_value)
+        match !equal(value, actual) {
+          True(_) -> { steps }
+          False(_) -> { again(tail, [head, ..steps]) }
+        }
+      }
+    }
+  })
+  let steps = choose(query(driver, id, "option:enabled"), [])
+  let _ = send(driver, "DOM.focus", [node(id)])
+  let _ = press(driver, "Home")
+  !list_fold(steps, {}, (_, _) -> { press(driver, "ArrowDown") })
+}
+
+let mouse = (driver, kind, x, y, extra) -> {
+  send(driver, "Input.dispatchMouseEvent", [e.field("type", e.string(kind)), e.field("x", e.integer(x)), e.field("y", e.integer(y)), ..extra])
+}
+let click = (driver, {x, y}) -> {
+  let extra = [e.field("button", e.string("left")), e.field("clickCount", "1")]
+  let _ = mouse(driver, "mousePressed", x, y, extra)
+  mouse(driver, "mouseReleased", x, y, extra)
+}
+
+// A hidden or covered element can still have a layout box. Reject the
+// click if the point would reach an unrelated node, including an overlay.
+let click_element = (driver, id) -> {
+  let _ = send(driver, "DOM.scrollIntoViewIfNeeded", [node(id)])
+  let point = center(driver, id)
+  let fields = [e.field("x", e.integer(point.x)), e.field("y", e.integer(point.y))]
+  let hit = read(driver, "DOM.getNodeForLocation", fields, "nodeId", d.integer)
+  let _ = match !equal(hit, id) {
+    True(_) -> { {} }
+    False(_) -> {
+      let inside = !list_fold(query(driver, id, "*"), False({}), (child, found) -> {
+        match !equal(hit, child) { True(_) -> { True({}) } False(_) -> { found } }
+      })
+      match inside {
+        True(_) -> { {} }
+        False(_) -> { fail("Element is not visible or another element covers it") }
+      }
+    }
+  }
+  click(driver, point)
+}
+let run = (driver, current, command) -> {
+  let find = (target) -> { locate(driver, current, target) }
+  let input = (text) -> { send(driver, "Input.insertText", [e.field("text", e.string(text))]) }
+  match command {
+    WaitFor(target) -> { wait(driver, current, target) }
+    Click(target) -> { click_element(driver, find(target)) }
+    Fill({target, text}) -> {
+      let id = node(find(target))
+      let attrs = read(driver, "DOM.describeNode", [id], "node", d.object(attributes))
+      let _ = match !equal(!string_lowercase(attribute(attrs, "type", "")), "file") {
+        True(_) -> { fail("Use Upload for a file input") }
+        False(_) -> { {} }
+      }
+      let _ = send(driver, "DOM.focus", [id])
+      let _ = send(driver, "Input.dispatchKeyEvent", [
+        e.field("type", e.string("rawKeyDown")), e.field("commands", e.array([e.string("selectAll")]))
+      ])
+      match !equal(text, "") { True(_) -> { press(driver, "Backspace") } False(_) -> { input(text) } }
+    }
+    Select({target, value}) -> { select(driver, find(target), value) }
+    Type(text) -> { input(text) }
+    Press(key) -> { press(driver, key) }
+    Scroll({x, y}) -> {
+      mouse(driver, "mouseWheel", 1, 1, [e.field("deltaX", e.integer(x)), e.field("deltaY", e.integer(y))])
+    }
+    ClickAt(position) -> { click(driver, position) }
+    Upload({target, name, content}) -> {
+      let id = node(find(target))
+      let file = check(perform BrowserFile(Upload({name, content})))
+      let files = e.field("files", e.array([e.string(file.name)]))
+      match driver.command("DOM.setFileInputFiles", e.object([id, files])) {
+        Ok(_) -> { {} }
+        Error(_) -> { fail("Expected a file input") }
+      }
+    }
+  }
+}
+
+// getDocument subscribes to DOM mutations. Release that subscription even
+// on a failed lookup so unrelated page activity cannot fill the pipe.
+let act = (driver, current, command) -> {
+  let result = handle Abort((reason, _) -> { Error(reason) }, (_) -> {
+    Ok(run(driver, current, command))
+  })
+  let _ = driver.command("DOM.disable", "{}")
+  check(result)
+}
+{frame, act}

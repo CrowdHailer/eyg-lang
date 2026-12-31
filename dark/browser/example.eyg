@@ -1,0 +1,27 @@
+// Extract fields from the rendered page. The body of visit also runs in Cloud.
+let browser = import "./index.eyg"
+let check = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let visit = (url) -> {
+  let _ = check(perform Browser(Navigate(url)))
+  let _ = check(perform Browser(WaitFor(Css("body"))))
+  let fields = "({title: document.title, heading: document.querySelector('h1')?.innerText, fields: Object.fromEntries([...document.querySelectorAll('main dt')].map(dt => [dt.innerText.trim(), dt.nextElementSibling?.innerText.trim()]))})"
+  let page = check(perform Browser(Evaluate(fields)))
+  perform StandardOut(!string_append(page.text, "\n"))
+}
+
+{script: (args) -> {
+  let url = match !list_pop(args) {
+    Ok({head}) -> { head }
+    Error(_) -> { "https://example.com/" }
+  }
+  handle Abort((reason, _) -> {
+    let _ = perform StandardError(!string_append(reason, "\n"))
+    1
+  }, (_) -> {
+    let _ = browser.run((_) -> { visit(url) })
+    0
+  })
+}}

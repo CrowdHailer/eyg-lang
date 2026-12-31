@@ -1,0 +1,39 @@
+let evaluate = import "./evaluation.eyg"
+let expect = (label, actual, expected) -> {
+  match !equal(actual, expected) {
+    True(_) -> { {} }
+    False(_) -> { !never(perform Abort(label)) }
+  }
+}
+let cat = (parts) -> { !list_fold(parts, "", (part, acc) -> { !string_append(acc, part) }) }
+let response = (kind, value) -> {
+  cat(["{\"result\":{\"result\":{\"value\":", value, ",\"type\":\"", kind, "\"}}}"])
+}
+let failure = (raw) -> {
+  handle Abort((reason, _) -> { reason }, (_) -> { let _ = evaluate(raw) "" })
+}
+let check = (kind, value) -> { expect(kind, evaluate(response(kind, value)), value) }
+handle Abort((reason, _) -> {
+  let _ = perform StandardError(!string_append(reason, "\n"))
+  !never(perform Exit(1))
+}, (_) -> {
+  let _ = check("object", "{\"hello\":[1,true,false,null,[],{},[{}]],\"exceptionDetails\":{\"value\":\"ok\"}}")
+  let _ = check("object", "{\"\\\"\":\"\\b\\t\\n\\f\\r\\u0000\\u001f\",\"\\u0001\":\"\\\\\"}")
+  let _ = check("object", "null")
+  let _ = check("string", "\"😺, \\\"hello\\\"\"")
+  let _ = check("boolean", "false")
+  let _ = check("number", "-42")
+  let _ = check("number", "-0.00005")
+  let _ = check("number", "12.0300e-2")
+  let _ = check("number", "3e9")
+  let _ = expect("undefined", evaluate("{\"result\":{\"result\":{\"type\":\"undefined\"}}}"), "null")
+  let _ = expect("exception", failure("{\"result\":{\"result\":{\"type\":\"object\"},\"exceptionDetails\":{\"text\":\"Uncaught\"}}}"), "Uncaught")
+  let _ = !list_fold(["invalid", "[]", "{}", "{\"value\":{}}", "{\"result\":{\"result\":{}}}", "{\"result\":{\"result\":1}}"], {}, (raw, _) -> {
+    expect("invalid response", !equal(failure(raw), ""), False({}))
+  })
+  let huge = !list_fold([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15], "é", (_, s) -> { !string_append(s, s) })
+  let near = match !string_split_once(huge, "é") { Ok({post}) -> { post } Error(_) -> { "" } }
+  let _ = check("string", cat(["\"", near, "\""]))
+  let _ = expect("count bytes and quotes", failure(response("string", cat(["\"", near, "x\""]))), "Evaluation exceeds 64 KiB")
+  perform StandardOut("Evaluation tests passed\n")
+})
