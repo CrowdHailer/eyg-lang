@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One viewer, ten ways to coordinate · EYG</title>
+<style>
+  :root { --paper:#f7f5ea; --ink:#122e29; --muted:#4b6159; --rule:#bdc9bd; --leaf:#116647; --lime:#c8f078; --red:#ad3b21; --mono:ui-monospace,'DejaVu Sans Mono',monospace; }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:var(--paper); font:clamp(17px,1.45vw,25px)/1.43 system-ui,sans-serif }
+  header,footer,section { width:min(91%,1400px); margin:auto }
+  header,footer,nav,.bar { display:flex; align-items:center; gap:1em; justify-content:space-between }
+  header,footer { font:600 14px var(--mono); min-height:68px }
+  header { border-bottom:1px solid var(--rule) }
+  header b { display:inline-flex; align-items:center; gap:12px; letter-spacing:.09em }
+  header b:before { content:''; background:var(--leaf); width:22px; height:22px; border-radius:90% 5% 90% 5% }
+  footer { border-top:1px solid var(--rule); background:var(--paper) }
+  .deck footer { position:sticky; bottom:0; z-index:2 }
+  .deck main { min-height:calc(100svh - 136px); display:grid; align-items:center }
+  section { padding:clamp(30px,5vh,80px) 0 }
+  h1,h2,h3,p,pre,figure { margin:0 }
+  h1,h2 { font-family:Georgia,serif; font-weight:400; line-height:1.02; letter-spacing:-.047em; text-wrap:balance }
+  h1 { font-size:clamp(50px,7.8vw,126px) }
+  h2 { font-size:clamp(38px,4.8vw,80px); margin-bottom:.57em }
+  h3 { font-size:1.1em; margin-bottom:.4em }
+  p { max-width:58ch } p+p,pre+p,p+pre,.gap { margin-top:1em }
+  h1+p,.lead { font-size:1.15em; line-height:1.45; max-width:52ch }
+  .label,figcaption,small { font:600 .75em/1.55 var(--mono); color:var(--muted) }
+  .label { display:block; text-transform:uppercase; letter-spacing:.11em; color:var(--red); margin-bottom:1.4em }
+  .cols,.three { display:grid; gap:clamp(24px,4.5vw,70px); align-items:center; grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  .code { grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) }
+  .three { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start }
+  .three>div,.ruled { border-top:2px solid var(--leaf); padding-top:.9em }
+  .num { display:block; color:var(--leaf); font:italic 2.5em Georgia,serif; margin-bottom:.35em }
+  em,a,code { color:var(--leaf) }
+  a { text-underline-offset:.18em } code,pre { font-family:var(--mono) }
+  code { font-size:.9em; overflow-wrap:anywhere }
+  pre,.console { padding:1.35em; background:var(--ink); color:#f3f6df; border-radius:10px; font:clamp(13px,1.16vw,20px)/1.56 var(--mono); overflow:auto; tab-size:2 }
+  pre b,.console b { color:var(--lime) } pre i { color:#99cec0; font-style:normal }
+  figcaption { margin-top:1em } svg { width:100%; display:block }
+  button,select,.file { background:none; color:var(--ink); border:1px solid #879e90; font:600 14px/1.2 var(--mono); border-radius:6px; cursor:pointer; padding:10px 14px }
+  button:hover,.file:hover { background:#e0e9d4 } button:disabled { opacity:.4; cursor:default }
+  button:focus-visible,select:focus-visible,a:focus-visible,.file:focus-within { outline:3px solid #de6534; outline-offset:3px }
+  #next,.primary { color:white; background:var(--leaf); border-color:var(--leaf) }
+  #next:hover,.primary:hover { background:var(--ink) }
+  .file { position:relative; overflow:hidden } .file input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100% }
+  #meter { height:4px; position:fixed; left:0; top:0; background:var(--leaf) }
+  table { width:100%; border-collapse:collapse; font-size:.93em }
+  td,th { text-align:left; padding:.59em .55em; border-bottom:1px solid var(--rule); vertical-align:top }
+  th { font:600 .82em var(--mono); color:var(--muted) }
+  td:first-child { font-weight:600 }
+  .scores { font-size:.82em; font-variant-numeric:tabular-nums }
+  .scores td { padding:.34em .6em }
+  .scores td:nth-child(2) { background:linear-gradient(90deg,#d6eabb var(--length),transparent 0); width:20% }
+  .console pre { padding:1em 0 0; white-space:pre; height:13em; overflow:hidden; border-top:1px solid #60776f; margin-top:1em }
+  .buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:1em }
+  #log { display:block; font: .86em/1.7 var(--mono); min-height:6.8em; white-space:pre-wrap; color:var(--muted) }
+  .trace { background:#e7edd9; padding:1em; border-radius:8px }
+  .trace code { display:block; margin:.5em 0; font-weight:bold }
+  details { margin-top:1em } summary { cursor:pointer; color:var(--leaf); font-weight:600 }
+  @media(min-width:851px) and (max-height:820px) {
+    body { font-size:clamp(16px,2.34vh,19px) }
+    header,footer { min-height:56px } .deck main { min-height:calc(100svh - 112px) }
+    section { padding:3vh 0 } h2 { font-size:min(4.8vw,7.5vh) }
+    pre,.console { font-size:clamp(13px,1.95vh,16px) }
+  }
+  @media(max-width:850px) {
+    header,footer { font-size:12px; min-height:58px } .cols,.three { grid-template-columns:minmax(0,1fr) }
+    select { max-width:43vw; padding:8px } header b { font-size:0; gap:0 } header b:after { content:'EYG'; font-size:16px; padding-left:8px }
+    nav { gap:6px } .hint { display:none } .scores td:nth-child(2) { width:auto } .scores { font-size:.76em } td,th { padding:.4em .2em }
+    .scores td { padding:.4em .22em } .deck main { min-height:calc(100svh - 116px) } pre { white-space:pre-wrap; overflow-wrap:anywhere }
+  }
+  @media print {
+    @page { size:landscape; margin:14mm }
+    header,footer,#meter,.buttons { display:none } .deck main { display:block }
+    section,section[hidden] { display:block; break-after:page; width:100%; padding:0 }
+    body { font-size:14pt; print-color-adjust:exact } h1 { font-size:65pt } h2 { font-size:38pt } pre { font-size:10pt }
+  }
+</style>
+</head>
+<body>
+<div id="meter"></div>
+<header><b>EYG / RUNTIME FIELD NOTES</b><select id="contents" aria-label="Go to slide"></select></header>
+<main>
+<section data-name="The problem">
+  <div class="cols">
+    <div><span class="label">Concurrency in the CLI</span>
+      <h1>One viewer.<br>Ten ways to <em>coordinate.</em></h1>
+      <p>A file is loading. The user presses a key. How do we respond now and still get the file later?</p>
+    </div>
+    <figure>
+      <svg viewBox="0 0 520 365" role="img" aria-label="A load spans three key events and a resize, then delivers its result before quit returns to the caller.">
+        <rect width="520" height="365" rx="16" fill="#122e29"/>
+        <g font-family="monospace" font-size="15" fill="#ebf2db">
+          <text x="28" y="40">StartInteractive</text><text x="391" y="40">Ok(state)</text>
+          <path d="M36 59V319H478V59" fill="none" stroke="#aec3ae" stroke-dasharray="4 7"/>
+          <text x="57" y="103">load</text><text x="57" y="172">keys</text><text x="57" y="241">size</text>
+          <g fill="none" stroke-linecap="round" stroke-width="3"><path d="M125 98H376" stroke="#c8f078"/><path d="M125 167H449M125 236H449" stroke="#709289"/></g>
+          <g fill="#c8f078"><circle cx="376" cy="98" r="8"/><text x="315" y="79">Loaded</text></g>
+          <g fill="#fe986c"><circle cx="167" cy="167" r="8"/><circle cx="216" cy="167" r="8"/><circle cx="318" cy="167" r="8"/><circle cx="449" cy="167" r="8"/><text x="161" y="148">j</text><text x="210" y="148">j</text><text x="312" y="148">k</text><text x="443" y="148">q</text></g>
+          <circle cx="269" cy="236" r="8" fill="#90d9df"/><text x="245" y="216" fill="#90d9df">80×24</text>
+          <text x="57" y="294" fill="#c8f078">One load. Six actions. One return.</text>
+        </g>
+      </svg>
+      <figcaption>Time flows to the right. The caller waits for the session, not the first event.</figcaption>
+    </figure>
+  </div>
+</section>
+<section data-name="What RTIC gives us">
+  <span class="label">01 / The model</span><h2>Borrow the slot from Rust RTIC.</h2>
+  <p class="lead">Real-Time Interrupt-driven Concurrency lets an embedded application declare tasks, priorities and the resources each task can use.</p>
+  <div class="three gap">
+    <div><span class="num">01</span><h3>Hardware interrupts</h3><p>The platform supplies interrupt sources. The application defines what each handler does. Here the sources are keys and terminal size changes.</p></div>
+    <div><span class="num">02</span><h3>Software tasks</h3><p>In RTIC v2 a software task has one outstanding invocation. Other tasks may share its priority. A suspended download still occupies its slot.</p></div>
+    <div><span class="num">03</span><h3>Dynamic membership</h3><p>In EYG the application names the active slots each turn. One <code>load</code> means one invocation. Two concurrent files need two IDs.</p></div>
+  </div>
+  <p class="gap"><a href="https://rtic.rs/2/book/en/by-example/software_tasks.html">RTIC software tasks ↗</a> · EYG uses cooperative dispatch; there are no hardware deadlines or priority ceilings.</p>
+</section>
+<section data-name="The effect">
+  <span class="label">02 / The contract</span><h2>Describe every wait that matters.</h2>
+  <div class="cols code">
+    <pre><i>// EYG · start with keys and the current size</i>
+let key = {id: "key", run: (_) -> {
+  <b>Key</b>(perform NextKey({}))
+}}
+let size = {id: "size", run: (_) -> {
+  <b>Resize</b>(perform NextResize({}))
+}}
+let load = {id: "load", run: (_) -> {
+  <b>Loaded</b>(perform Fetch(request))
+}}
+let tasks = [key, size, load]
+let result = perform <b>StartInteractive</b>({
+  state: initial, tasks, update
+})</pre>
+    <div><h3>One action type, A</h3><p>Each <code>run</code> is an ordinary EYG function from <code>{}</code> to A. Tags combine different payloads into one union. A task can perform several waits before returning its action.</p>
+    <h3 class="gap">One state type, S</h3><p><code>update(S, A)</code> returns the next <code>{state, tasks}</code>. The caller gets <code>Ok(S)</code> or <code>Error(String)</code> after cleanup. The CLI checker connects the types across this whole call.</p></div>
+  </div>
+</section>
+<section data-name="The interest list">
+  <span class="label">03 / Reconciliation</span><h2>Like epoll, with a new list each turn.</h2>
+  <table><thead><tr><th>Returned plan</th><th>Runtime action</th><th>Example</th></tr></thead><tbody>
+    <tr><td>New ID</td><td>Start its thunk once.</td><td>Reload adds <code>load</code>.</td></tr>
+    <tr><td>Still waiting</td><td>Keep the existing invocation, even if the closure changed.</td><td>A resize cannot restart a fetch.</td></tr>
+    <tr><td>Just delivered</td><td>Rearm if listed, using the new closure.</td><td>Listen for the next key.</td></tr>
+    <tr><td>Omitted</td><td>Invalidate pending and queued work. Abort when possible.</td><td>File ready? Drop the slow timer.</td></tr>
+    <tr><td><code>[]</code></td><td>Release the session and resume the caller.</td><td>Quit with the last line number.</td></tr>
+  </tbody></table>
+  <p class="gap">Linux epoll reports file descriptor readiness. Here the host delivers completed EYG values. The order of the list does not assign priority. Duplicate IDs are errors.</p>
+</section>
+<section data-name="Viewer playground">
+  <span class="label">04 / Interactive trace</span><h2>Watch the active set change.</h2>
+  <div class="cols">
+    <div>
+      <div class="console"><div class="bar"><b id="fileName">field-notes.txt</b><span id="position"></span></div><pre id="page" aria-live="polite"></pre></div>
+      <div class="buttons" id="actions">
+        <button data-act="k">↑ k</button><button data-act="j">↓ j</button><button data-act="size">Resize</button><button data-act="r">Reload</button><button data-act="q">Quit</button>
+        <label class="file">Open text…<input type="file" accept="text/*,.md,.eyg" id="pick"></label>
+      </div>
+    </div>
+    <div>
+      <div class="trace"><small>RETURNED TASK IDS</small><code id="ids"></code><output id="log"></output></div>
+      <div class="buttons"><button class="primary" id="complete">Deliver file</button><button id="slow">Fire timer</button><button id="reset">Restart</button></div>
+      <p class="gap">Try resizing before delivery. Then load, scroll and quit. Restart and quit during loading to see cancellation.</p>
+      <figcaption>Browser simulation with manual timing. Files stay local. The runnable EYG version uses the real terminal and clock.</figcaption>
+    </div>
+  </div>
+</section>
+<section data-name="The direct program">
+  <span class="label">05 / The baseline</span><h2>Twelve lines connect the viewer.</h2>
+  <div class="cols code">
+    <pre>let v = import "./viewer.eyg"
+let run = (source) -> {
+  let update = (state, action) -> {
+    let state = <b>v.step</b>(state, action)
+    let _ = perform <b>Draw</b>(v.view(state))
+    {state, tasks: <b>v.tasks</b>(source, state)}
+  }
+  let state = v.initial
+  let result = perform StartInteractive({
+    state, tasks: v.tasks(source, state), update
+  })
+  v.finish((m) -> { m }, result)
+}
+v.app(run)</pre>
+    <div><h3>Store the file once</h3><p>Keep a reversed list above the current line and a forward list below it. Moving one line transfers one element. Only visible rows go to <code>Draw</code>.</p>
+      <h3 class="gap">Derive the waits</h3><p>Loading adds a read and a 500 ms timer. After <code>Loaded</code>, only keys and size remain. <code>q</code> sets <code>done</code>, making the plan empty.</p>
+      <p><a href="../examples/interactive/base.eyg">Base source</a> · <a href="../examples/interactive/viewer.eyg">Shared viewer</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="Elm architecture">
+  <span class="label">06 / Elm architecture</span><h2>Move the wiring into a library.</h2>
+  <div class="cols code">
+    <pre>let program = ({init, update, view, subscriptions}) -> {
+  let dispatch = (model, message) -> {
+    let state = <b>update</b>(model, message)
+    let _ = perform Draw(<b>view</b>(state))
+    {state, tasks: <b>subscriptions</b>(state)}
+  }
+  perform StartInteractive({
+    state: init.state, tasks: init.tasks,
+    update: dispatch
+  })
+}</pre>
+    <div><h3>Four things to supply</h3><p>Provide the initial model and tasks, a pure update function, a view and a subscription function. The adapter does the drawing.</p>
+      <p>The direct API already resembles Elm. This version adds just five lines across the adapter and its call site. It uses ordinary task functions for commands.</p>
+      <p><a href="../examples/interactive/elm.eyg">Read elm.eyg →</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="Signals">
+  <span class="label">07 / Signals</span><h2>Which values did the view read?</h2>
+  <div class="cols code">
+    <pre>let read = (cell) -> {
+  let _ = perform <b>Track</b>(cell.id)
+  cell.value
+}
+let observe = (render, cells) -> {
+  handle <b>Track</b>((id, resume, deps) -> {
+    resume({})([id, ..deps])
+  }, (_) -> {
+    let _ = perform Draw(render(cells))
+    let finish = (deps) -> { deps }
+    finish
+  })([])
+}</pre>
+    <div><h3>One dynamic observer</h3><p>Each read performs <code>Track</code>. An EYG handler records the ID and resumes the view. A change redraws only if the previous render read that cell.</p>
+      <p>At one row high, the viewer reads size but skips the page. Scrolling changes the hidden page. Enlarge the window and the new line appears.</p>
+      <p><a href="../examples/interactive/signals.eyg">Read signals.eyg →</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="CSP channels">
+  <span class="label">08 / Communicating sequential processes</span><h2>Make the sender wait for acceptance.</h2>
+  <div class="cols code">
+    <pre>let rendezvous = (producer, consumer) -> {
+  handle <b>Send</b>((value, resume) -> {
+    handle <b>Receive</b>((_, accept) -> {
+      resume(accept(value))
+    }, consumer)
+  }, producer)
+}
+
+<i>// In the viewer's update:</i>
+let state = rendezvous(producer, (_) -> {
+  v.step(model, perform Receive({}))
+})</pre>
+    <div><h3>One synchronous channel</h3><p>A ready task returns a producer closure. At <code>Send</code> it suspends. The consumer requests the value, applies the scroll and acknowledges with the new state.</p>
+      <p>Only then can the sender draw and finish. The channel assumes a receiver is available. A general CSP library would also queue blocked peers and handle deadlocks.</p>
+      <p><a href="../examples/interactive/csp.eyg">Read csp.eyg →</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="Actors and promises">
+  <span class="label">09 / Delivery semantics</span><h2>Consume a message or retain a value?</h2>
+  <div class="cols">
+    <div class="ruled"><h3><a href="../examples/interactive/actors.eyg">Actor</a> · a FIFO mailbox</h3>
+      <pre>let send = (to, message) -> {
+  {back: [message, ..to.back], ..to}
+}
+let turn = {id: "display", run: (_) -> {
+  <b>Deliver</b>({})
+}}</pre>
+      <p>The UI enqueues a frame and continues. A display turn consumes one message and updates the receiver’s private count. A slow receiver can build a backlog.</p>
+    </div>
+    <div class="ruled"><h3><a href="../examples/interactive/promises.eyg">Promise</a> · a single assignment</h3>
+      <pre>match promise {
+  Pending(readers) -> {
+    {promise: Pending([reader, ..readers]), acc}
+  }
+  <b>Resolved</b>(value) -> {
+    {promise, acc: notify(reader, value, acc)}
+  }
+}</pre>
+      <p>Register a reader before the file arrives. Resolve once, wake the readers and keep the result for late subscribers. Reload creates a fresh promise.</p>
+    </div>
+  </div>
+</section>
+<section data-name="Additional policies">
+  <span class="label">10 / More policies in EYG</span><h2>When may work proceed?</h2>
+  <table><thead><tr><th>Policy</th><th>Condition</th><th>What the viewer does</th></tr></thead><tbody>
+    <tr><td><a href="../examples/interactive/rtic.eyg">RTIC-inspired</a></td><td>Higher-priority input first</td><td>Defer publication one turn. A quit already in the ready batch can cancel it.</td></tr>
+    <tr><td><a href="../examples/interactive/pubsub.eyg">Pub/sub</a></td><td>A topic matches</td><td>Deliver the frame to both title and body subscribers.</td></tr>
+    <tr><td><a href="../examples/interactive/join.eyg">Join pattern</a></td><td>Both tokens exist</td><td>Consume the latest model and a frame permit together. Intermediate frames can collapse.</td></tr>
+    <tr><td><a href="../examples/interactive/stm.eyg">Single-store STM</a></td><td>A transaction can commit</td><td>Retry the snapshot after writes until dimensions are known. Draw only after commit.</td></tr>
+  </tbody></table>
+  <p class="gap">These are working subsets for a single cooperative event loop. They do not provide preemptive priorities, process isolation or parallel conflict detection.</p>
+</section>
+<section data-name="Race, both and select">
+  <span class="label">11 / Lifetime versus coordination</span><h2>A race makes the wrong decision.</h2>
+  <div class="cols code">
+    <pre>let race = (tasks) -> {
+  let update = (_, winner) -> {
+    {state: Some(winner), <b>tasks: []</b>}
+  }
+  perform StartInteractive({
+    state: None({}), tasks, update
+  })
+}</pre>
+    <div><p><strong>Race:</strong> first key wins, so the pending download is cancelled. Repeating this can starve the load.</p>
+      <p><strong>Both:</strong> keep the other operation, but wait for both before responding. Input feels frozen.</p>
+      <p><strong>Select:</strong> deliver the key now and keep the load listed. Exit only when the user asks. This asymmetry is the point of the interface.</p>
+      <p><a href="../examples/interactive/wait.eyg">Runnable race and both combinators →</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="Scorecard">
+  <span class="label">12 / Reproducible comparison</span><h2>How much code does each policy add?</h2>
+  <div class="cols code">
+    <table class="scores"><thead><tr><th>Policy</th><th>Lines</th><th>Complexity</th></tr></thead>
+    <tbody>
+      <tr><td>Direct / select</td><td>12</td><td>1</td></tr>
+      <tr><td>Elm</td><td>17</td><td>1</td></tr>
+      <tr><td>CSP</td><td>31</td><td>4</td></tr>
+      <tr><td>Pub/sub</td><td>32</td><td>4</td></tr>
+      <tr><td>RTIC-inspired</td><td>33</td><td>4</td></tr>
+      <tr><td>STM</td><td>35</td><td>6</td></tr>
+      <tr><td>Join</td><td>41</td><td>6</td></tr>
+      <tr><td>Signals</td><td>42</td><td>7</td></tr>
+      <tr><td>Promises</td><td>42</td><td>7</td></tr>
+      <tr><td>Actors</td><td>43</td><td>7</td></tr>
+    </tbody></table>
+    <div><h3>Count the differences</h3><p>All ten use the same 157-line viewer. The table counts additional nonblank, non-comment lines, including the policy implementation.</p>
+      <p>Complexity = 1 + occurrences of <code>match</code>, <code>!fix</code>, <code>!list_fold</code> and <code>handle</code>. The common viewer scores 28.</p>
+      <p>This estimates explicit control flow. It cannot measure the difficulty of reasoning about timing, or runtime performance.</p>
+      <p><a href="../examples/interactive/scores.mjs">Inspect the scoring script →</a></p>
+    </div>
+  </div>
+</section>
+<section data-name="Runtime costs">
+  <span class="label">13 / Engineering tradeoffs</span><h2>What the runtime must own.</h2>
+  <div class="three">
+    <div><span class="num">01</span><h3>Independent progress</h3><p>Each busy slot holds a continuation. The host starts asynchronous reads, timers and HTTP. Every action scans the returned list. More slots mean more memory and work per update.</p></div>
+    <div><span class="num">02</span><h3>Delivery &amp; cleanup</h3><p>Ignore stale completions, clear timers, abort HTTP and restore the TTY. Aborting cannot undo a server write. Size changes coalesce. A key slot buffers 256 extra keys, then drops overflow.</p></div>
+    <div><span class="num">03</span><h3>Boundaries</h3><p>One serialized writer avoids locks. A CPU-heavy thunk still blocks the loop. Callbacks get a restricted effect set. Imports must be captured first. Nested sessions are excluded.</p></div>
+  </div>
+  <p class="gap"><a href="../packages/loam/src/loam/interactive.gleam">Interpreter bridge</a> · <a href="../packages/loam/src/loam/reactor_ffi.mjs">Slot and TTY driver</a> · <a href="../packages/touch_grass/src/touch_grass/interactive.gleam">Effect types</a></p>
+</section>
+<section data-name="Run it">
+  <span class="label">14 / Try it locally</span><h2>Start with the direct version.</h2>
+  <pre><i># In packages/gleam_cli</i>
+gleam run -- script ../../examples/interactive/<b>base.eyg</b> ../../README.md
+
+<i># From the repository root after building the CLI</i>
+bun test examples/interactive/verify.test.mjs
+bun examples/interactive/scores.mjs</pre>
+  <div class="cols gap"><div><h3>Try a second policy</h3><p>Swap <code>base</code> for <code>elm</code>, <code>signals</code> or <code>actors</code>. Scroll with arrows or j/k. Press r to reload and q to return the line number.</p></div>
+    <div><h3>From inside eyg tui</h3><p>At the repo root, paste the expression below and press Enter after the import resolves.</p><pre>let v = import "examples/interactive/base.eyg"
+v.tui("../../README.md")</pre></div>
+  </div>
+  <p class="gap"><a href="../examples/interactive/README.md">Full source index &amp; test instructions</a> · <a href="cli_effects_reference.md#startinteractive">Effect reference</a></p>
+</section>
+</main>
+<footer><span id="count" aria-live="polite"></span><span class="hint">← → slides · Home / End · print for PDF</span><nav aria-label="Slideshow"><button id="prev">← Back</button><button id="next">Next →</button></nav></footer>
+<script>
+const $ = id => document.getElementById(id);
+const slides = [...document.querySelectorAll('section')];
+const pad = n => String(n).padStart(2,'0');
+let index;
+slides.forEach((s,i) => $('contents').add(new Option(`${pad(i+1)}  ${s.dataset.name}`, i+1)));
+function show() {
+  index = Math.max(0, Math.min(slides.length-1, (Number(location.hash.slice(1)) || 1)-1 | 0));
+  slides.forEach((s,i) => s.hidden = i !== index);
+  $('count').textContent = `${pad(index+1)} / ${slides.length}`;
+  $('meter').style.width = `${100*(index+1)/slides.length}%`;
+  $('prev').disabled = index === 0;
+  $('next').disabled = index === slides.length-1;
+  $('contents').value = index+1;
+  document.title = `${slides[index].dataset.name} · EYG`;
+  window.scrollTo(0,0);
+}
+function go(n) { location.hash = Math.max(1,Math.min(slides.length,n)); }
+document.body.classList.add('deck');
+$('contents').onchange = e => go(Number(e.target.value));
+$('prev').onclick = () => go(index);
+$('next').onclick = () => go(index+2);
+window.onhashchange = show;
+window.onkeydown = e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.matches('select,input')) return;
+  const dest = { ArrowLeft:index, ArrowRight:index+2, Home:1, End:slides.length }[e.key];
+  if (dest) { e.preventDefault(); go(dest); }
+  if (index === 4 && ['j','k','r','q'].includes(e.key)) act(e.key);
+};
+document.querySelectorAll('.scores tbody tr').forEach(row => {
+  row.style.setProperty('--length', `${100 * Number(row.cells[1].textContent)/43}%`);
+});
+show();
+
+// The manual clock keeps the event ordering visible during a presentation.
+let lines = ['FIELD NOTES / a walk along the river', '', '06:20  Dawn breaks over the water.', '06:31  The towpath is still wet.', '06:45  Two swans pass the lock.', '06:52  We cross the footbridge.', '07:03  Coffee at the old mill.', '07:27  A narrowboat heads north.', '07:40  The path turns to gravel.', '08:05  A heron lifts off.', '08:14  We reach the last gate.', '08:30  End of the trail.'];
+let topLine, compact, waiting, slow, done, log;
+function act(event) {
+  if (event === 'reset') {
+    topLine = 0; compact = slow = done = false; waiting = true;
+    log = ['StartInteractive → caller waiting'];
+  } else if (!done) {
+    let action = `Key("${event}")`;
+    if (event === 'size') { compact = !compact; action = `Resize(${compact ? '40×5' : '70×8'})`; }
+    if (event === 'complete') { waiting = false; action = 'Loaded → remove load & timer'; }
+    if (event === 'slow') { slow = true; action = 'Slow → keep load'; }
+    if (event === 'q') { done = true; action = `Quit → ${waiting ? 'cancel load, ' : ''}Ok(${topLine+1})`; }
+    if (event === 'r') { waiting = true; slow = false; topLine = 0; }
+    if (!waiting && event === 'j') topLine = Math.min(lines.length-1,topLine+1);
+    if (!waiting && event === 'k') topLine = Math.max(0,topLine-1);
+    log.push(action);
+  }
+  const tasks = done ? [] : ['keys','size'];
+  if (waiting && !done) { tasks.push('load'); if (!slow) tasks.push('slow'); }
+  $('ids').textContent = JSON.stringify(tasks);
+  $('log').textContent = log.slice(-4).join('\n');
+  $('position').textContent = done ? 'returned' : `Line ${topLine+1} · ${compact?'40×5':'70×8'}`;
+  $('page').textContent = done ? `Stopped at line ${topLine+1}` : waiting ? (slow ? 'Still loading...' : 'Loading...') :
+    lines.slice(topLine,topLine+(compact?4:7)).map(l => [...l].slice(0,compact?40:70).join('')).join('\n');
+  $('complete').disabled = done || !waiting;
+  $('slow').disabled = done || !waiting || slow;
+  document.querySelectorAll('[data-act]').forEach(b => b.disabled = done);
+}
+document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act));
+for (const id of ['complete','slow','reset']) $(id).onclick = () => act(id);
+$('pick').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  $('fileName').textContent = file.name.slice(0,24);
+  lines = file.size > 65536 ? ['File exceeds 64 KiB'] : (await file.text()).split(/\r?\n/);
+  act('reset'); act('complete');
+};
+act('reset');
+</script>
+</body>
+</html>

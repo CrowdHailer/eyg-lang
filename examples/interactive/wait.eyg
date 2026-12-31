@@ -1,0 +1,24 @@
+// Headless combinators. Each call owns all of its work, including the losers.
+let race = (tasks) -> {
+  let update = (_, winner) -> { {state: Some(winner), tasks: []} }
+  perform StartInteractive({state: None({}), tasks, update})
+}
+let both = (left, right) -> {
+  let a = {id: "a", run: (_) -> { Left(left({})) }}
+  let b = {id: "b", run: (_) -> { Right(right({})) }}
+  let update = (state, action) -> {
+    match action {
+      Left(value) -> {
+        let tasks = match state.right { Some(_) -> { [] } None(_) -> { [b] } }
+        {state: {left: Some(value), ..state}, tasks}
+      }
+      Right(value) -> {
+        let tasks = match state.left { Some(_) -> { [] } None(_) -> { [a] } }
+        {state: {right: Some(value), ..state}, tasks}
+      }
+    }
+  }
+  let state = {left: None({}), right: None({})}
+  perform StartInteractive({state, tasks: [a, b], update})
+}
+{race, both}

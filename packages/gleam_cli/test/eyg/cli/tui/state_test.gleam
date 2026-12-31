@@ -50,6 +50,28 @@ pub fn exit_in_program_stops_run_test() {
   assert history.Aborted("Exited with status 9") == outcome
 }
 
+pub fn interactive_call_suspends_the_shell_and_returns_its_state_test() {
+  let assert #(shell, [system.Interactive(_, resume)]) =
+    state.init([], h.execute_state())
+    |> h.with_code(
+      "let key = {id: \"key\", run: (_) -> { perform NextKey({}) }}
+      let update = (s, k) -> { {state: !int_add(s, !string_length(k)), tasks: []} }
+      match perform StartInteractive({state: 0, tasks: [key], update}) {
+        Ok(n) -> { !int_add(n, 1) }
+        Error(_) -> { 0 }
+      }",
+    )
+    |> h.key("enter")
+  assert shell.history == []
+  let assert state.Running(state.Handling(_, "StartInteractive", _), ..) =
+    shell.mode
+  let assert system.Done(reply) = resume(Ok(value.Integer(7)))
+  let assert #(shell, []) = state.update(shell, state.Task(reply))
+  let assert [history.Entry(outcome:, ..)] = shell.history
+  assert history.Success(Some(value.Integer(8))) == outcome
+  assert shell.mode == state.Navigating
+}
+
 pub fn cancel_program_test() {
   let #(state, effects) =
     state.init([], h.execute_state())

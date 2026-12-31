@@ -14,6 +14,7 @@ import input
 import kryptos/eddsa
 import loam/exec
 import loam/internal/crypto
+import loam/reactor
 import midas/effect
 import shellout
 import simplifile
@@ -53,6 +54,7 @@ pub type Effect(a) {
     fn(keypair.Keypair(eddsa.PrivateKey, eddsa.PublicKey)) -> Effect(a),
   )
   Hash(effect.HashAlgorithm, BitArray, fn(BitArray) -> Effect(a))
+  Interactive(reactor.Session, fn(Result(reactor.Value, String)) -> Effect(a))
   Now(fn(Int) -> Effect(a))
   Prompt(String, fn(Result(String, Nil)) -> Effect(a))
   Random(Int, fn(Int) -> Effect(a))
@@ -232,6 +234,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
   case effect {
     Done(value) -> func(value)
     Exit(status) -> Exit(status)
+    Interactive(session, resume) ->
+      Interactive(session, fn(result) { then(resume(result), func) })
     AppendFileBits(path, bytes, resume) ->
       AppendFileBits(path, bytes, fn(result) { then(resume(result), func) })
     DeleteFile(path, resume) ->
@@ -334,6 +338,10 @@ pub fn try(
 pub fn run(effect: Effect(a)) -> Promise(a) {
   case effect {
     Done(value) -> promise.resolve(value)
+    Interactive(session, resume) -> {
+      use result <- promise.await(reactor.run(session, embedded: False))
+      run(resume(result))
+    }
     Exit(status) -> {
       shellout.exit(status)
       panic as "the process did not stop"

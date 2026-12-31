@@ -1,0 +1,38 @@
+let v = import "./viewer.eyg"
+
+// Single-store STM. Transactions propose a replacement store, or Retry
+// without publishing any writes. Retry the observer on each store change.
+let atomically = (store, transaction) -> {
+  match transaction(store) {
+    Retry(_) -> { {store, output: None({})} }
+    Commit({store, value}) -> { {store, output: Some(value)} }
+  }
+}
+let write = (action, store) -> {
+  let model = v.step(store.model, action)
+  let sized = match action { Resize(_) -> { True({}) } | (_) -> { store.sized } }
+  Commit({store: {model, sized, dirty: True({})}, value: {}})
+}
+let snapshot = (store) -> {
+  match store.sized {
+    False(_) -> { Retry({}) }
+    True(_) -> {
+      match store.dirty {
+        False(_) -> { Retry({}) }
+        True(_) -> { Commit({store: {dirty: False({}), ..store}, value: v.view(store.model)}) }
+      }
+    }
+  }
+}
+let run = (source) -> {
+  let update = (store, action) -> {
+    let written = atomically(store, write(action))
+    let {store, output} = atomically(written.store, snapshot)
+    let _ = match output { Some(lines) -> { perform Draw(lines) } None(_) -> { {} } }
+    {state: store, tasks: v.tasks(source, store.model)}
+  }
+  let state = {model: v.initial, sized: False({}), dirty: False({})}
+  let result = perform StartInteractive({state, tasks: v.tasks(source, v.initial), update})
+  v.finish((s) -> { s.model }, result)
+}
+v.app(run)

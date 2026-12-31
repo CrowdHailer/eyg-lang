@@ -1,0 +1,19 @@
+let v = import "./viewer.eyg"
+
+// A program describes the model, pure update, view and subscriptions.
+let program = ({init, update, view, subscriptions}) -> {
+  let dispatch = (model, message) -> {
+    let state = update(model, message)
+    let _ = perform Draw(view(state))
+    {state, tasks: subscriptions(state)}
+  }
+  perform StartInteractive({state: init.state, tasks: init.tasks, update: dispatch})
+}
+let run = (source) -> {
+  let result = program({
+    init: {state: v.initial, tasks: v.tasks(source, v.initial)},
+    update: v.step, view: v.view, subscriptions: v.tasks(source)
+  })
+  v.finish((m) -> { m }, result)
+}
+v.app(run)

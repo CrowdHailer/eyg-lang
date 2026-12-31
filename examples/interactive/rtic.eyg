@@ -1,0 +1,37 @@
+let v = import "./viewer.eyg"
+
+// One load slot. Hardware-like key and resize interrupts run immediately;
+// software work publishes its result on the next turn. Already-ready keys
+// (including quit) can therefore run before a pending publication.
+let interests = (source, s) -> {
+  match s.model.done {
+    True(_) -> { [] }
+    False(_) -> {
+      match s.pending {
+        None(_) -> { v.tasks(source, s.model) }
+        Some(text) -> {
+          let publish = {id: "publish", run: (_) -> { Publish(text) }}
+          [v.keys, v.resize, publish]
+        }
+      }
+    }
+  }
+}
+let interrupt = (s, action) -> {
+  match action {
+    Loaded(text) -> { {pending: Some(text), ..s} }
+    Publish(text) -> { {model: v.step(s.model, Loaded(text)), pending: None({})} }
+    | (event) -> { {model: v.step(s.model, event), ..s} }
+  }
+}
+let run = (source) -> {
+  let update = (s, action) -> {
+    let state = interrupt(s, action)
+    let _ = perform Draw(v.view(state.model))
+    {state, tasks: interests(source, state)}
+  }
+  let state = {model: v.initial, pending: None({})}
+  let result = perform StartInteractive({state, tasks: interests(source, state), update})
+  v.finish((s) -> { s.model }, result)
+}
+v.app(run)

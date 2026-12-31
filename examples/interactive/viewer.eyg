@@ -1,0 +1,160 @@
+// The domain shared by all the examples. A line zipper makes either step O(1).
+let page = (text) -> {
+  let {head, tail} = !string_split(!string_replace(text, "\r\n", "\n"), "\n")
+  {above: [], here: head, below: tail, line: 1}
+}
+let down = (p) -> {
+  match !list_pop(p.below) {
+    Error(_) -> { p }
+    Ok({head, tail}) -> {
+      {above: [p.here, ..p.above], here: head, below: tail, line: !int_add(p.line, 1)}
+    }
+  }
+}
+let up = (p) -> {
+  match !list_pop(p.above) {
+    Error(_) -> { p }
+    Ok({head, tail}) -> {
+      {above: tail, here: head, below: [p.here, ..p.below], line: !int_subtract(p.line, 1)}
+    }
+  }
+}
+let initial = {
+  page: page("Loading..."), size: {columns: 80, rows: 24},
+  loading: True({}), slow: False({}), done: False({})
+}
+let key = (m, k) -> {
+  match !equal(k, "q") {
+    True(_) -> { {done: True({}), ..m} }
+    False(_) -> {
+      let k = match !equal(k, "j") { True(_) -> { "down" } False(_) -> { k } }
+      let k = match !equal(k, "k") { True(_) -> { "up" } False(_) -> { k } }
+      let p = match !equal(k, "down") { True(_) -> { down(m.page) } False(_) -> { m.page } }
+      let p = match !equal(k, "up") { True(_) -> { up(p) } False(_) -> { p } }
+      match !equal(k, "r") {
+        True(_) -> { {size: m.size, ..initial} }
+        False(_) -> { {page: p, ..m} }
+      }
+    }
+  }
+}
+let step = (m, event) -> {
+  match event {
+    Key(k) -> { key(m, k) }
+    Resize(size) -> { {size, ..m} }
+    Slow(_) -> { {slow: True({}), page: page("Still loading..."), ..m} }
+    Loaded(text) -> { {page: page(text), loading: False({}), ..m} }
+  }
+}
+let take = !fix((self, n, items) -> {
+  match !int_compare(n, 0) {
+    Gt(_) -> {
+      match !list_pop(items) {
+        Error(_) -> { [] }
+        Ok({head, tail}) -> { [head, ..self(!int_subtract(n, 1), tail)] }
+      }
+    }
+    | (_) -> { [] }
+  }
+})
+let view = (m) -> {
+  let size = !string_append(!int_to_string(m.size.columns), !string_append("x", !int_to_string(m.size.rows)))
+  let title = !string_append("Line ", !string_append(!int_to_string(m.page.line), "   "))
+  let help = !string_append(size, "   j/k or arrows: scroll   r: reload   q: quit")
+  let body = take(!int_subtract(m.size.rows, 1), [m.page.here, ..m.page.below])
+  [!string_append(title, help), ..body]
+}
+
+let decode = match {
+  Error(reason) -> { !string_append("Read failed: ", reason) }
+  Ok(bytes) -> {
+    match !int_compare(!binary_size(bytes), 65536) {
+      Gt(_) -> { "File exceeds 64 KiB" }
+      | (_) -> {
+        match !string_from_binary(bytes) {
+          Ok(text) -> { text }
+          Error(_) -> { "Expected UTF-8 text" }
+        }
+      }
+    }
+  }
+}
+let file = (path, _) -> { perform ReadFile({path, offset: 0, limit: 65537}) }
+// Optional loopback source: try a slow HTTP server without changing the UI.
+let http = (port, _) -> {
+  match perform Fetch({
+    method: GET({}), scheme: HTTP({}), host: "127.0.0.1", port: Some(port),
+    path: "/", query: None({}), headers: [], body: !string_to_binary("")
+  }) {
+    Ok(response) -> { Ok(response.body) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+let keys = {id: "keys", run: (_) -> { Key(perform NextKey({})) }}
+let resize = {id: "size", run: (_) -> { Resize(perform NextResize({})) }}
+let timer = {id: "slow", run: (_) -> { Slow(perform Sleep(500)) }}
+let load = (source) -> { {id: "load", run: (_) -> { Loaded(decode(source({}))) }} }
+let tasks = (source, m) -> {
+  match m.done {
+    True(_) -> { [] }
+    False(_) -> {
+      match m.loading {
+        False(_) -> { [keys, resize] }
+        True(_) -> {
+          match m.slow {
+            True(_) -> { [keys, resize, load(source)] }
+            False(_) -> { [keys, resize, load(source), timer] }
+          }
+        }
+      }
+    }
+  }
+}
+let finish = (project, result) -> {
+  match result {
+    Ok(state) -> { Ok(project(state).page.line) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+let app = (run) -> {
+  let tui = (path) -> { run(file(path)) }
+  let script = (args) -> {
+    let path = match !list_pop(args) { Ok(arg) -> { arg.head } Error(_) -> { "README.md" } }
+    let result = match !string_starts_with(path, "http:") {
+      True(_) -> {
+        match !string_split_once(path, ":") {
+          Ok({post}) -> {
+            match !int_parse(post) {
+              Ok(port) -> { run(http(port)) }
+              Error(_) -> { Error("Use http:PORT for a loopback server") }
+            }
+          }
+          Error(_) -> { Error("Missing port") }
+        }
+      }
+      False(_) -> {
+        match !string_starts_with(path, "/") {
+          True(_) -> { tui(path) }
+          False(_) -> {
+            match perform CWD({}) {
+              Ok(dir) -> { tui(!string_append(dir, !string_append("/", path))) }
+              Error(_) -> { Error("No current directory") }
+            }
+          }
+        }
+      }
+    }
+    match result {
+      Ok(line) -> {
+        let _ = perform StandardOut(!string_append("Stopped at line ", !string_append(!int_to_string(line), "\n")))
+        0
+      }
+      Error(reason) -> {
+        let _ = perform StandardError(!string_append(reason, "\n"))
+        1
+      }
+    }
+  }
+  {tui, script}
+}
+{initial, step, view, keys, resize, timer, load, tasks, finish, app}

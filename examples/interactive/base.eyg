@@ -1,0 +1,12 @@
+let v = import "./viewer.eyg"
+let run = (source) -> {
+  let update = (state, action) -> {
+    let state = v.step(state, action)
+    let _ = perform Draw(v.view(state))
+    {state, tasks: v.tasks(source, state)}
+  }
+  let state = v.initial
+  let result = perform StartInteractive({state, tasks: v.tasks(source, state), update})
+  v.finish((m) -> { m }, result)
+}
+v.app(run)

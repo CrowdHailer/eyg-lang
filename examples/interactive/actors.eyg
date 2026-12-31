@@ -1,0 +1,46 @@
+let v = import "./viewer.eyg"
+
+// An actor owns private state and a FIFO mailbox. Sending does not wait for
+// the receiver. A separate task schedules one receive per turn.
+let actor = (state) -> { {state, front: [], back: []} }
+let send = (to, message) -> { {back: [message, ..to.back], ..to} }
+let receive = (a, handle_message) -> {
+  let a = match !list_pop(a.front) {
+    Ok(_) -> { a }
+    Error(_) -> {
+      let front = !list_fold(a.back, [], (m, q) -> { [m, ..q] })
+      {front, back: [], ..a}
+    }
+  }
+  match !list_pop(a.front) {
+    Error(_) -> { a }
+    Ok({head, tail}) -> { {state: handle_message(a.state, head), front: tail, ..a} }
+  }
+}
+let turn = {id: "display", run: (_) -> { Deliver({}) }}
+let draw = (count, lines) -> {
+  let _ = perform Draw(lines)
+  !int_add(count, 1)
+}
+let run = (source) -> {
+  let update = ({model, display}, event) -> {
+    let state = match event {
+      Deliver(_) -> { {model, display: receive(display, draw)} }
+      | (message) -> {
+        let model = v.step(model, message)
+        {model, display: send(display, v.view(model))}
+      }
+    }
+    let tasks = v.tasks(source, state.model)
+    let empty = !equal({a: state.display.front, b: state.display.back}, {a: [], b: []})
+    let tasks = match state.model.done {
+      True(_) -> { [] }
+      False(_) -> { match empty { True(_) -> { tasks } False(_) -> { [turn, ..tasks] } } }
+    }
+    {state, tasks}
+  }
+  let state = {model: v.initial, display: actor(0)}
+  let result = perform StartInteractive({state, tasks: v.tasks(source, v.initial), update})
+  v.finish((s) -> { s.model }, result)
+}
+v.app(run)

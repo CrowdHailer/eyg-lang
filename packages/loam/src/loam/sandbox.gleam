@@ -201,6 +201,8 @@ pub fn run(
   case effect {
     system.Done(value) -> #(Returned(value), sandbox)
     system.Exit(status) -> #(Exited(status), sandbox)
+    system.Interactive(_, resume) ->
+      run(resume(Error("No interactive host in sandbox")), sandbox)
     system.Env(name, resume) ->
       run(
         resume(dict.get(sandbox.environment, name) |> option.from_result),

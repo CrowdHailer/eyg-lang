@@ -1,0 +1,45 @@
+let v = import "./viewer.eyg"
+
+// Track the cells actually read by this observer. Rebuild its dependencies
+// on each render. Track is handled here, not by the CLI.
+let read = (cell) -> {
+  let _ = perform Track(cell.id)
+  cell.value
+}
+let observe = (render, cells) -> {
+  handle Track((id, resume, deps) -> { resume({})([id, ..deps]) }, (_) -> {
+    let _ = perform Draw(render(cells))
+    let finish = (deps) -> { deps }
+    finish
+  })([])
+}
+let depends = (deps, id) -> {
+  !list_fold(deps, False({}), (dep, found) -> {
+    match !equal(dep, id) { True(_) -> { True({}) } False(_) -> { found } }
+  })
+}
+let cells = (m) -> {
+  {page: {id: "page", value: m.page}, size: {id: "size", value: m.size}}
+}
+let render = (c) -> {
+  let size = read(c.size)
+  match !int_compare(size.rows, 1) {
+    Gt(_) -> { v.view({page: read(c.page), size}) }
+    | (_) -> { ["Enlarge terminal"] }
+  }
+}
+let run = (source) -> {
+  let update = ({model, deps}, event) -> {
+    let model = v.step(model, event)
+    let changed = match event { Resize(_) -> { "size" } | (_) -> { "page" } }
+    let deps = match depends(deps, changed) {
+      True(_) -> { observe(render, cells(model)) }
+      False(_) -> { deps }
+    }
+    {state: {model, deps}, tasks: v.tasks(source, model)}
+  }
+  let state = {model: v.initial, deps: ["page", "size"]}
+  let result = perform StartInteractive({state, tasks: v.tasks(source, v.initial), update})
+  v.finish((s) -> { s.model }, result)
+}
+v.app(run)

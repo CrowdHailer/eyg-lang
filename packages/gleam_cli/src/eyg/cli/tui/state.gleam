@@ -18,6 +18,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/set
 import gleam/string
 import loam/execute
+import loam/interactive
 import loam/platform/computer
 import loam/system
 import morph/analysis
@@ -34,6 +35,7 @@ import morph/terminal/field
 import multiformats/cid/v1
 import touch_grass/abort
 import touch_grass/harness/computer as harness
+import touch_grass/interactive as interactive_type
 import touch_grass/interface
 import touch_grass/source
 import touch_grass/standard_in
@@ -181,6 +183,7 @@ pub fn repl_context(
 ) -> infer.Context {
   analysis.repl_context(scope, source.Location(source.Inline, source.Json))
   |> infer.with_effects(effect_types())
+  |> interactive_type.with_interactive
 }
 
 fn effect_types() {
@@ -410,7 +413,8 @@ fn command_key_press(
 
 // Keys that edit and navigate code the same way in every terminal interface.
 fn bound(state: State, key: String) {
-  case terminal.binding(key, effect_types(), packages(state)) {
+  let hints = list.append(effect_types(), interactive_type.hints())
+  case terminal.binding(key, hints, packages(state)) {
     Ok(terminal.Move(name, move)) -> navigate(state, name, move)
     Ok(terminal.Edit(operation)) -> edit(state, operation)
     Error(Nil) -> #(
@@ -550,6 +554,9 @@ fn loop(
           history.Exception(#(reason, location, env, k))
           |> finish_run(state.scope, occured, state)
       }
+    Error(#(break.UnhandledEffect("StartInteractive", lift), location, env, k)) ->
+      interactive.start(lift, location)
+      |> after_perform("StartInteractive", lift, env, k, state, occured)
     Error(#(break.UnhandledEffect(label, lift), location, env, k)) ->
       case computer.cast(label, lift) {
         Ok(effect) ->

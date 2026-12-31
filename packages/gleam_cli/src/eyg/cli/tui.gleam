@@ -19,6 +19,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import javascript/mutable_reference
 import loam/execute
+import loam/reactor
 import loam/system
 import plinthx/browser/abort
 import plinthx/node/process
@@ -72,7 +73,18 @@ pub fn execute(
   let layout = agent_view.cache()
   let previous = mutable_reference.new(None)
   let frame = mutable_reference.new(None)
+  let interactive = fn() {
+    case mutable_reference.get(state).shell.mode {
+      state.Running(state.Handling(_, "StartInteractive", _), ..) -> True
+      _ -> False
+    }
+  }
   let draw = fn() {
+    // The nested session borrows our raw terminal and alternate screen.
+    use <- bool.lazy_guard(interactive(), fn() {
+      let _ = mutable_reference.set(previous, None)
+      Nil
+    })
     let current =
       view.render_app(
         mutable_reference.get(state),
@@ -147,6 +159,7 @@ pub fn execute(
     let on_text = fn(chunk) {
       use <- guard
       cancel_timeout()
+      use <- bool.guard(interactive(), Nil)
       let input.Parsed(events, remainder) =
         input.parse(mutable_reference.get(input) <> chunk)
       let _ = mutable_reference.set(input, remainder)
@@ -280,6 +293,10 @@ fn cancel_provider(controller) {
 
 fn perform(task, controller) {
   case task {
+    system.Interactive(session, resume) -> {
+      use result <- promise.await(reactor.run(session, embedded: True))
+      system.run(resume(result))
+    }
     system.FetchStream(req, resume) -> {
       cancel_provider(controller)
       let active = abort.create()

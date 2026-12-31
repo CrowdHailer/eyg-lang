@@ -1,0 +1,34 @@
+let v = import "./viewer.eyg"
+
+// One synchronous channel, with a receiver always available. The producer
+// cannot continue past Send until the receiver has accepted its value.
+let rendezvous = (producer, consumer) -> {
+  handle Send((value, resume) -> {
+    handle Receive((_, accept) -> { resume(accept(value)) }, consumer)
+  }, producer)
+}
+let offer = (task) -> {
+  let run = (_) -> {
+    let value = task.run({})
+    let producer = (_) -> {
+      let state = perform Send(value)
+      let _ = perform Draw(v.view(state))
+      state
+    }
+    producer
+  }
+  {id: task.id, run}
+}
+let senders = (source, model) -> {
+  !list_fold(v.tasks(source, model), [], (task, acc) -> { [offer(task), ..acc] })
+}
+let run = (source) -> {
+  let update = (model, producer) -> {
+    let state = rendezvous(producer, (_) -> { v.step(model, perform Receive({})) })
+    {state, tasks: senders(source, state)}
+  }
+  let state = v.initial
+  let result = perform StartInteractive({state, tasks: senders(source, state), update})
+  v.finish((m) -> { m }, result)
+}
+v.app(run)

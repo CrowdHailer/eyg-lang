@@ -114,6 +114,65 @@ Argument is unit (`{}`). Returns `Ok(String) | Error({})`.
 
 ## I/O
 
+### `StartInteractive`
+
+Wait for several independent operations while keeping one owner of the state.
+`StandardIn` reads until EOF and a normal `Fetch` suspends the entire caller.
+Neither can wake the same program on input **or** completion without losing the other wait.
+The JavaScript CLI provides this scoped effect in `run`, `script`, `shell` and `tui`.
+It is separate from the policy-controlled computer harness. `eval` stays pure.
+
+```eyg
+let key = {id: "key", run: (_) -> { Key(perform NextKey({})) }}
+let size = {id: "size", run: (_) -> { Size(perform NextResize({})) }}
+let tasks = [key, size]
+let update = (state, action) -> {
+  match action {
+    Size(s) -> {
+      let _ = perform Draw(["Press q to return", !int_to_string(s.columns)])
+      {state: s.columns, tasks}
+    }
+    Key(k) -> {
+      match !equal(k, "q") {
+        True(_) -> { {state, tasks: []} }
+        False(_) -> { {state, tasks} }
+      }
+    }
+  }
+}
+perform StartInteractive({state: 0, tasks, update})
+```
+
+`Task(A) = {id: String, run: ({}) -> A}`. `update: (S, A) -> {state: S, tasks: List(Task(A))}`.
+The same `S` and `A` occur throughout the effect signature. As with other EYG effects,
+calls sharing a single effect row must agree on these types. `eyg check` a call to a
+script's entry point to check against the CLI harness, rather than just inferring its function type.
+
+- The caller suspends. An empty list, including at entry, returns `Ok(final_state)`.
+  Each nonempty list is the **whole desired set**, not additional commands.
+- New IDs start once. Keep an ID to preserve a pending or queued invocation, even if
+  its closure has changed. On delivery the slot becomes available: re-list it to
+  run the latest thunk again. Use a fresh ID for a replacement that must start now.
+- Removing an ID invalidates even queued results, clears waits and requests HTTP abort.
+  This cannot undo remote work or a file read already in progress. No cancelled
+  continuation may resume application code. IDs are local to this call.
+- Updates run one at a time in readiness order. There is no preemption or hard timing
+  guarantee. Use short computations. A task can perform multiple waits in sequence.
+- Task thunks can use `NextKey({})` (string, e.g. `"j"`, `"up"`), `NextResize({})`
+  (current `{columns, rows}`, then changed sizes per slot), `ReadFile`, `Fetch` and
+  `Sleep`. Terminal input is broadcast to key slots; each retains up to 256 extra keys,
+  dropping overflow. Resize reports the latest dimensions. Only `update` may `Draw(lines)`:
+  replace the screen with plain strings, stripping control characters and clipping to the terminal.
+  Import dependencies before starting; callbacks run with their captured values, their own
+  local handlers and these scoped host effects. A surrounding handler can intercept
+  `StartInteractive` itself, not the operations inside host-run callbacks.
+- Without terminal effects, e.g. two HTTP requests, no TTY is needed. `Ctrl+C` or `Ctrl+Q`
+  in a captured terminal, EOF, invalid plans (including duplicate IDs), callback errors or
+  an unavailable terminal end the session with `Error(String)`. Normal `Fetch`/`ReadFile`
+  failures remain data in the task. Terminal settings are restored before the caller resumes.
+
+See [the presentation](interactive.html) and [ten runnable viewers](../examples/interactive/README.md).
+
 ### `Now`
 
 Returns the current wall-clock time as Unix epoch milliseconds.

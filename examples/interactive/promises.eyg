@@ -1,0 +1,45 @@
+let v = import "./viewer.eyg"
+
+// One immutable result, many readers. Store subscriptions as data so the
+// same readers can be used before or after resolution.
+let notify = (reader, text, model) -> {
+  match reader { Show(_) -> { v.step(model, Loaded(text)) } }
+}
+let then = (promise, reader, acc) -> {
+  match promise {
+    Pending(readers) -> { {promise: Pending([reader, ..readers]), acc} }
+    Resolved(value) -> { {promise, acc: notify(reader, value, acc)} }
+  }
+}
+let resolve = (promise, value, acc) -> {
+  match promise {
+    Resolved(_) -> { {promise, acc} }
+    Pending(readers) -> {
+      let acc = !list_fold(readers, acc, (reader, prev) -> { notify(reader, value, prev) })
+      {promise: Resolved(value), acc}
+    }
+  }
+}
+let pending = (model) -> {
+  then(Pending([]), Show({}), model)
+}
+let run = (source) -> {
+  let update = ({promise, acc}, action) -> {
+    let state = match action {
+      Loaded(text) -> { resolve(promise, text, acc) }
+      | (event) -> {
+        let acc = v.step(acc, event)
+        match !equal(event, Key("r")) {
+          True(_) -> { pending(acc) }
+          False(_) -> { {promise, acc} }
+        }
+      }
+    }
+    let _ = perform Draw(v.view(state.acc))
+    {state, tasks: v.tasks(source, state.acc)}
+  }
+  let state = pending(v.initial)
+  let result = perform StartInteractive({state, tasks: v.tasks(source, v.initial), update})
+  v.finish((s) -> { s.acc }, result)
+}
+v.app(run)

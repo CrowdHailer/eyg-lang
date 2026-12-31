@@ -56,6 +56,7 @@ pub fn multiple_error_test() {
     |> state.update(state.Input(backend.KeyPress(" ")))
   let buffer = view.render(state, screen())
   buffer_coloured_text(buffer)
+  |> string.trim_end
   |> birdie.snap("multiple_error_test")
 }
 

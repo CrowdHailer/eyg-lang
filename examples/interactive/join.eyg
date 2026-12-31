@@ -1,0 +1,44 @@
+let v = import "./viewer.eyg"
+
+// Two one-place channels. A rule consumes both tokens atomically. Use a
+// latest-value channel for model changes and a permit from the frame task.
+let empty = {left: None({}), right: None({})}
+let join = (channels, fire) -> {
+  match channels.left {
+    None(_) -> { channels }
+    Some(a) -> {
+      match channels.right {
+        None(_) -> { channels }
+        Some(b) -> {
+          let _ = fire(a, b)
+          empty
+        }
+      }
+    }
+  }
+}
+let permit = {id: "frame", run: (_) -> { Frame({}) }}
+let run = (source) -> {
+  let update = ({model, channels}, event) -> {
+    let next = match event {
+      Frame(token) -> { {model, channels: {right: Some(token), ..channels}} }
+      | (action) -> {
+        let model = v.step(model, action)
+        {model, channels: {left: Some(model), ..channels}}
+      }
+    }
+    let channels = join(next.channels, (m, _) -> { perform Draw(v.view(m)) })
+    let tasks = v.tasks(source, next.model)
+    let tasks = match next.model.done {
+      True(_) -> { [] }
+      False(_) -> {
+        match channels.left { Some(_) -> { [permit, ..tasks] } None(_) -> { tasks } }
+      }
+    }
+    {state: {model: next.model, channels}, tasks}
+  }
+  let state = {model: v.initial, channels: empty}
+  let result = perform StartInteractive({state, tasks: v.tasks(source, v.initial), update})
+  v.finish((s) -> { s.model }, result)
+}
+v.app(run)

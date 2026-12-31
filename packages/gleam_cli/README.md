@@ -85,6 +85,13 @@ Type the start of a command and Enter, or choose it with the arrow keys.
 In a message, `/` is only a command when the message is empty.
 In the shell, `/` is a command while navigating code.
 
+An EYG function can borrow the terminal until it returns using
+[`StartInteractive`](../../guides/cli_effects_reference.md#startinteractive).
+For example, from this package directory run
+`gleam run -- script ../../examples/interactive/base.eyg ../../README.md`.
+Use the arrows to scroll and `q` to return. See the
+[coordination walkthrough](../../guides/interactive.html).
+
 Switch settings when idle. Press Esc to discard a failed turn first.
 
 #### Agent roles

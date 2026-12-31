@@ -1,0 +1,35 @@
+let v = import "./viewer.eyg"
+
+// Broadcast to all matching subscribers. The status and body subscribers
+// independently project a model change into the next screen.
+let publish = (subscribers, topic, value, acc) -> {
+  !list_fold(subscribers, acc, (sub, acc) -> {
+    match !equal(sub.topic, topic) {
+      True(_) -> { sub.receive(value, acc) }
+      False(_) -> { acc }
+    }
+  })
+}
+let status = (lines, screen) -> { {title: lines.head, ..screen} }
+let body = (lines, screen) -> { {body: lines.tail, ..screen} }
+let subscribers = [
+  {topic: "frame", receive: status},
+  {topic: "frame", receive: body}
+]
+let run = (source) -> {
+  let update = (m, action) -> {
+    let state = v.step(m, action)
+    let _ = match !list_pop(v.view(state)) {
+      Error(_) -> { {} }
+      Ok(lines) -> {
+        let screen = publish(subscribers, "frame", lines, {title: "", body: []})
+        perform Draw([screen.title, ..screen.body])
+      }
+    }
+    {state, tasks: v.tasks(source, state)}
+  }
+  let state = v.initial
+  let result = perform StartInteractive({state, tasks: v.tasks(source, state), update})
+  v.finish((m) -> { m }, result)
+}
+v.app(run)

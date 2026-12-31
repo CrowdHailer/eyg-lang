@@ -2,6 +2,23 @@ import fs from 'node:fs';
 import { Result$Ok, Result$Error, BitArray$BitArray } from "../../gleam.mjs";
 import * as $simplifile from "../../../simplifile/simplifile.mjs";
 
+// Interactive reads must not block keyboard and resize delivery.
+export async function readAtOffsetAsync(path, offset, limit) {
+  if (offset < 0 || limit < 0) return Result$Error(cast_error('EINVAL'));
+  try {
+    const file = await fs.promises.open(path, 'r');
+    try {
+      const buffer = Buffer.alloc(limit);
+      const { bytesRead } = await file.read(buffer, 0, limit, offset);
+      return Result$Ok(BitArray$BitArray(buffer.subarray(0, bytesRead)));
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    return Result$Error(cast_error(error.code));
+  }
+}
+
 export function readAtOffset(path, offset, limit) {
   try {
     const fd = fs.openSync(path, 'r');

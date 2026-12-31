@@ -15,6 +15,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import loam/interactive
 import loam/platform/computer
 import loam/source as source_io
 import loam/system
@@ -73,9 +74,9 @@ fn drive(
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
       use #(outcome, state) <- system.then(case reason {
         break.UnhandledEffect(label, lift) if allow_effects ->
-          case computer.cast(label, lift) {
+          case perform(label, lift, meta) {
             Ok(effect) -> {
-              use value <- system.map(computer.extrinsic(effect, meta.origin))
+              use value <- system.map(effect)
               #(
                 evaluation.then(
                   evaluation.await(resume_interpreter(value, env, k)),
@@ -110,6 +111,14 @@ fn drive(
       })
       drive(outcome, state, resume_interpreter, allow_effects:)
     }
+  }
+}
+
+fn perform(label, lift, meta: source.Location) {
+  case label {
+    "StartInteractive" -> Ok(interactive.start(lift, meta))
+    _ ->
+      result.map(computer.cast(label, lift), computer.extrinsic(_, meta.origin))
   }
 }
 
