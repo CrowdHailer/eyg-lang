@@ -1,0 +1,124 @@
+#!/usr/bin/env eyg
+// Run the Gleam CLI on the project in the current directory.
+// WASI has no network, so first download the Hex packages in the manifest to where Gleam looks for them.
+let module_path = "../target/wasm32-wasip1/release/gleam.wasm"
+let cache = "/build/cache/gleam/hex/hexpm/packages"
+
+let append = (a, b) -> { !string_append(a, b) }
+let ok = match {
+  Ok(value) -> { value }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+let text = (bytes) -> {
+  match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(_) -> { !never(perform Abort("expected UTF-8 text")) }
+  }
+}
+
+let hex_digits = !string_split("0,1,2,3,4,5,6,7,8,9,A,B,C,D,E,F", ",")
+let hex_digit = (value) -> {
+  let {found} = !list_fold([hex_digits.head, ..hex_digits.tail], {index: 0, found: ""}, (digit, {index, found}) -> {
+    let found = match !equal(index, value) {
+      True(_) -> { digit }
+      False(_) -> { found }
+    }
+    {index: !int_add(index, 1), found}
+  })
+  found
+}
+let base16 = (bytes) -> {
+  !binary_fold(bytes, "", (byte, acc) -> {
+    let high = match !int_divide(byte, 16) {
+      Ok(high) -> { high }
+      Error(_) -> { 0 }
+    }
+    let low = !int_subtract(byte, !int_multiply(high, 16))
+    append(acc, append(hex_digit(high), hex_digit(low)))
+  })
+}
+
+// The value of a string field in one line of a manifest.
+let field = (line, name) -> {
+  match !string_split_once(line, append(name, " = \"")) {
+    Ok({post}) -> { !string_split(post, "\"").head }
+    Error(_) -> { !never(perform Abort(append("manifest.toml has a package without ", name))) }
+  }
+}
+
+let exists = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1}) {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}
+
+let download = (directory, line) -> {
+  let name = append(field(line, "name"), append("-", field(line, "version")))
+  let checksum = field(line, "outer_checksum")
+  let path = append(directory, append("/", append(checksum, ".tar")))
+  match exists(path) {
+    True(_) -> { {} }
+    False(_) -> {
+      let _ = perform StandardError(append("Downloading ", append(name, "\n")))
+      let {status, body} = ok(perform Fetch({
+        method: GET({}),
+        scheme: HTTPS({}),
+        host: "repo.hex.pm",
+        port: None({}),
+        path: append("/tarballs/", append(name, ".tar")),
+        query: None({}),
+        headers: [],
+        body: !string_to_binary("")
+      }))
+      // Gleam trusts the files in its cache, so the checksum must be checked here.
+      match !equal(base16(perform Hash({algorithm: SHA256({}), bytes: body})), checksum) {
+        True(_) -> {
+          let _ = ok(perform MakeDirectory(directory))
+          ok(perform WriteFile({path, contents: body}))
+        }
+        False(_) -> {
+          !never(perform Abort(append(name, append(" has the wrong checksum, the response status was ", !int_to_string(status)))))
+        }
+      }
+    }
+  }
+}
+
+let download_all = (project) -> {
+  match perform ReadFile({path: append(project, "/manifest.toml"), offset: 0, limit: 10000000}) {
+    // Gleam explains when a manifest is needed.
+    Error(_) -> { {} }
+    Ok(manifest) -> {
+      let lines = !string_split(text(manifest), "\n")
+      !list_fold([lines.head, ..lines.tail], {}, (line, _) -> {
+        match !string_split_once(line, "source = \"hex\"") {
+          Ok(_) -> { download(append(project, cache), line) }
+          Error(_) -> { {} }
+        }
+      })
+    }
+  }
+}
+
+{
+  script: (arguments) -> {
+    handle Abort((reason, _resume) -> {
+      let _ = perform StandardError(append(reason, "\n"))
+      1
+    }, (_) -> {
+      let project = match perform CWD({}) {
+        Ok(path) -> { path }
+        Error(_) -> { !never(perform Abort("could not find the current directory")) }
+      }
+      let _ = download_all(project)
+      let module = ok(perform ReadFile({path: module_path, offset: 0, limit: 100000000}))
+      let {exit, stdout, stderr} = ok(perform WasiExec({
+        module, arguments, directory: project, stdin: !string_to_binary("")
+      }))
+      let _ = perform StandardOut(text(stdout))
+      let _ = perform StandardError(text(stderr))
+      exit
+    })
+  }
+}

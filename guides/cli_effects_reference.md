@@ -263,7 +263,29 @@ A command that runs returns `Ok`, `Error` means the module is not a valid comman
 
 The command has no files, network or environment variables. The time is always zero and random bytes are always the same.
 There is no time limit, a command that does not finish blocks the program.
-See the [Gleam compiler](../packages/wasm_gleam_compiler/README.md) for a complete example.
+See the [Gleam CLI](../packages/wasm_gleam_compiler/README.md) for a complete example.
+
+### `WasiExec`
+
+Run a WebAssembly (WASI Preview 1) command with access to a directory.
+
+```eyg
+match perform WasiExec({module, arguments: ["build"], directory: ".", stdin: !string_to_binary("")}) {
+  Ok({exit, stdout, stderr}) -> { exit }
+  Error(reason) -> { !never(perform Abort(reason)) }
+}
+```
+
+- `directory` is resolved like a file system path. The command sees it as `/`.
+- The other fields and the return value are the same as `WasiCall`.
+
+The command works on the real files, so changes remain when it fails.
+It can read and write everything in the directory, including secrets, and nothing outside of it.
+It cannot follow symbolic links that are absolute or leave the directory, and cannot make symbolic links.
+The time and random bytes are real. There is no network and there are no environment variables.
+There is no time limit, a command that does not finish blocks the program.
+
+Prefer `WasiCall` for commands that only need stdin and stdout.
 
 ## Network
 

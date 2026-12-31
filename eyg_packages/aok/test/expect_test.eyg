@@ -27,6 +27,24 @@ let must_abort = (check) -> {
     }
   },
   {
+    name: "wasi exec is answered by its expectation",
+    test: (_) -> {
+      let empty = !string_to_binary("")
+      let program = (_) -> {
+        perform WasiExec({module: empty, arguments: ["build"], directory: ".", stdin: empty})
+      }
+      let output = Ok({exit: 0, stdout: empty, stderr: empty})
+      let returned = expect.run(program, [
+        expect.wasi_exec((command) -> {
+          let _ = assert.equal(["build"], command.arguments)
+          output
+        })
+      ])
+      let _ = assert.equal(output, returned)
+      {}
+    }
+  },
+  {
     name: "pure test with no expected effects",
     test: (_) -> {
       let returned = expect.run((_) -> { !int_add(2, 1) }, [])

@@ -81,6 +81,10 @@ let standard_out = {label: "StandardOut", wrap: StandardOut, unwrap: match {
   StandardOut(value) -> { Ok(value) }
   | (_) -> { Error({}) }
 }}
+let wasi_exec = {label: "WasiExec", wrap: WasiExec, unwrap: match {
+  WasiExec(value) -> { Ok(value) }
+  | (_) -> { Error({}) }
+}}
 let write_file = {label: "WriteFile", wrap: WriteFile, unwrap: match {
   WriteFile(value) -> { Ok(value) }
   | (_) -> { Error({}) }
@@ -110,6 +114,7 @@ let relay = (codec, lift, resume) -> {
 // Policy-controlled computer effects. Pure host helpers pass through to the runner.
 let with_computer = (computation) -> {
   let computation = (_) -> { handle WriteFile(relay(write_file), computation) }
+  let computation = (_) -> { handle WasiExec(relay(wasi_exec), computation) }
   let computation = (_) -> { handle StandardOut(relay(standard_out), computation) }
   let computation = (_) -> { handle StandardIn(relay(standard_in), computation) }
   let computation = (_) -> { handle StandardError(relay(standard_error), computation) }
@@ -174,6 +179,7 @@ let run = (program, expected) -> {
   standard_error: expected(standard_error),
   standard_in: expected(standard_in),
   standard_out: expected(standard_out),
+  wasi_exec: expected(wasi_exec),
   write_file: expected(write_file),
   run,
 }

@@ -1,0 +1,546 @@
+diff --git a/compiler-cli/Cargo.toml b/compiler-cli/Cargo.toml
+index 107ab1e..3ff4bee 100644
+--- a/compiler-cli/Cargo.toml
++++ b/compiler-cli/Cargo.toml
+@@ -15,27 +15,17 @@ gleam-core = { path = "../compiler-core" }
+ gleam-format = { path = "../format" }
+ # The language server
+ gleam-language-server = { path = "../language-server" }
+-# OS SIGINT and SIGTERM signal handling
+-ctrlc = { version = "3", features = ["termination"] }
+ # Allow user to type in sensitive information without showing it in the shell
+ rpassword = "7"
+ # Async runtime
+-tokio = { version = "1", features = ["rt", "rt-multi-thread"] }
++tokio = { version = "1", default-features = false, features = ["rt"] }
+ # Further file system functions (i.e. copy directory)
+ fs_extra = "1"
+ tracing-subscriber = { version = "0.3.23", features = ["fmt", "env-filter"] }
+-# HTTP client
+-reqwest = { version = "^0.13", default-features = false, features = ["rustls"] }
+-# System trust store loading
+-rustls-native-certs = "0.8"
+ # Checksums
+ sha2 = "0"
+-# Getting hostname
+-hostname = "0"
+ # TOML parser/editor that preserves comments & formatting
+ toml_edit = "0"
+-# File locking
+-fslock = "0"
+ # Provides a way to determine if two files are the same using filesystem node ids
+ same-file = "1"
+ # Creation of zip files
+diff --git a/compiler-cli/src/beam_compiler.rs b/compiler-cli/src/beam_compiler.rs
+index 2d70f1a..30abb27 100644
+--- a/compiler-cli/src/beam_compiler.rs
++++ b/compiler-cli/src/beam_compiler.rs
+@@ -94,6 +94,15 @@ impl BeamCompilerInstance {
+     }
+ 
+     pub fn new<IO: FileSystemWriter>(io: &IO) -> Result<Self, Error> {
++        if cfg!(target_os = "wasi") {
++            return Err(Error::ShellCommand {
++                program: "escript".into(),
++                reason: ShellCommandFailureReason::ShellCommandError(
++                    "WASI cannot run other programs, so only the JavaScript target can be built.\n"
++                        .into(),
++                ),
++            });
++        }
+         let escript_source = std::include_str!("../templates/gleam@@compile.erl");
+         let escript_file =
+             tempfile::NamedTempFile::new().map_err(|error| Error::CouldNotCreateTempFile {
+diff --git a/compiler-cli/src/build_lock.rs b/compiler-cli/src/build_lock.rs
+index 9e81b95..6914bce 100644
+--- a/compiler-cli/src/build_lock.rs
++++ b/compiler-cli/src/build_lock.rs
+@@ -3,9 +3,8 @@
+ 
+ use camino::Utf8PathBuf;
+ use gleam_core::{
+-    Error, Result,
++    Result,
+     build::{Mode, Target, Telemetry},
+-    error::{FileIoAction, FileIoCause, FileKind},
+     paths::ProjectPaths,
+ };
+ use strum::IntoEnumIterator;
+@@ -47,33 +46,14 @@ impl BuildLock {
+     }
+ 
+     /// Lock the directory specified by the lock
+-    pub fn lock<Telem: Telemetry + ?Sized>(&self, telemetry: &Telem) -> Result<Guard> {
++    pub fn lock<Telem: Telemetry + ?Sized>(&self, _telemetry: &Telem) -> Result<Guard> {
+         let lock_path = self.lock_path();
+         tracing::debug!(path=?lock_path, "locking_directory");
+ 
+         crate::fs::mkdir(&self.directory)?;
+ 
+-        let mut file =
+-            fslock::LockFile::open(lock_path.as_str()).map_err(|error| Error::FileIo {
+-                kind: FileKind::File,
+-                path: lock_path.clone(),
+-                action: FileIoAction::Create,
+-                cause: FileIoCause::std_io(error),
+-            })?;
+-
+-        let lock_error = |error: fslock::Error| Error::FileIo {
+-            kind: FileKind::File,
+-            action: FileIoAction::Lock,
+-            path: lock_path.clone(),
+-            cause: FileIoCause::std_io(error),
+-        };
+-
+-        if !file.try_lock_with_pid().map_err(lock_error)? {
+-            telemetry.waiting_for_build_directory_lock();
+-            file.lock_with_pid().map_err(lock_error)?;
+-        }
+-
+-        Ok(Guard(file))
++        // WASI has no file locks, do not run two builds of a project at the same time.
++        Ok(Guard)
+     }
+ 
+     /// Lock all build directories. Does not lock the packages directory.
+@@ -93,11 +73,7 @@ impl BuildLock {
+ }
+ 
+ #[derive(Debug)]
+-pub(crate) struct Guard(
+-    // False positive. This is used in `drop`. Presumably the lint error is a
+-    // bug in clippy.
+-    #[expect(dead_code)] fslock::LockFile,
+-);
++pub(crate) struct Guard;
+ 
+ #[test]
+ fn locking_global() {
+diff --git a/compiler-cli/src/dependencies.rs b/compiler-cli/src/dependencies.rs
+index ee21653..fc813e7 100644
+--- a/compiler-cli/src/dependencies.rs
++++ b/compiler-cli/src/dependencies.rs
+@@ -96,7 +96,7 @@ pub fn tree(paths: &ProjectPaths, options: TreeOptions) -> Result<()> {
+ }
+ 
+ fn get_manifest_details(paths: &ProjectPaths) -> Result<(PackageConfig, Manifest)> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let config = crate::config::root_config(paths)?;
+     let package_fetcher = PackageFetcher::new(runtime.handle().clone());
+     let dependency_manager = DependencyManagerConfig {
+@@ -226,7 +226,7 @@ pub fn outdated(paths: &ProjectPaths) -> Result<()> {
+         .filter(|package| matches!(package.source, ManifestPackageSource::Hex { .. }))
+         .count();
+ 
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let package_fetcher = PackageFetcher::new(runtime.handle().clone());
+ 
+     let version_updates = dependency::check_for_version_updates(&manifest, &package_fetcher);
+@@ -423,7 +423,7 @@ pub fn resolve_and_download<Telem: Telemetry>(
+     config: DependencyManagerConfig,
+ ) -> Result<Manifest> {
+     // Start event loop so we can run async functions to call the Hex API
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let package_fetcher = PackageFetcher::new(runtime.handle().clone());
+ 
+     let dependency_manager = config.into_dependency_manager(
+@@ -1806,7 +1806,34 @@ impl TarUnpacker for Untar {
+         path: &Utf8Path,
+         mut archive: tar::Archive<GzDecoder<tar::Entry<'_, WrappedReader>>>,
+     ) -> std::io::Result<()> {
+-        archive.unpack(path)
++        // The tar crate cannot set permissions or times in WASI and fails when it tries.
++        for entry in archive.entries()? {
++            let mut entry = entry?;
++            let name = entry.path()?.into_owned();
++            let is_inside = name.components().all(|component| {
++                matches!(
++                    component,
++                    std::path::Component::Normal(_) | std::path::Component::CurDir
++                )
++            });
++            let kind = entry.header().entry_type();
++            if !is_inside || !(kind.is_file() || kind.is_dir()) {
++                return Err(std::io::Error::other(format!(
++                    "unable to unpack {}",
++                    name.display()
++                )));
++            }
++            let destination = path.as_std_path().join(name);
++            if kind.is_dir() {
++                std::fs::create_dir_all(destination)?;
++                continue;
++            }
++            if let Some(parent) = destination.parent() {
++                std::fs::create_dir_all(parent)?;
++            }
++            let _ = std::io::copy(&mut entry, &mut std::fs::File::create(destination)?)?;
++        }
++        Ok(())
+     }
+ }
+ 
+diff --git a/compiler-cli/src/docs.rs b/compiler-cli/src/docs.rs
+index 3998d2d..9bc5176 100644
+--- a/compiler-cli/src/docs.rs
++++ b/compiler-cli/src/docs.rs
+@@ -22,7 +22,7 @@ use gleam_core::{
+ };
+ 
+ pub fn remove(package: String, version: String) -> Result<()> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let hex_config = hexpm::Config::new();
+     let credentials = crate::hex::HexAuthentication::new(&runtime, &http, hex_config.clone())
+@@ -185,7 +185,7 @@ pub(crate) fn build_documentation(
+ pub fn publish(paths: &ProjectPaths) -> Result<()> {
+     let config = crate::config::root_config(paths)?;
+     let http = HttpClient::new();
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let hex_config = hexpm::Config::new();
+     let credentials = crate::hex::HexAuthentication::new(&runtime, &http, hex_config.clone())
+         .get_or_create_api_credentials()?;
+diff --git a/compiler-cli/src/fs.rs b/compiler-cli/src/fs.rs
+index d3e1a28..127fcc3 100644
+--- a/compiler-cli/src/fs.rs
++++ b/compiler-cli/src/fs.rs
+@@ -703,20 +703,10 @@ pub fn symlink_dir(src: impl AsRef<Utf8Path>, dest: impl AsRef<Utf8Path>) -> Res
+     let src = src.as_ref();
+     let dest = dest.as_ref();
+     tracing::debug!(src=?src, dest=?dest, "symlinking");
+-    let src = canonicalise(src)?;
+-
+-    #[cfg(target_family = "windows")]
+-    let result = std::os::windows::fs::symlink_dir(&src, dest);
+-    #[cfg(not(target_family = "windows"))]
+-    let result = std::os::unix::fs::symlink(&src, dest);
+-
+-    result.map_err(|error| Error::FileIo {
+-        action: FileIoAction::Link(dest.to_path_buf()),
+-        kind: FileKind::File,
+-        path: src,
+-        cause: FileIoCause::std_io(error),
+-    })?;
+-    Ok(())
++    // The host does not allow symlinks, so make a new copy each time.
++    delete_directory(dest)?;
++    mkdir(dest)?;
++    copy_dir(src, dest)
+ }
+ 
+ pub fn hardlink(from: impl AsRef<Utf8Path>, to: impl AsRef<Utf8Path>) -> Result<(), Error> {
+diff --git a/compiler-cli/src/hex.rs b/compiler-cli/src/hex.rs
+index 6ebc0cb..41a378a 100644
+--- a/compiler-cli/src/hex.rs
++++ b/compiler-cli/src/hex.rs
+@@ -36,7 +36,7 @@ pub fn retire(
+     reason: RetirementReason,
+     message: Option<String>,
+ ) -> Result<()> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let config = hexpm::Config::new();
+     let http = HttpClient::new();
+     let credentials =
+@@ -56,7 +56,7 @@ pub fn retire(
+ }
+ 
+ pub fn unretire(package: String, version: String) -> Result<()> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let config = hexpm::Config::new();
+     let credentials =
+@@ -99,7 +99,7 @@ pub fn revert(
+         return Ok(());
+     }
+ 
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let hex_config = hexpm::Config::new();
+     let http = HttpClient::new();
+     let credentials = HexAuthentication::new(&runtime, &http, hex_config.clone())
+@@ -122,7 +122,7 @@ pub fn revert(
+ }
+ 
+ pub(crate) fn authenticate() -> Result<()> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let config = hexpm::Config::new();
+     let credentials = HexAuthentication::new(&runtime, &http, config.clone())
+diff --git a/compiler-cli/src/hex/auth.rs b/compiler-cli/src/hex/auth.rs
+index 1ea10d7..f469707 100644
+--- a/compiler-cli/src/hex/auth.rs
++++ b/compiler-cli/src/hex/auth.rs
+@@ -101,9 +101,7 @@ impl<'runtime> HexAuthentication<'runtime> {
+     ) -> Result<hexpm::OAuthDeviceAuthorisation, Error> {
+         // Create a recognisable name for the client, so folks can more easily understand which
+         // session is which in the Hex console.
+-        // It is expected that we can always get the hostname.
+-        let hostname = hostname::get().expect("hostname");
+-        let client_name = format!("Gleam ({})", hostname.to_string_lossy());
++        let client_name = "Gleam (WASI)".to_string();
+ 
+         let request = hexpm::oauth_device_authorisation_request(
+             HEX_OAUTH_CLIENT_ID,
+diff --git a/compiler-cli/src/http.rs b/compiler-cli/src/http.rs
+index d22c1e1..454d842 100644
+--- a/compiler-cli/src/http.rs
++++ b/compiler-cli/src/http.rs
+@@ -1,21 +1,9 @@
+ // SPDX-License-Identifier: Apache-2.0
+ // SPDX-FileCopyrightText: 2021 The Gleam contributors
+ 
+-use std::convert::TryInto;
+-use std::sync::OnceLock;
+-
+ use async_trait::async_trait;
+-use camino::Utf8PathBuf;
+-use gleam_core::{
+-    Error, Result,
+-    error::{FileIoAction, FileIoCause, FileKind},
+-};
++use gleam_core::{Error, Result};
+ use http::{Request, Response};
+-use reqwest::{Certificate, Client};
+-
+-use crate::fs;
+-
+-static REQWEST_CLIENT: OnceLock<Client> = OnceLock::new();
+ 
+ #[derive(Debug)]
+ pub struct HttpClient;
+@@ -30,97 +18,16 @@ impl HttpClient {
+     }
+ }
+ 
++/// WASI Preview 1 cannot open connections.
++pub fn unavailable(url: &str) -> Error {
++    Error::http(std::io::Error::other(format!(
++        "There is no network in WASI, unable to request {url}"
++    )))
++}
++
+ #[async_trait]
+ impl gleam_core::io::HttpClient for HttpClient {
+     async fn send(&self, request: Request<Vec<u8>>) -> Result<Response<Vec<u8>>> {
+-        tracing::debug!(
+-            method = request.method().as_str(),
+-            url = request.uri().to_string(),
+-            "http-send",
+-        );
+-        let request = request
+-            .try_into()
+-            .expect("Unable to convert HTTP request for use by reqwest library");
+-        let client = init_client().map_err(Error::http)?;
+-        let mut response = client.execute(request).await.map_err(Error::http)?;
+-        let mut builder = Response::builder()
+-            .status(response.status())
+-            .version(response.version());
+-        if let Some(headers) = builder.headers_mut() {
+-            std::mem::swap(headers, response.headers_mut());
+-        }
+-        builder
+-            .body(response.bytes().await.map_err(Error::http)?.to_vec())
+-            .map_err(Error::http)
+-    }
+-}
+-
+-fn init_client() -> Result<&'static Client, Error> {
+-    if let Some(client) = REQWEST_CLIENT.get() {
+-        return Ok(client);
+-    }
+-
+-    let client = build_client()?;
+-    Ok(REQWEST_CLIENT.get_or_init(|| client))
+-}
+-
+-/// Build the HTTP client with an appropriate certificate trust store.
+-///
+-/// On most platforms reqwest's default `rustls` configuration uses
+-/// `rustls-platform-verifier`, which delegates to the operating system's trust
+-/// manager. This respects OS-installed and enterprise root certificates along
+-/// with the system's own trust decisions.
+-///
+-/// On Android that verifier reaches the trust manager by calling into the JVM,
+-/// and without it panics on the first request (see issue #5823). There we read
+-/// the same system trust store from the filesystem and configure those roots
+-/// explicitly instead.
+-fn build_client() -> Result<Client, Error> {
+-    if cfg!(target_os = "android") {
+-        let mut certificates = system_certificates();
+-        if let Ok(certificate_path) = std::env::var("GLEAM_CACERTS_PATH") {
+-            let certificate = read_certificate(&certificate_path)?;
+-            certificates.push(certificate);
+-        }
+-
+-        Client::builder()
+-            .tls_certs_only(certificates)
+-            .build()
+-            .map_err(Error::http)
+-    } else {
+-        let Ok(certificate_path) = std::env::var("GLEAM_CACERTS_PATH") else {
+-            return Client::builder().build().map_err(Error::http);
+-        };
+-
+-        tracing::trace!("Using GLEAM_CACERTS_PATH environment variable");
+-        let certificate = read_certificate(&certificate_path)?;
+-        Client::builder()
+-            .add_root_certificate(certificate)
+-            .build()
+-            .map_err(Error::http)
+-    }
+-}
+-
+-fn read_certificate(path: &str) -> Result<Certificate, Error> {
+-    let bytes = fs::read_bytes(path)?;
+-    Certificate::from_pem(&bytes).map_err(|error| Error::FileIo {
+-        kind: FileKind::File,
+-        action: FileIoAction::Parse,
+-        path: Utf8PathBuf::from(path),
+-        cause: FileIoCause::Other(error.to_string()),
+-    })
+-}
+-
+-/// Load the system trust store (only used on Android)
+-fn system_certificates() -> Vec<Certificate> {
+-    let loaded = rustls_native_certs::load_native_certs();
+-    for error in &loaded.errors {
+-        tracing::warn!("Failed to load a system certificate: {error}");
++        Err(unavailable(&request.uri().to_string()))
+     }
+-
+-    loaded
+-        .certs
+-        .iter()
+-        .filter_map(|certificate| Certificate::from_der(certificate.as_ref()).ok())
+-        .collect()
+ }
+diff --git a/compiler-cli/src/owner.rs b/compiler-cli/src/owner.rs
+index efc8180..eef660d 100644
+--- a/compiler-cli/src/owner.rs
++++ b/compiler-cli/src/owner.rs
+@@ -9,7 +9,7 @@ pub fn add(
+     new_owner_username_or_email: String,
+     level: hexpm::OwnerLevel,
+ ) -> Result<()> {
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let hex_config = hexpm::Config::new();
+     let credentials = crate::hex::HexAuthentication::new(&runtime, &http, hex_config.clone())
+@@ -42,7 +42,7 @@ Do you wish to transfer ownership of `{package}` to {new_owner_username_or_email
+         return Ok(());
+     }
+ 
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let hex_config = hexpm::Config::new();
+     let credentials = crate::hex::HexAuthentication::new(&runtime, &http, hex_config.clone())
+diff --git a/compiler-cli/src/publish.rs b/compiler-cli/src/publish.rs
+index 6a02164..3d59bd2 100644
+--- a/compiler-cli/src/publish.rs
++++ b/compiler-cli/src/publish.rs
+@@ -84,7 +84,7 @@ pub fn command(paths: &ProjectPaths, replace: bool, i_am_sure: bool) -> Result<(
+         return Ok(());
+     }
+ 
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
++    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("Unable to start Tokio async runtime");
+     let http = HttpClient::new();
+     let hex_config = hexpm::Config::new();
+     let credentials = crate::hex::HexAuthentication::new(&runtime, &http, hex_config.clone())
+@@ -324,28 +324,11 @@ For example:
+     Ok(())
+ }
+ 
+-fn check_repo_url(config: &PackageConfig, i_am_sure: bool) -> Result<bool, Error> {
+-    let Some(repo) = config.repository.as_ref() else {
+-        return Ok(true);
+-    };
+-    let url = repo.url();
+-
+-    let runtime = tokio::runtime::Runtime::new().expect("Unable to start Tokio async runtime");
+-    let response = runtime.block_on(reqwest::get(&url)).map_err(Error::http)?;
+-
+-    if response.status().is_success() {
+-        return Ok(true);
++fn check_repo_url(config: &PackageConfig, _i_am_sure: bool) -> Result<bool, Error> {
++    match config.repository.as_ref() {
++        Some(repo) => Err(crate::http::unavailable(&repo.url())),
++        None => Ok(true),
+     }
+-
+-    println!(
+-        "The repository configuration in your `gleam.toml` file does not appear to be
+-valid, {} returned status {}",
+-        url,
+-        response.status()
+-    );
+-    let should_publish = i_am_sure || cli::confirm("\nDo you wish to continue?")?;
+-    println!();
+-    Ok(should_publish)
+ }
+ 
+ /// Ask for confirmation if the package name if a v0.x.x version
+diff --git a/compiler-cli/src/run.rs b/compiler-cli/src/run.rs
+index d118720..37579b7 100644
+--- a/compiler-cli/src/run.rs
++++ b/compiler-cli/src/run.rs
+@@ -38,8 +38,6 @@ pub fn command(
+     which: Which,
+     no_print_progress: bool,
+ ) -> Result<(), Error> {
+-    // Don't exit on ctrl+c as it is used by child Erlang shell
+-    ctrlc::set_handler(move || {}).expect("Error setting Ctrl-C handler");
+     let command = setup(
+         paths,
+         arguments,
+diff --git a/compiler-cli/src/shell.rs b/compiler-cli/src/shell.rs
+index 354e8ac..2f16647 100644
+--- a/compiler-cli/src/shell.rs
++++ b/compiler-cli/src/shell.rs
+@@ -26,8 +26,6 @@ pub fn command(paths: &ProjectPaths) -> Result<(), Error> {
+         crate::build::download_dependencies(paths, crate::cli::Reporter::new())?,
+     )?;
+ 
+-    // Don't exit on ctrl+c as it is used by child Erlang shell
+-    ctrlc::set_handler(move || {}).expect("Error setting Ctrl-C handler");
+ 
+     // Prepare the Erlang shell command
+     let mut command = Command::new("erl");
+diff --git a/compiler-core/src/build/package_compiler.rs b/compiler-core/src/build/package_compiler.rs
+index 54bb41f..81b5db9 100644
+--- a/compiler-core/src/build/package_compiler.rs
++++ b/compiler-core/src/build/package_compiler.rs
+@@ -254,7 +254,8 @@ where
+         // TODO: unit test
+         let priv_source = self.root.join("priv");
+         let priv_build = self.out.join("priv");
+-        if self.io.is_directory(&priv_source) && !self.io.is_directory(&priv_build) {
++        // This is copied rather than linked in WASI, so it can be out of date.
++        if self.io.is_directory(&priv_source) {
+             tracing::debug!("linking_priv_to_build");
+             self.io.symlink_dir(&priv_source, &priv_build)?;
+         }
+diff --git a/compiler-core/src/paths.rs b/compiler-core/src/paths.rs
+index 7c8ac6f..3e4a975 100644
+--- a/compiler-core/src/paths.rs
++++ b/compiler-core/src/paths.rs
+@@ -179,7 +179,8 @@ fn global_packages_cache() -> Utf8PathBuf {
+ pub fn default_global_gleam_cache() -> Utf8PathBuf {
+     Utf8PathBuf::from_path_buf(
+         dirs_next::cache_dir()
+-            .expect("Failed to determine user cache directory")
++            // Only the project can be reached in WASI.
++            .unwrap_or_else(|| "/build/cache".into())
+             .join("gleam"),
+     )
+     .expect("Non Utf8 Path")

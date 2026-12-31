@@ -32,6 +32,7 @@ import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
 import touch_grass/wasi_call
+import touch_grass/wasi_exec
 import unixfs
 import unixfs/mfs
 
@@ -90,6 +91,8 @@ pub fn perform(effect: computer.Effect, from) {
     // This host has no WebAssembly engine.
     computer.WasiCall(_) ->
       Resume(wasi_call.encode(Error("WasiCall is unavailable")))
+    computer.WasiExec(_) ->
+      Resume(wasi_exec.encode(Error("WasiExec is unavailable")))
     computer.Hash(input) -> hash(input)
     computer.MakeDirectory(path:) -> make_directory(path, from)
     computer.Now -> now()

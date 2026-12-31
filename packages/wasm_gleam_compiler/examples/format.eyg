@@ -2,7 +2,7 @@
 let gleam_format = import "./gleam_format.eyg"
 let path = "../target/wasm32-wasip1/release/gleam.wasm"
 
-let result = match perform ReadFile({path, offset: 0, limit: 10000000}) {
+let result = match perform ReadFile({path, offset: 0, limit: 100000000}) {
   Error(reason) -> { Error(reason) }
   Ok(module) -> {
     match perform StandardIn({}) {

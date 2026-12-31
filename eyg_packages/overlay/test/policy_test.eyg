@@ -42,6 +42,8 @@ let test_exec_is_refused = (_) -> {
   let command = {program: "gleam", arguments: ["test"], directory: "/project", environment: []}
   !list_fold([policy.deny_all, policy.allow_all, policy.read_only(["/"]), policy.read_write(["/"])], {}, (p, _) -> {
     let _ = assert.equal_string("exec denied by policy", assert.error(expect_mock(p.exec(command))))
+    let command = {module: !string_to_binary(""), arguments: ["build"], directory: "/project", stdin: !string_to_binary("")}
+    let _ = assert.equal_string("wasi_exec denied by policy", assert.error(expect_mock(p.wasi_exec(command))))
     {}
   })
 }

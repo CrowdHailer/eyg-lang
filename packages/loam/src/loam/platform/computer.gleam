@@ -39,6 +39,7 @@ import touch_grass/standard_error
 import touch_grass/standard_in
 import touch_grass/standard_out
 import touch_grass/wasi_call
+import touch_grass/wasi_exec
 
 pub fn cast(
   label: String,
@@ -102,6 +103,8 @@ pub fn extrinsic(
       system.map(system.write_stdout(text), standard_out.encode)
     computer.WasiCall(input) ->
       system.map(system.wasi_call(input), wasi_call.encode)
+    computer.WasiExec(input) ->
+      system.map(wasi_exec(origin, input), wasi_exec.encode)
     computer.WriteFile(input) ->
       system.map(write_file(origin, input), write_file.encode)
   }
@@ -115,6 +118,16 @@ pub fn exec(origin: source.Origin, input: exec.Input) {
   ))
   use directory <- system.try(directory)
   system.exec(exec.Input(..input, directory:))
+}
+
+/// Run a WASI command in a directory relative to the source.
+pub fn wasi_exec(origin: source.Origin, input: wasi_exec.Input) {
+  use directory <- system.then(source_io.resolve_filepath(
+    origin,
+    input.directory,
+  ))
+  use directory <- system.try(directory)
+  system.wasi_exec(wasi_exec.Input(..input, directory:))
 }
 
 pub fn make_directory(origin: source.Origin, path: String) {

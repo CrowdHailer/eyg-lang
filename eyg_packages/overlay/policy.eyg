@@ -112,11 +112,13 @@ let deny_all = {
   standard_error: pass,
   standard_in: refuse("standard_in"),
   standard_out: pass,
+  wasi_exec: refuse("wasi_exec"),
   write_file: refuse("write_file")
 }
 
 // Allow every effect except StandardIn, which would read the input meant for the chat,
 // and Exec, as a program can read and write anything the user can, secret files included.
+// WasiExec is also denied, a command can read the secret files in its directory.
 // Reading secret files is still denied.
 let allow_all = {
   append_file: pass,

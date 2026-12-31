@@ -20,6 +20,7 @@ import shellout
 import simplifile
 import touch_grass/exec as exec_effect
 import touch_grass/wasi_call
+import touch_grass/wasi_exec
 import untethered/keypair
 
 pub type Metadata {
@@ -80,6 +81,8 @@ pub type Effect(a) {
   Wait(Int, fn(Nil) -> Effect(a))
   /// Run a WASI command as a pure function, see `loam/wasi`.
   WasiCall(wasi_call.Input, fn(Result(wasi_call.Output, String)) -> Effect(a))
+  /// Run a WASI command with access to a directory, see `loam/wasi`.
+  WasiExec(wasi_exec.Input, fn(Result(wasi_call.Output, String)) -> Effect(a))
   WriteFile(String, String, fn(Result(Nil, String)) -> Effect(a))
   WriteFileBits(
     String,
@@ -159,6 +162,10 @@ pub fn wait(milliseconds) {
 
 pub fn wasi_call(input) {
   WasiCall(input, Done)
+}
+
+pub fn wasi_exec(input) {
+  WasiExec(input, Done)
 }
 
 pub fn generate_key() {
@@ -292,6 +299,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       Wait(timeout, fn(response) { then(resume(response), func) })
     WasiCall(input, resume) ->
       WasiCall(input, fn(output) { then(resume(output), func) })
+    WasiExec(input, resume) ->
+      WasiExec(input, fn(output) { then(resume(output), func) })
   }
 }
 
@@ -415,6 +424,7 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
     Prompt(text, resume) -> run(resume(input.input(text)))
     Stdout(text, resume) -> run(resume(io.println(text)))
     WasiCall(input, resume) -> run(resume(wasi.call(input)))
+    WasiExec(input, resume) -> run(resume(wasi.exec(input)))
     Wait(duration, resume) -> {
       use response <- promise.await(promise.wait(duration))
       run(resume(response))

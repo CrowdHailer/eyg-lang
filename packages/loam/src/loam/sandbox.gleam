@@ -210,6 +210,9 @@ pub fn run(
     system.Exec(input, resume) -> run(resume(sandbox.programs(input)), sandbox)
     // A command cannot reach the host, so it does not need to be simulated.
     system.WasiCall(input, resume) -> run(resume(wasi.call(input)), sandbox)
+    // The command would work on the files of the host.
+    system.WasiExec(_, resume) ->
+      run(resume(Error("WasiExec is unavailable in the sandbox")), sandbox)
     system.Now(resume) -> run(resume(sandbox.now), sandbox)
     system.Random(max, resume) -> {
       let assert [value, ..rest] = sandbox.random_values

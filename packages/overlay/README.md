@@ -36,6 +36,7 @@ let policy = {
   standard_error: Pass,
   standard_in: Pass,
   standard_out: (log) -> { Pass(!string_uppercase(log)) },
+  wasi_exec: (_) -> { Mock(Error("Running programs is disabled")) },
   write_file: (_) -> { Mock(Error("Writing files is disabled")) }
 }
 {colour: Blue({}), policy}

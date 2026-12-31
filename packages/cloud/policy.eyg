@@ -14,7 +14,7 @@ let pass = (input) -> { Pass(input) }
   cwd: pass,
   delete_file: change_path,
   env: pass,
-  // Exec is unavailable in the cloud.
+  // Exec and WasiExec are unavailable in the cloud.
   exec: pass,
   exit: pass,
   fetch: pass,
@@ -28,5 +28,6 @@ let pass = (input) -> { Pass(input) }
   standard_in: pass,
   standard_error: pass,
   standard_out: pass,
+  wasi_exec: pass,
   write_file: write
 }

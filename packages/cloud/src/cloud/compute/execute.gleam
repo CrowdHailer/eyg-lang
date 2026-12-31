@@ -50,6 +50,7 @@ import touch_grass/source
 import touch_grass/standard_error
 import touch_grass/standard_out
 import touch_grass/wasi_call
+import touch_grass/wasi_exec
 import unixfs/mfs
 
 pub type Output {
@@ -264,6 +265,10 @@ fn perform_effect(effect, label, state: State, root, emit) {
     computer.Exec(_) -> #(Ok(exec.encode(Error("Exec is unavailable"))), root)
     computer.WasiCall(_) -> #(
       Ok(wasi_call.encode(Error("WasiCall is unavailable"))),
+      root,
+    )
+    computer.WasiExec(_) -> #(
+      Ok(wasi_exec.encode(Error("WasiExec is unavailable"))),
       root,
     )
     computer.Fetch(request) -> #(fetch(request), root)

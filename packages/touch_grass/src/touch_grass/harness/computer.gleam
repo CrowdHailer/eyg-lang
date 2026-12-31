@@ -18,6 +18,7 @@ import touch_grass/file_system/write_file
 import touch_grass/interface
 import touch_grass/policy
 import touch_grass/wasi_call
+import touch_grass/wasi_exec
 
 /// The case effect requested before any processing.
 /// 
@@ -48,6 +49,7 @@ pub type Effect {
   StandardIn
   StandardOut(String)
   WasiCall(wasi_call.Input)
+  WasiExec(wasi_exec.Input)
   WriteFile(write_file.Input)
 }
 
@@ -84,6 +86,7 @@ pub fn effects() -> interface.Harness(Effect, meta) {
     tg.standard_in() |> tg.replace(StandardIn),
     tg.standard_out() |> tg.map(StandardOut),
     tg.wasi_call() |> tg.map(WasiCall),
+    tg.wasi_exec() |> tg.map(WasiExec),
     tg.write_file() |> tg.map(WriteFile),
   ]
 }
@@ -119,5 +122,6 @@ const rule_mapping = [
   #("StandardIn", policy.PolicyField("standard_in")),
   #("StandardOut", policy.PolicyField("standard_out")),
   #("WasiCall", policy.Unchecked),
+  #("WasiExec", policy.PolicyField("wasi_exec")),
   #("WriteFile", policy.PolicyField("write_file")),
 ]

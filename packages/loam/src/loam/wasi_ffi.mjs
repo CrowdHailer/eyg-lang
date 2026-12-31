@@ -1,5 +1,7 @@
+import { randomFillSync } from "node:crypto";
 import { BitArray$BitArray, Result$Ok, Result$Error } from "../gleam.mjs";
 import { Output$Output } from "../../touch_grass/touch_grass/wasi_call.mjs";
+import { files } from "./wasi_files_ffi.mjs";
 
 const WASI = "wasi_snapshot_preview1";
 
@@ -98,10 +100,42 @@ function host(args, stdin, memory) {
       throw new Exit(status >>> 0);
     },
   };
-  return { functions, written };
+  return { functions, written, tools: { slice, view, transfer, setU32 } };
 }
 
 export function call(input) {
+  return run(input, () => ({ functions: {}, close() {} }));
+}
+
+// The same as `call` with files, the time and random bytes from the host.
+export function exec(input) {
+  return run(input, (base, tools) => {
+    const { functions, close } = files(input.directory, tools);
+    // Descriptors for stdin, stdout and stderr work as they do without files.
+    const shared = (name) => (fd, ...args) =>
+      (fd >= 0 && fd < 3 ? base : functions)[name](fd, ...args);
+    return {
+      functions: {
+        ...functions,
+        fd_read: shared("fd_read"),
+        fd_write: shared("fd_write"),
+        clock_time_get(id, _precision, at) {
+          const now = id === 0 ? BigInt(Date.now()) * 1_000_000n : process.hrtime.bigint();
+          tools.view().setBigUint64(at >>> 0, now, true);
+          return SUCCESS;
+        },
+        random_get(at, length) {
+          randomFillSync(tools.slice(at, length));
+          return SUCCESS;
+        },
+      },
+      close,
+    };
+  });
+}
+
+// `extend` returns functions to use in place of those for a command without files.
+function run(input, extend) {
   const encoder = new TextEncoder();
   const args = ["main", ...input.arguments.toArray()];
   if (args.some((arg) => arg.includes("\0"))) return Result$Error("arguments cannot contain NUL");
@@ -118,11 +152,18 @@ export function call(input) {
   }
 
   let instance;
-  const { functions, written } = host(
+  const { functions: base, written, tools } = host(
     args.map((arg) => encoder.encode(arg + "\0")),
     bytes(input.stdin),
     () => instance.exports.memory,
   );
+  let extended;
+  try {
+    extended = extend(base, tools);
+  } catch (reason) {
+    return Result$Error(`cannot use directory: ${reason.message}`);
+  }
+  const functions = { ...base, ...extended.functions };
   const imports = {};
   for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
     if (from !== WASI || kind !== "function") {
@@ -139,6 +180,8 @@ export function call(input) {
   } catch (reason) {
     if (!(reason instanceof Exit)) return trapped(written[2]);
     status = reason.status;
+  } finally {
+    extended.close();
   }
   return Result$Ok(Output$Output(status, join(written[1]), join(written[2])));
 }
