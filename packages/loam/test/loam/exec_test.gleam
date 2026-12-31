@@ -97,3 +97,9 @@ pub fn sandbox_answers_with_supplied_programs_test() {
   let #(outcome, _) = sandbox.run(workflow, sandbox)
   assert outcome == sandbox.Returned(Ok(exec.Output(exit: 0, output: "/")))
 }
+
+pub fn binary_streams_are_preserved_test() {
+  let input = shell("cat; printf '\\376' >&2; exit 3", [])
+  assert host.run_binary(input, <<0, 255>>, 1024, 5000)
+    == Ok(#(3, <<0, 255>>, <<254>>))
+}
