@@ -1,4 +1,4 @@
-Write an interpreter for the small language described here, then use it to run the program in the file `program.tiny`.
+Write a function that interprets the small language described here. It takes the text of a program and returns the result. The file `program.tiny` is an example.
 
 ```
 program    = statement*
@@ -18,4 +18,6 @@ unary      = "-" unary | number | name | "(" expression ")"
 - Operators of the same kind group from the left. `/` rounds towards zero and `%` has the sign of the left side.
 - A comparison is 1 when it holds and 0 when it does not. A condition holds when it is not 0.
 
-Return a record `{output, variables}`: a list of the printed integers in order, and a list of `{name, value}` with every variable that was set at least once, in alphabetical order with its final value.
+The result is a record `{output, variables}`: a list of the printed integers in order, and a list of `{name, value}` with every variable that was set at least once, in alphabetical order with its final value.
+
+The program you write returns the function, it is called with other programs than the example.

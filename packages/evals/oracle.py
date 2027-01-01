@@ -687,10 +687,37 @@ def quotient(a, b):
     return abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
 
 
-@task("large/stack_vm")
-def _(read):
+# The outcome of a function is its result for each item of inputs.eyg, which is written from here.
+INPUTS = {}
+
+
+def function(name, inputs):
+    def decorate(f):
+        INPUTS[name] = inputs
+        ORACLES[name] = lambda read: [f(item) for item in inputs]
+        return f
+
+    return decorate
+
+
+def example(path):
+    """The file that the prompt shows is one of the inputs, the others are hidden."""
+    return (ROOT / path).read_text()
+
+
+@function(
+    "large/stack_vm",
+    [
+        example("large/stack_vm/files/program.asm"),
+        "HALT",
+        "PUSH 2\nPUSH 7 ; top\nSUB\nDUP\nPRINT\nPUSH -7\nPUSH 2\nDIV\nPRINT\nPUSH -7\nPUSH -2\nMOD\nHALT\n",
+        "  JMP end\n\nagain:\n  PRINT\nend: ; two labels\nlast:\n  LOAD n\n  PUSH 1\n  ADD\n  DUP\n  STORE n\n  PUSH 4\n  EQ\n  JZ last\n  LOAD n\n  HALT",
+        "PUSH 3\nCALL down\nPUSH 100\nHALT\ndown:\nDUP\nPRINT\nPUSH 1\nSUB\nDUP\nJZ stop\nCALL down\nstop:\nDUP\nNOT\nPRINT\nRET\n",
+    ],
+)
+def _(text):
     code, labels = [], {}
-    for line in read("program.asm").splitlines():
+    for line in text.splitlines():
         line = line.split(";")[0].strip()
         if line.endswith(":"):
             labels[line[:-1]] = len(code)
@@ -744,9 +771,21 @@ def _(read):
                 stack.append(binary[name](stack.pop(), a))
 
 
-@task("large/tiny_language")
-def _(read):
-    source = re.sub("#.*", "", read("program.tiny"))
+@function(
+    "large/tiny_language",
+    [
+        example("large/tiny_language/files/program.tiny"),
+        "",
+        "print 1;# the end",
+        "a=5;b=a*-2;print(a+b)*3;print a-b-1;print a/b;print b%3;print 7/-2;",
+        "x = 3; while (x) { print x; x = x - 1; if (x == 1) { y = x; } } print y; print zero;",
+        "if (1 > 2) { print 1 / 0; } else { if (2 > 1) { ok = 1; } else { ok = 2; } } print ok; while (ok < 1) { bad = 1; }",
+        "n = 20; i = 0; a = 0; b = 1; while (i != n) { t = a + b; a = b; b = t; i = i + 1; } print a;",
+        "print 2 * (3 + 4) * 5 % 9; print -(2 + 3) * 2; print 10 - 4 / 2 > 7; print 3 == 3 ; print 3 != 3;\n# nothing\n",
+    ],
+)
+def _(text):
+    source = re.sub("#.*", "", text)
     tokens = re.findall(r"[a-z]+|\d+|==|!=|[-+*/%<>=;(){}]", source) + [None]
     names, output = {}, []
     at = 0
@@ -834,9 +873,18 @@ def _(read):
     return {"output": output, "variables": [{"name": n, "value": v} for n, v in sorted(names.items())]}
 
 
-@task("large/spreadsheet")
-def _(read):
-    cells = dict(line.split(" = ", 1) for line in read("sheet.txt").splitlines() if line)
+@function(
+    "large/spreadsheet",
+    [
+        example("large/spreadsheet/files/sheet.txt"),
+        "A1 = 7\n",
+        "B1 = A1 * A2\nA1 = 3 - 1 - 1\nA2 = ( A1 + 4 ) * ( 2 - 5 )\n\nC9 = SUM(A1:B2) - -4\n",
+        "A1 = B1\nB1 = C1\nC1 = A1\nD1 = COUNT(A1:C1)\nE1 = D1 + MAX(A1:A1)\nF1 = 1 / 0 + G1\nG1 = Z1 / 0\n",
+        "A10 = 5\nA2 = A10 * 3\nA1 = MIN(A1:A10)\nB1 = MIN(A2:A10) + SUM(A3:A9)\nB2 = -20 / 3 * 3\n",
+    ],
+)
+def _(text):
+    cells = dict(line.split(" = ", 1) for line in text.splitlines() if line)
 
     class Fail(Exception):
         pass
@@ -1067,19 +1115,6 @@ def omnibus_files(name):
 
 
 # ---------------------------------------------------------------- function
-
-# The outcome of a function is its result for each item of inputs.eyg, which is written from here.
-INPUTS = {}
-
-
-def function(name, inputs):
-    def decorate(f):
-        INPUTS[name] = inputs
-        ORACLES[name] = lambda read: [f(item) for item in inputs]
-        return f
-
-    return decorate
-
 
 @function("function/slug", ["", "a", "--", "Hello, World!", "  Spaces  everywhere ", "already-a-slug", "UPPER_case 99%", "tabs\tand\nlines", "é accent", "x!!!y???z", "2026", "!a", "a!"])
 def _(title):

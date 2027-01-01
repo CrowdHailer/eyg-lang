@@ -2,6 +2,9 @@
 //
 // An effect without a handler would reach the computer, so the program also runs with a
 // policy that denies it.
+//
+// The files are written in the program, so all of them together have to be smaller than the
+// longest argument for a command. This is 128 kB on Linux.
 
 let {source, cli} = import "../../../eyg_packages/sdk/index.eyg"
 let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja

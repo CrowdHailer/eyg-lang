@@ -97,7 +97,7 @@ class Dnsimple:
         except ValueError:
             body = ...
         status, answer = self.respond(request["method"].label, path, query, headers, body)
-        content = b"" if answer is None else json.dumps(answer).encode()
+        content = b"" if answer is None else json.dumps(answer, separators=(",", ":")).encode()
         return Ok({"status": status, "headers": [{"key": "content-type", "value": "application/json"}], "body": content})
 
     def respond(self, method, path, query, headers, body):

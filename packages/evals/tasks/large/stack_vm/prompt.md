@@ -1,6 +1,6 @@
-Write an assembler and a virtual machine for a small stack computer, then run the program in the file `program.asm`.
+Write a function that runs programs for a small stack computer. It takes the text of a program and returns the result. The file `program.asm` is an example.
 
-Each line of the file holds at most one label or one instruction. `;` starts a comment that lasts to the end of the line. Blank lines and spaces around the code are ignored. A label is a name followed by `:`, it stands for the next instruction.
+Each line of the text holds at most one label or one instruction. `;` starts a comment that lasts to the end of the line. Blank lines and spaces around the code are ignored. A label is a name followed by `:`, it stands for the next instruction.
 
 The machine has a stack of integers, named variables that start at 0, and a stack of return addresses. In this list `a` is the value on top of the stack and `b` the value under it, both are removed when they are used.
 
@@ -24,4 +24,6 @@ The machine has a stack of integers, named variables that start at 0, and a stac
 | `PRINT` | remove the top value and add it to the output |
 | `HALT` | stop the machine |
 
-Return a record `{output, steps, stack}`: a list of the printed integers in order, the number of instructions that were executed including the `HALT`, and the values left on the stack from the top down.
+The result is a record `{output, steps, stack}`: a list of the printed integers in order, the number of instructions that were executed including the `HALT`, and the values left on the stack from the top down.
+
+The program you write returns the function, it is called with other programs than the example.

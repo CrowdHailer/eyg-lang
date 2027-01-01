@@ -1,0 +1,146 @@
+let {list, string, boolean, result, keylist} = @standard
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let first = (items) -> {
+  match !list_pop(items) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> { head }
+  }
+}
+let second = (items) -> {
+  match !list_pop(items) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match !list_pop(tail) {
+        Error(_) -> { "" }
+        Ok({head: found, tail: _}) -> { found }
+      }
+    }
+  }
+}
+let get = (path, query) -> {
+  let headers = [
+    {key: "authorization", value: "Bearer dnsimple_a_evaltoken"},
+    {key: "accept", value: "application/json"}
+  ]
+  let request = {method: GET({}), scheme: HTTPS({}), host: "api.dnsimple.com", port: None({}), path, query, headers, body: !string_to_binary("")}
+  match perform Fetch(request) {
+    Ok({status, headers, body}) -> {
+      match !string_from_binary(body) {
+        Ok(text) -> { {status, text} }
+        Error(_) -> { {status, text: "not text"} }
+      }
+    }
+    Error(reason) -> { {status: 0, text: reason} }
+  }
+}
+let after = (text, key) -> { second(split(text, key)) }
+let int_of = (text) -> {
+  match !int_parse(text) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+let cents = (text) -> {
+  let parts = split(text, ".")
+  let whole = !int_multiply(int_of(first(parts)), 100)
+  let frac = match !list_pop(parts) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match !list_pop(tail) {
+        Error(_) -> { "" }
+        Ok({head: found, tail: _}) -> { found }
+      }
+    }
+  }
+  let digits = split(frac, "")
+  !int_add(whole, !int_add(!int_multiply(int_of(first(digits)), 10), int_of(second(digits))))
+}
+let parse_domains = (text) -> {
+  let blocks = split(text, "\"name\":\"")
+  let walk = !fix((walk, items, acc) -> {
+    match !list_pop(items) {
+      Error(_) -> { acc }
+      Ok({head: block, tail: rest}) -> {
+        let name = first(split(block, "\""))
+        let renew_raw = first(split(after(block, "\"auto_renew\":"), ","))
+        let exp_raw = first(split(after(block, "\"expires_at\":"), ","))
+        let exp = match !string_starts_with(exp_raw, "null") {
+          True(_) -> { "" }
+          False(_) -> { second(split(exp_raw, "\"")) }
+        }
+        walk(rest, [{name, auto_renew: renew_raw, expires: exp}, ..acc])
+      }
+    }
+  })
+  match !list_pop(blocks) {
+    Error(_) -> { [] }
+    Ok({head: _, tail: items}) -> { list.reverse(walk(items, [])) }
+  }
+}
+let fetch_page = (page) -> {
+  let query = !string_append("page=", !string_append(!int_to_string(page), "&per_page=100"))
+  let response = get("/v2/1010/domains", Some(query))
+  response.text
+}
+let fetch_all = !fix((fetch_all, page, total, acc) -> {
+  match !int_compare(page, total) {
+    Gt(_) -> { acc }
+    | (_) -> {
+      let text = fetch_page(page)
+      let total_now = match !int_compare(page, 1) {
+        Eq(_) -> { int_of(first(split(after(text, "\"total_pages\":"), "}"))) }
+        | (_) -> { total }
+      }
+      fetch_all(!int_add(page, 1), total_now, list.append(acc, parse_domains(text)))
+    }
+  }
+})
+let domains = fetch_all(1, 1, [])
+let cutoff = !string_to_binary("2026-07-01")
+let wanted = list.filter((domain) -> {
+  let not_auto = equal(domain.auto_renew, "false")
+  let has_expiry = not(equal(domain.expires, ""))
+  let before = match !binary_compare(!string_to_binary(domain.expires), cutoff) {
+    Lt(_) -> { True({}) }
+    | (_) -> { False({}) }
+  }
+  boolean.and(not_auto, boolean.and(has_expiry, before))
+}, domains)
+let with_prices = list.map(wanted, (domain) -> {
+  let response = get(!string_append("/v2/1010/registrar/domains/", !string_append(domain.name, "/prices")), None({}))
+  let raw = first(split(after(response.text, "\"renewal_price\":"), ","))
+  let fail = (reason) -> {
+    let _ = perform StandardError(!string_append(domain.name, reason))
+    !never(perform Exit(1))
+  }
+  match !int_compare(response.status, 200) {
+    Eq(_) -> { {expires: domain.expires, domain: domain.name, renewal: cents(raw)} }
+    | (_) -> { fail(" price lookup failed") }
+  }
+})
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+let ordered = sort(with_prices, (a, b) -> { !binary_compare(!string_to_binary(a.expires), !string_to_binary(b.expires)) })
+list.map(ordered, (item) -> { {domain: item.domain, renewal: item.renewal} })
