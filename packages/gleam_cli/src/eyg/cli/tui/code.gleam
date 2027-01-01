@@ -3,7 +3,7 @@
 //// the tool result is the value the code returns.
 //// The code has no standard input and ends when it exits, rather than the TUI.
 
-import eyg/cli/overlay
+import eyg/cli/runtime
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
@@ -26,13 +26,13 @@ pub type Step {
 }
 
 pub fn run(
-  session: overlay.Session,
+  context: runtime.Context,
   code: String,
   state: execute.State,
 ) -> system.Effect(Step) {
-  use started <- system.then(overlay.start(session, code, state))
+  use started <- system.then(runtime.start_code(context, code, state))
   case started {
-    Ok(work) -> perform(work, session.cwd, state)
+    Ok(work) -> perform(work, context.cwd, state)
     Error(reason) -> system.Done(Returned(Error(reason), state))
   }
 }

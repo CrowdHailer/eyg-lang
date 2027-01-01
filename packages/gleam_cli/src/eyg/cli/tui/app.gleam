@@ -4,7 +4,7 @@
 import etui/backend
 import eyg/cli/internal/providers
 import eyg/cli/internal/roles
-import eyg/cli/overlay
+import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/connect
 import eyg/cli/tui/state
@@ -98,8 +98,8 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       let app = App(..app, commands: None)
       case app.agent, result {
         Active(current), Ok(role) -> {
-          let session = overlay.Session(..current.session, role:)
-          let updated = agent.Agent(..current, session:)
+          let session = runtime.Context(..current.runtime_context, role:)
+          let updated = agent.Agent(..current, runtime_context: session)
           notice(app, updated, "Active role: " <> roles.name(role))
         }
         Active(current), Error(reason) -> notice(app, current, reason)
@@ -392,7 +392,7 @@ pub fn prepare(cwd, state, preferences) {
   use name, llm <- Waiting(
     "Choose a provider with /provider or add one with /connect.",
   )
-  agent.new(overlay.Session(cwd, None), state, preferences, name, llm)
+  agent.new(runtime.Context(cwd, None), state, preferences, name, llm)
 }
 
 fn show_chat(app: App) {

@@ -168,7 +168,7 @@ fn conversation(agent: agent.Agent, width) {
   let welcome = case messages {
     [] -> [
       bold("EYG agent"),
-      case agent.session.role {
+      case agent.runtime_context.role {
         None ->
           span.line_new([
             span.span_styled(
@@ -283,7 +283,7 @@ fn million(n: Int) -> String {
 fn identity(agent: Result(agent.Agent, String)) {
   case agent {
     Ok(current) -> {
-      let role = current.session.role
+      let role = current.runtime_context.role
       let colour = case role {
         None -> yellow()
         Some(role) -> {

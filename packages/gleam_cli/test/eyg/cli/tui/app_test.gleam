@@ -2,7 +2,7 @@ import etui/backend
 import etui/geometry
 import eyg/cli/helpers
 import eyg/cli/internal/providers
-import eyg/cli/overlay
+import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
 import eyg/cli/tui/code
@@ -36,7 +36,7 @@ import touch_grass/policy
 import touch_grass/role
 import touch_grass/source
 
-fn session() {
+fn context() {
   let input =
     "{
   standard_out: (text) -> { Pass(!string_append(\"checked: \", text)) },
@@ -54,9 +54,9 @@ fn session() {
     ])
   let assert evaluation.Done(Ok(gates)) =
     policy.prepare(input, source.Inline, rules)
-  let session =
-    overlay.Session("/", Some(role.Role("limited", role.Cyan, gates)))
-  #(session, helpers.state())
+  let context =
+    runtime.Context("/", Some(role.Role("limited", role.Cyan, gates)))
+  #(context, helpers.state())
 }
 
 fn new() {
@@ -64,12 +64,12 @@ fn new() {
 }
 
 fn with_limits(limits) {
-  let #(session, eyg_state) = session()
+  let #(context, eyg_state) = context()
   let config =
     settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
   let llm =
     provider.Llm(provider.Mistral(mistral.Config("misty_secret")), "le-chonk")
-  let agent = agent.new(session, eyg_state, config, "work", llm)
+  let agent = agent.new(context, eyg_state, config, "work", llm)
   app.init(
     app.Chat,
     app.Active(agent),
@@ -244,7 +244,7 @@ pub fn model_default_is_opt_in_and_survives_reloading_the_provider_test() {
   )
 }
 
-pub fn failed_default_save_keeps_the_session_model_and_reports_the_error_test() {
+pub fn failed_default_save_keeps_the_context_model_and_reports_the_error_test() {
   use dirs <- helpers.with_config_dir
   let app = app.App(..new(), dirs:)
   let #(app, _) = keys(app, ["/", "m", "enter", "x", " ", "enter"])
@@ -361,7 +361,8 @@ fn write_as_agent(app, sandbox) {
   let write =
     "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
   let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run(current.session, write, current.eyg_state) |> sandbox.run(sandbox)
+    code.run(current.runtime_context, write, current.eyg_state)
+    |> sandbox.run(sandbox)
   result
 }
 
@@ -382,7 +383,7 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
       state.init([], h.execute_state()),
       dirs,
     )
-  assert chatting(app).session.role == None
+  assert chatting(app).runtime_context.role == None
   assert string.contains(screen_text(app, 80, 20), "user · local")
   assert write_as_agent(app, sandbox) == Ok("Ok({})")
 
@@ -416,7 +417,7 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
   assert write_as_agent(app, sandbox)
     == Ok("Error(\"write_file denied by policy\")")
   let app = choose_role(app, "user", sandbox)
-  assert chatting(app).session.role == None
+  assert chatting(app).runtime_context.role == None
   assert write_as_agent(app, sandbox) == Ok("Ok({})")
   let assert #(_, [system.FetchStream(request, _), _]) =
     keys(app, ["?", "enter"])
@@ -672,7 +673,7 @@ pub fn compaction_uses_the_latest_input_and_output_tokens_test() {
   let assert #(app, [second, _]) = keys(app, ["b", "enter"])
   let assert #(app, []) =
     finish_stream(app, second, content("two") <> usage(90, 9))
-  // The session has used 164 tokens, but the latest context is only 99.
+  // The context has used 164 tokens, but the latest context is only 99.
   let assert #(app, [third, _]) = keys(app, ["c", "enter"])
   assert chatting(app).compacting == None
   let assert #(app, []) =
@@ -785,9 +786,9 @@ pub fn a_follow_up_is_sent_after_the_reply_test() {
 }
 
 fn run_code(source) {
-  let #(session, state) = session()
+  let #(context, state) = context()
   let assert #(sandbox.Returned(step), _) =
-    code.run(session, source, state)
+    code.run(context, source, state)
     |> sandbox.run(sandbox.sandbox())
   step
 }

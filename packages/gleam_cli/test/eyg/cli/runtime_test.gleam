@@ -1,5 +1,5 @@
 import eyg/cli/helpers
-import eyg/cli/overlay
+import eyg/cli/runtime
 import eyg/cli/tui/code
 import eyg/interpreter/evaluation
 import gleam/list
@@ -11,22 +11,22 @@ import touch_grass/policy
 import touch_grass/role
 import touch_grass/source
 
-fn run(session, source, state, sandbox) {
+fn run(context, source, state, sandbox) {
   let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run(session, source, state)
+    code.run(context, source, state)
     |> sandbox.run(sandbox)
   result
 }
 
 pub fn type_check_halts_run_test() {
-  let session = overlay.Session("/", None)
+  let context = runtime.Context("/", None)
   let code = "(_) -> { !int_add(1, \"2\") }"
   let assert Error(reason) =
-    run(session, code, helpers.state(), sandbox.sandbox())
+    run(context, code, helpers.state(), sandbox.sandbox())
   assert string.contains(reason, "type mismatch")
 }
 
-fn filesystem_session(record_gate, path_gate) {
+fn filesystem_context(record_gate, path_gate) {
   let rules = [
     #("ReadFile", policy.PolicyField("read_file")),
     #("WriteFile", policy.PolicyField("write_file")),
@@ -48,14 +48,14 @@ let path_gate = " <> path_gate <> "
       source.Host("/project/lib/agent.eyg"),
       policy.match_rules(computer.effects(), rules),
     )
-  let session =
-    overlay.Session(cwd, Some(role.Role("files", role.Green, gates)))
-  #(session, helpers.state(), sandbox.with_cwd(sandbox.sandbox(), cwd))
+  let context =
+    runtime.Context(cwd, Some(role.Role("files", role.Green, gates)))
+  #(context, helpers.state(), sandbox.with_cwd(sandbox.sandbox(), cwd))
 }
 
 pub fn filesystem_policies_receive_absolute_paths_test() {
-  let #(session, state, sandbox) =
-    filesystem_session(
+  let #(context, state, sandbox) =
+    filesystem_context(
       "(lift) -> { Mock(Error(lift.path)) }",
       "(path) -> { Mock(Error(path)) }",
     )
@@ -77,13 +77,13 @@ pub fn filesystem_policies_receive_absolute_paths_test() {
     "perform MakeDirectory(" <> path <> ")",
     "perform ReadDirectory(" <> path <> ")",
   ])
-  assert run(session, code, state, sandbox)
+  assert run(context, code, state, sandbox)
     == Ok("Error(\"/project/work/target\")")
 }
 
 pub fn filesystem_policies_resolve_paths_from_source_test() {
-  let #(session, state, sandbox) =
-    filesystem_session(
+  let #(context, state, sandbox) =
+    filesystem_context(
       "(lift) -> { Mock(Error(lift.path)) }",
       "(path) -> { Mock(Error(path)) }",
     )
@@ -94,17 +94,17 @@ pub fn filesystem_policies_resolve_paths_from_source_test() {
       "(path) -> { perform ReadFile({path, offset: 0, limit: 100}) }",
     )
   let code = "let read = import \"../lib/read.eyg\"\nread(\"./sub/../target\")"
-  assert run(session, code, state, sandbox)
+  assert run(context, code, state, sandbox)
     == Ok("Error(\"/project/lib/target\")")
 }
 
 pub fn invalid_filesystem_paths_return_an_effect_error_test() {
-  let #(session, state, sandbox) =
-    filesystem_session(
+  let #(context, state, sandbox) =
+    filesystem_context(
       "(lift) -> { Mock(Error(lift.path)) }",
       "(path) -> { Mock(Error(path)) }",
     )
   let code =
     "perform ReadFile({path: \"../../../target\", offset: 0, limit: 1})"
-  assert run(session, code, state, sandbox) == Ok("Error(\"invalid path\")")
+  assert run(context, code, state, sandbox) == Ok("Error(\"invalid path\")")
 }

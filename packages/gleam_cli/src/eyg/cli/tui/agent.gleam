@@ -3,7 +3,8 @@
 //// What the code of a tool call writes is shown under the call as it is written, the agent is given the value it returns.
 //// Each completion is streamed, the reply so far is shown while the llm writes it.
 
-import eyg/cli/overlay
+import eyg/cli/internal/roles
+import eyg/cli/runtime
 import eyg/cli/tui/code
 import eyg/cli/tui/settings
 import gleam/bool as gleam_bool
@@ -27,10 +28,11 @@ import overlay/llm/provider
 import overlay/llm/stream
 import overlay/llm/tool
 import overlay/terminal
+import touch_grass/policy
 
 pub type Agent {
   Agent(
-    session: overlay.Session,
+    runtime_context: runtime.Context,
     chat: chat.Chat,
     provider_name: String,
     settings: settings.Settings,
@@ -82,7 +84,7 @@ pub type Message {
 const tick = 100
 
 pub fn new(
-  session: overlay.Session,
+  runtime_context: runtime.Context,
   eyg_state: execute.State,
   settings: settings.Settings,
   provider_name: String,
@@ -94,7 +96,7 @@ pub fn new(
       tool_result_limit: settings.limit(settings, "outputChars", 16_000),
     )
   Agent(
-    session:,
+    runtime_context:,
     chat:,
     provider_name:,
     settings:,
@@ -334,7 +336,7 @@ fn next(agent: Agent) -> #(Agent, List(system.Effect(Message))) {
           start(
             Agent(..agent, idle: None),
             ref,
-            code.run(agent.session, source, agent.eyg_state)
+            code.run(agent.runtime_context, source, agent.eyg_state)
               |> system.map(Ran(ref, _)),
           )
       }
@@ -364,7 +366,7 @@ fn send_chat(agent: Agent, ref, recent) {
   }
   let messages =
     provider.replay_messages(messages, agent.settings.replay_thinking)
-  let prompt = overlay.system_prompt(agent.session, agent.eyg_state.origin)
+  let prompt = system_prompt(agent.runtime_context, agent.eyg_state.origin)
   let req =
     provider.stream_completion_request(
       agent.chat.llm,
@@ -373,6 +375,13 @@ fn send_chat(agent: Agent, ref, recent) {
       agent.tools(),
     )
   send_request(agent, ref, req)
+}
+
+fn system_prompt(context: runtime.Context, origin) {
+  let effects = policy.interfaces(runtime.policy(context))
+  agent.system_prompt(origin, effects)
+  <> "\nActive role: "
+  <> roles.name(context.role)
 }
 
 // Input plus output tokens of the latest reply at which compaction starts.
@@ -497,7 +506,7 @@ fn stop(agent: Agent, reason) {
 pub fn clear(current: Agent) {
   let fresh =
     new(
-      current.session,
+      current.runtime_context,
       current.eyg_state,
       current.settings,
       current.provider_name,
