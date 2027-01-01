@@ -1,0 +1,27 @@
+A1 = 12
+A2 = -7
+A3 = A1 + A2 * 2
+A4 = (A1 + A2) * 2
+A5 = SUM(A1:A4)
+B1 = A5 / 4
+B2 = B3 - 1
+B3 = MAX(A1:A5) - MIN(A1:A5)
+B4 = A1 / (A3 + 2)
+B5 = B4 + Z9
+
+C1 = C2 + 1
+C2 = C3 * 2
+C3 = C1 - 4
+C4 = C1 + Z9
+C5 = C5
+
+D1 = COUNT(A1:C5) + COUNT(D5:E9)
+D2 = SUM(D5:E9)
+D3 = Z9 + C1
+D4 = SUM(B1:B3) - 3 * 2 - 1
+D5 = 100 - 20 - 3
+E1 = D5 / 2 / 2 * 3
+E2 = -5 / 2 + A1 / -5
+E3 = COUNT(C1:C5) * 10
+E4 = MIN(E1:E3) + SUM(F1:F9)
+E5 = SUM(B3:B5)

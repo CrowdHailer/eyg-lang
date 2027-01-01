@@ -679,6 +679,393 @@ def _(read):
     return {"state": Tag(state), "ignored": ignored}
 
 
+# ---------------------------------------------------------------- large
+
+
+def quotient(a, b):
+    """Division rounded towards zero, Python rounds down."""
+    return abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
+
+
+@task("large/stack_vm")
+def _(read):
+    code, labels = [], {}
+    for line in read("program.asm").splitlines():
+        line = line.split(";")[0].strip()
+        if line.endswith(":"):
+            labels[line[:-1]] = len(code)
+        elif line:
+            code.append(line.split())
+    stack, calls, names, output, at, steps = [], [], collections.Counter(), [], 0, 0
+    binary = {
+        "ADD": lambda b, a: b + a,
+        "SUB": lambda b, a: b - a,
+        "MUL": lambda b, a: b * a,
+        "DIV": quotient,
+        "MOD": lambda b, a: b - a * quotient(b, a),
+        "EQ": lambda b, a: int(b == a),
+        "LT": lambda b, a: int(b < a),
+    }
+    while True:
+        name, *argument = code[at]
+        at, steps = at + 1, steps + 1
+        match name:
+            case "PUSH":
+                stack.append(int(argument[0]))
+            case "POP":
+                stack.pop()
+            case "DUP":
+                stack.append(stack[-1])
+            case "SWAP":
+                stack[-2:] = [stack[-1], stack[-2]]
+            case "OVER":
+                stack.append(stack[-2])
+            case "NOT":
+                stack.append(int(stack.pop() == 0))
+            case "LOAD":
+                stack.append(names[argument[0]])
+            case "STORE":
+                names[argument[0]] = stack.pop()
+            case "JMP":
+                at = labels[argument[0]]
+            case "JZ":
+                at = labels[argument[0]] if stack.pop() == 0 else at
+            case "CALL":
+                calls.append(at)
+                at = labels[argument[0]]
+            case "RET":
+                at = calls.pop()
+            case "PRINT":
+                output.append(stack.pop())
+            case "HALT":
+                return {"output": output, "steps": steps, "stack": stack[::-1]}
+            case _:
+                a = stack.pop()
+                stack.append(binary[name](stack.pop(), a))
+
+
+@task("large/tiny_language")
+def _(read):
+    source = re.sub("#.*", "", read("program.tiny"))
+    tokens = re.findall(r"[a-z]+|\d+|==|!=|[-+*/%<>=;(){}]", source) + [None]
+    names, output = {}, []
+    at = 0
+
+    def take(expected=None):
+        nonlocal at
+        token = tokens[at]
+        assert expected in (None, token), (expected, token)
+        at += 1
+        return token
+
+    def left(operand, operators):
+        value = operand()
+        while tokens[at] in operators:
+            value = operators[take()](value, operand())
+        return value
+
+    def expression():
+        value = add()
+        compare = {"<": int.__lt__, ">": int.__gt__, "==": int.__eq__, "!=": int.__ne__}
+        return int(compare[take()](value, add())) if tokens[at] in compare else value
+
+    def add():
+        return left(multiply, {"+": int.__add__, "-": int.__sub__})
+
+    def multiply():
+        # Code that is skipped can divide by 0.
+        safe = lambda f: lambda a, b: f(a, b) if b else 0
+        operators = {"*": int.__mul__, "/": safe(quotient), "%": safe(lambda a, b: a - b * quotient(a, b))}
+        return left(unary, operators)
+
+    def unary():
+        token = take()
+        if token == "-":
+            return -unary()
+        if token == "(":
+            value = expression()
+            take(")")
+            return value
+        return int(token) if token.isdigit() else names.get(token, 0)
+
+    def condition():
+        take("(")
+        value = expression()
+        take(")")
+        return value != 0
+
+    def block(live):
+        take("{")
+        while tokens[at] != "}":
+            statement(live)
+        take("}")
+
+    def statement(live):
+        nonlocal at
+        match take():
+            case "print":
+                value = expression()
+                take(";")
+                if live:
+                    output.append(value)
+            case "if":
+                holds = condition()
+                block(live and holds)
+                if tokens[at] == "else":
+                    take()
+                    block(live and not holds)
+            case "while":
+                start = at
+                while True:
+                    at = start
+                    holds = condition() and live
+                    block(holds)
+                    if not holds:
+                        break
+            case name:
+                take("=")
+                value = expression()
+                take(";")
+                if live:
+                    names[name] = value
+
+    while tokens[at]:
+        statement(True)
+    return {"output": output, "variables": [{"name": n, "value": v} for n, v in sorted(names.items())]}
+
+
+@task("large/spreadsheet")
+def _(read):
+    cells = dict(line.split(" = ", 1) for line in read("sheet.txt").splitlines() if line)
+
+    class Fail(Exception):
+        pass
+
+    def compute(cell, seen):
+        """The value of the cell, a cell already being computed is in a cycle."""
+        if cell not in cells:
+            raise Fail("Missing")
+        if cell in seen:
+            raise Fail("Cycle")
+        tokens = re.findall(r"[A-Z]+\d+|[A-Z]+|\d+|[-+*/():]", cells[cell]) + [None]
+        seen = seen | {cell}
+
+        def left(operand, operators):
+            value = operand()
+            while tokens[0] in operators:
+                operator = tokens.pop(0)
+                value = operators[operator](value, operand())
+            return value
+
+        def divide(a, b):
+            if b == 0:
+                raise Fail("Divide")
+            return quotient(a, b)
+
+        def expression():
+            return left(product, {"+": int.__add__, "-": int.__sub__})
+
+        def product():
+            return left(atom, {"*": int.__mul__, "/": divide})
+
+        def atom():
+            token = tokens.pop(0)
+            if token == "-":
+                return -int(tokens.pop(0))
+            if token == "(":
+                value = expression()
+                assert tokens.pop(0) == ")"
+                return value
+            if token.isdigit():
+                return int(token)
+            if token in ("SUM", "MIN", "MAX", "COUNT"):
+                _, first, _, last, _ = [tokens.pop(0) for _ in range(5)]
+                within = [
+                    f"{column}{row}"
+                    for row in range(int(first[1:]), int(last[1:]) + 1)
+                    for column in map(chr, range(ord(first[0]), ord(last[0]) + 1))
+                    if f"{column}{row}" in cells
+                ]
+                if token == "COUNT":
+                    return len(within)
+                return {"SUM": sum, "MIN": min, "MAX": max}[token](compute(c, seen) for c in within)
+            return compute(token, seen)
+
+        return expression()
+
+    def outcome(cell):
+        try:
+            return Tag("Ok", compute(cell, frozenset()))
+        except Fail as reason:
+            return Tag("Error", Tag(str(reason)))
+
+    return [{"cell": cell, "value": outcome(cell)} for cell in cells]
+
+
+@task("large/query_engine")
+def _(read):
+    def table(name):
+        header, *lines = [line.split(",") for line in read(f"{name}.csv").splitlines()]
+        return [{**dict(zip(header, line)), **{f"{name}.{k}": v for k, v in zip(header, line)}} for line in lines]
+
+    whole = re.compile(r"-?\d+$")
+    pattern = re.compile(
+        r"SELECT (?P<items>.+?) FROM (?P<table>\w+)(?: JOIN (?P<join>\w+) ON (?P<a>\S+) = (?P<b>\S+))?"
+        r"(?: WHERE (?P<where>.+?))?(?: GROUP BY (?P<group>\S+))?"
+        r"(?: ORDER BY (?P<order>\S+)(?P<desc> DESC)?)?(?: LIMIT (?P<limit>\d+))?$"
+    )
+
+    def holds(row, condition):
+        column, operator, value = condition.split(" ", 2)
+        got = row[column]
+        if value.startswith("'"):
+            value = value[1:-1]
+        else:
+            got, value = int(got), int(value)
+        return {"=": got == value, "!=": got != value, "<": got < value, ">": got > value}[operator] if not isinstance(value, str) else (got == value) == (operator == "=")
+
+    def compute(item, rows):
+        if item == "COUNT(*)":
+            return str(len(rows))
+        function, column = re.fullmatch(r"(?:(SUM|MIN|MAX)\()?([\w.]+)\)?", item).groups()
+        if function is None:
+            return rows[0][column]
+        return str({"SUM": sum, "MIN": min, "MAX": max}[function](int(row[column]) for row in rows))
+
+    def run(query):
+        q = pattern.match(query).groupdict()
+        rows = table(q["table"])
+        if q["join"]:
+            pairs = [{**a, **b} for a in rows for b in table(q["join"])]
+            rows = [row for row in pairs if row[q["a"]] == row[q["b"]]]
+        for condition in (q["where"] or "").split(" AND ") if q["where"] else []:
+            rows = [row for row in rows if holds(row, condition)]
+        items = re.split(r"\s*,\s*", q["items"])
+        if q["group"]:
+            groups = {}
+            for row in rows:
+                groups.setdefault(row[q["group"]], []).append(row)
+            groups = list(groups.values())
+        elif any("(" in item for item in items):
+            groups = [rows]
+        else:
+            groups = [[row] for row in rows]
+        result = [[compute(item, group) for item in items] for group in groups]
+        if q["order"]:
+            at = items.index(q["order"])
+            numeric = all(whole.match(row[at]) for row in result)
+            result.sort(key=lambda row: int(row[at]) if numeric else row[at].encode(), reverse=bool(q["desc"]))
+        return result[: int(q["limit"])] if q["limit"] else result
+
+    return [run(query) for query in read("queries.sql").splitlines()]
+
+
+@task("large/warehouse")
+def _(read):
+    batches, orders, spent, paid = [], {}, collections.Counter(), collections.Counter()
+    revenue = costs = mistakes = today = 0
+
+    def ship(order):
+        nonlocal revenue, costs
+        usable = [b for b in batches if b["sku"] == order["sku"] and b["expires"] >= today and b["left"]]
+        for batch in sorted(usable, key=lambda b: b["expires"]):
+            count = min(batch["left"], order["waiting"])
+            batch["left"] -= count
+            order["waiting"] -= count
+            order["shipped"] += count
+            revenue += count * order["price"]
+            costs += count * batch["cost"]
+            spent[order["customer"]] += count * order["price"]
+            paid[order["customer"]] += count * order["price"]
+
+    for line in read("events.txt").splitlines():
+        kind, day, *rest = line.split(" ")
+        today = int(day)
+        if kind == "RECEIVE":
+            sku, quantity, cost, expires = rest
+            batches.append({"sku": sku, "left": int(quantity), "cost": int(cost), "expires": int(expires)})
+            for order in orders.values():
+                if order["sku"] == sku and order["waiting"]:
+                    ship(order)
+        elif kind == "ORDER":
+            name, customer, sku, quantity, price = rest
+            price = int(price) * 90 // 100 if paid[customer] >= 100000 else int(price)
+            spent[customer] += 0
+            orders[name] = {"customer": customer, "sku": sku, "waiting": int(quantity), "shipped": 0, "price": price}
+            ship(orders[name])
+        elif kind == "CANCEL":
+            orders[rest[0]]["waiting"] = 0
+        elif kind == "RETURN":
+            order, quantity = orders[rest[0]], int(rest[1])
+            if quantity > order["shipped"]:
+                mistakes += 1
+                continue
+            order["shipped"] -= quantity
+            revenue -= quantity * order["price"]
+            spent[order["customer"]] -= quantity * order["price"]
+    stock = {batch["sku"]: 0 for batch in sorted(batches, key=lambda b: b["sku"])}
+    for batch in batches:
+        if batch["expires"] >= today:
+            stock[batch["sku"]] += batch["left"]
+    return {
+        "revenue": revenue,
+        "margin": revenue - costs,
+        "waste": sum(b["left"] * b["cost"] for b in batches if b["expires"] < today),
+        "waiting": [{"order": name, "quantity": o["waiting"]} for name, o in orders.items() if o["waiting"]],
+        "stock": [{"sku": sku, "quantity": quantity} for sku, quantity in stock.items()],
+        "customers": [{"customer": c, "spent": s} for c, s in sorted(spent.items(), key=lambda item: (-item[1], item[0]))],
+        "mistakes": mistakes,
+    }
+
+
+# One program with the work of many others, its prompt and files are written from theirs.
+OMNIBUS = {
+    "large/omnibus_small": [
+        "small/caesar", "small/balanced_brackets", "small/collatz", "small/count_primes", "small/csv_line",
+        "small/day_of_week", "small/from_roman", "small/to_roman", "small/hexadecimal", "small/inner_join",
+        "small/integer_sqrt", "small/look_and_say", "small/luhn", "small/matrix_multiply", "small/max_subarray",
+        "small/mod_pow", "small/pascal_row", "small/popcount", "small/run_length", "small/spiral",
+        "small/title_case", "small/transpose", "small/triangles", "small/word_frequency",
+    ],
+    "large/omnibus_medium": [
+        "medium/access_log", "medium/bowling", "medium/dependencies", "medium/game_of_life",
+        "medium/infix_calculator", "medium/knapsack", "medium/levenshtein", "medium/maze",
+        "medium/parse_duration", "medium/poker", "medium/rpn", "medium/sales_csv", "medium/shortest_path",
+        "medium/template", "medium/text_wrap",
+    ],
+}
+
+
+def omnibus(name):
+    def compute(_read):
+        def answer(part):
+            return ORACLES[part](lambda path: (ROOT / part / "files" / path).read_text())
+
+        return {part.split("/")[1]: answer(part) for part in OMNIBUS[name]}
+
+    return compute
+
+
+for name in OMNIBUS:
+    ORACLES[name] = omnibus(name)
+
+
+def omnibus_files(name):
+    parts = OMNIBUS[name]
+    fields = ", ".join(part.split("/")[1] for part in parts)
+    intro = (
+        f"This is {len(parts)} separate problems. Solve them all in one program that returns a record with the "
+        f"result of each, the fields are `{{{fields}}}`. Where a problem says to return a value, that is the value of its field."
+    )
+    prompts = [f"## {part.split('/')[1]}\n\n{(ROOT / part / 'prompt.md').read_text().strip()}" for part in parts]
+    files = {ROOT / name / "prompt.md": "\n\n".join([intro, *prompts]) + "\n"}
+    for part in parts:
+        for path in (ROOT / part / "files").rglob("*"):
+            if path.is_file():
+                files[ROOT / name / "files" / path.relative_to(ROOT / part / "files")] = path.read_text()
+    return files
+
+
 # ---------------------------------------------------------------- function
 
 # The outcome of a function is its result for each item of inputs.eyg, which is written from here.
@@ -812,10 +1199,17 @@ def world_data():
 
 def main():
     check = "--check" in sys.argv
+    files = {}
+    for name in OMNIBUS:
+        files.update(omnibus_files(name))
+    if not check:
+        for path, text in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
     found = {f"{p.parent.parent.name}/{p.parent.name}" for p in ROOT.glob("*/*/prompt.md")}
     problems = [f"no oracle for {name}" for name in sorted(found - set(ORACLES))]
     problems += [f"no prompt for {name}" for name in sorted(set(ORACLES) - found)]
-    files = {ROOT.parent / "worlds/dnsimple_data.eyg": world_data()}
+    files[ROOT.parent / "worlds/dnsimple_data.eyg"] = world_data()
     for name, oracle in ORACLES.items():
         answer = oracle(lambda path: (ROOT / name / "files" / path).read_text())
         files[ROOT / name / "expected.eyg"] = eyg(answer) + "\n"

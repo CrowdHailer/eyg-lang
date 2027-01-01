@@ -1,0 +1,13 @@
+id,customer,total,status
+101,1,250,paid
+102,2,40,paid
+103,1,75,cancelled
+104,3,120,paid
+105,5,9,pending
+106,2,310,paid
+107,4,55,paid
+108,5,120,pending
+109,1,18,paid
+110,3,500,cancelled
+111,4,120,paid
+112,2,61,paid

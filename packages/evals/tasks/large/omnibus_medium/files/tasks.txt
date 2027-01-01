@@ -1,0 +1,8 @@
+deploy: build test
+build: compile assets
+test: compile fixtures
+compile: fetch
+assets: fetch
+fixtures:
+fetch:
+lint: fetch

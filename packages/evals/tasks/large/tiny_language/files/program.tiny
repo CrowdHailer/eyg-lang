@@ -1,0 +1,45 @@
+# Count the steps of the Collatz sequence of a few numbers.
+start = 6;
+while (start < 10) {
+  n = start; steps = 0;
+  while (n != 1) {
+    if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+    steps = steps + 1;
+  }
+  print steps;
+  start = start + 1;
+}
+
+# Precedence and grouping.
+print 2 + 3 * 4 - 10 / 3;
+print (2 + 3) * (4 - 10) / 3;
+print 100 - 20 - 3 * -2;
+print -7 / 2 + -7 % 3;
+print 1 + 2 < 4;
+print - - 5 == 5;
+
+# Nested conditions, `flag` is only read.
+a = 3; b = 8;
+if (a > b) {
+  print 1;
+} else {
+  if (flag) { print 2; } else {
+    while (a < b) { a = a * 2; if (a == 6) { print a * 1000; } }
+    print a;
+  }
+}
+if (a - 12) { never = 1; }
+print unset;
+
+# Primes below 20, every block uses the same variables.
+p = 2; sum = 0;
+while (p < 20) {
+  prime = 1; d = 2;
+  while (d * d < p + 1) {
+    if (p % d == 0) { prime = 0; }
+    d = d + 1;
+  }
+  if (prime) { sum = sum + p; print p; }
+  p = p + 1;
+}
+print sum;

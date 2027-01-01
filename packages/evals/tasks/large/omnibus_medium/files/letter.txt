@@ -1,0 +1,3 @@
+Dear {{name}},
+Your order of {{count}} {{item}} ships on {{date}}.
+{{unknown}} {{name}}
