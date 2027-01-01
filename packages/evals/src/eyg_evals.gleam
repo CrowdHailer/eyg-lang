@@ -167,15 +167,27 @@ fn run(options: Options) -> Promise(Result(String, String)) {
     use model <- list.map(options.models)
     Job(model:, prompt:, ready:, sample:)
   }
+  let asked = reference.new(0)
   use rows <- promise.await(
     lanes(jobs, options.concurrency, fn(job) {
-      use row <- promise.map(system.run(work(job, config, how, replay)))
+      let live = fn(request) {
+        reference.update(asked, int.add(_, 1))
+        recording.retry(system.fetch, 30)(request)
+      }
+      use row <- promise.map(system.run(work(job, config, how, replay, live)))
       io.println_error(string.join(
         [row.verdict, row.task, row.model, row.prompt, first_line(row.detail)],
         "  ",
       ))
       row
     }),
+  )
+  // A second run of the same prompt is not new evidence, so say how much of it was.
+  io.println_error(
+    int.to_string(reference.get(asked))
+    <> " new completions for "
+    <> int.to_string(list.length(rows))
+    <> " attempts, all others are recordings",
   )
   let text = list.map(rows, report.encode) |> string.join("\n")
   use _ <- promise.await(
@@ -188,16 +200,14 @@ fn run(options: Options) -> Promise(Result(String, String)) {
   |> result.replace_error("could not write " <> out)
 }
 
-fn work(job: Job, config, how, replay) {
+fn work(job: Job, config, how, replay, live) {
   let Job(model:, prompt: #(name, system_prompt), ready:, sample:) = job
   let llm = provider.Llm(provider.Ollama(config), model)
   let config = agent.Config(llm:, system_prompt:, max_completions: 25)
   let directory = recording.directory("recordings", model)
   let complete = case replay {
     True -> recording.replay(directory, sample)
-    False ->
-      recording.retry(system.fetch, 30)
-      |> recording.or_record(directory, sample, llm.provider, _)
+    False -> recording.or_record(directory, sample, llm.provider, live)
   }
   let attempt = case how {
     "agentic" -> attempt.agentic(config, ready, complete)

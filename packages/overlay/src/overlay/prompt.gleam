@@ -318,7 +318,6 @@ Check that
 - every function body and every branch has braces
 - lines end without `;`
 - every builtin is in the list above
-- a record is taken apart with the names of its fields, a second list is `{head: head_2, tail: tail_2}` and never `{head_2, tail_2}`
 - every comparison uses `equal`, `True(_)` is the branch for values that are equal
 - no line starts with `(`
 - the program starts with `let {list, string, boolean, result, keylist} = @standard`

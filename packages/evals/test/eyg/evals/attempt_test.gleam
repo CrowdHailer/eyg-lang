@@ -157,3 +157,15 @@ pub fn a_busy_provider_is_asked_again_test() {
   let assert grade.Unavailable(_) = attempt.verdict
   assert None == attempt.first
 }
+
+pub fn a_provider_is_not_asked_again_when_the_allowance_is_used_test() {
+  let complete = recording.retry(system.fetch, 2)
+  let work = attempt.one_shot(helpers.config(), helpers.sum(), complete)
+  let body = <<
+    "{\"error\":\"you have reached your session usage limit\"}":utf8,
+  >>
+  // There is one reply so a second request would fail the test.
+  let #(attempt, _) = with_replies(work, [Ok(response.Response(429, [], body))])
+  let assert grade.Unavailable(reason) = attempt.verdict
+  assert string.contains(reason, "session usage limit")
+}

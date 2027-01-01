@@ -13,6 +13,7 @@ gleam run -- check
 
 `--how one-shot` grades the first program, it measures the prompt. `--how agentic` lets the model see results and try again, it measures the agent.
 Completions are kept in `recordings`, so changing how a program is graded does not ask the model again.
+A run ends by saying how many completions are new. To compare two prompts give both to one run with `--samples 3`, one attempt for each task is not enough to choose between good prompts.
 
 ## Tasks
 

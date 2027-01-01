@@ -7,10 +7,12 @@ import eyg/evals/grade.{type Verdict}
 import eyg/evals/workspace.{type Ready, type Workspace}
 import eyg/sdk
 import eyg/sdk/agent
+import gleam/bit_array
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import loam/system
 import midas/effect
@@ -61,7 +63,7 @@ pub fn one_shot(
       unavailable(effect.describe_fetch_error(reason), stream.zero)
     Ok(response) ->
       case agent.read(config.llm.provider, Ok(response)), reply(Ok(response)) {
-        Error(reason), _ -> unreadable(response.status, reason)
+        Error(reason), _ -> unreadable(response, reason)
         Ok(#(_, usage)), agent.Execute(code:, ..) -> {
           let verdict = grade.program(ready, code)
           Attempt(verdict:, code:, first: Some(verdict), runs: 1, usage:)
@@ -146,11 +148,15 @@ pub fn check(ready: Ready, code: String) -> Result(Nil, String) {
   }
 }
 
-fn unreadable(status, reason) {
-  case status {
+fn unreadable(response: Response(BitArray), reason) {
+  case response.status {
     // The provider could not read what the model wrote, for example a broken tool call.
     200 -> no_program(reason, stream.zero)
-    _ -> unavailable(reason, stream.zero)
+    _ -> {
+      let text = bit_array.to_string(response.body) |> result.unwrap("")
+      let reason = string.trim(reason <> " " <> string.slice(text, 0, 300))
+      unavailable(reason, stream.zero)
+    }
   }
 }
 

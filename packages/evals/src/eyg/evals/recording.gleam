@@ -66,11 +66,13 @@ pub fn replay(directory: String, sample: Int) -> Complete {
 }
 
 /// Try again when the provider is busy or the connection is lost.
+/// Waiting a few seconds does not help when the allowance of the account is used.
 pub fn retry(live: Complete, attempts: Int) -> Complete {
   fn(request: Request(BitArray)) {
     use response <- system.then(live(request))
     let busy = case response {
-      Ok(response.Response(status:, ..)) -> status == 429 || status >= 500
+      Ok(response.Response(status: 429, body:, ..)) -> !used_up(body)
+      Ok(response.Response(status:, ..)) -> status >= 500
       Error(_) -> True
     }
     case busy && attempts > 1 {
@@ -80,6 +82,13 @@ pub fn retry(live: Complete, attempts: Int) -> Complete {
       }
       False -> system.Done(response)
     }
+  }
+}
+
+fn used_up(body) {
+  case bit_array.to_string(body) {
+    Ok(text) -> string.contains(text, "usage limit")
+    Error(_) -> False
   }
 }
 
