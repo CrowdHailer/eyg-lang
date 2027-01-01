@@ -16,5 +16,7 @@ Things that made results wrong before they were noticed:
 - Small inputs invite a model to work out the answer and write it in the program, so there is a `hardcoded` verdict and a tier with hidden inputs.
 - A task has to say the shape of the result, a task that can be read in two ways looks like a failure of the model.
 - Two mock servers written from one API document differed in four places. The test that compares them found these, not the models.
+- An agent checks its work after it has the answer. Say which program is the answer, or have a tool to submit it as `python/mcp_server.py` does, otherwise a check is graded.
+- A mock server that is stricter than HTTP fails programs that would work, for example with the query in the path.
 - Several nested handlers can not each return a function of the same state, a resumed program would run outside of the handlers within it. Use one `State` effect for all of them, see `eyg/simulate.eyg`.
 - Providers limit concurrent requests. Use one process for all models and retry, otherwise failures of the provider look like failures of the model.

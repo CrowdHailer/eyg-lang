@@ -1,0 +1,786 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let fail = (reason) -> {
+  let _ = perform StandardError(reason)
+  !never(perform Exit(1))
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+
+let lines = (text) -> {
+  let text2 = !string_replace(text, "\r", "")
+  let {head, tail} = !string_split(text2, "\n")
+  [head, ..tail]
+}
+
+let read_file = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { fail(!string_append("not text: ", path)) }
+      }
+    }
+    Error(reason) -> { fail(reason) }
+  }
+}
+
+let push_word = (acc, current) -> {
+  match equal(current, "") {
+    True(_) -> { acc }
+    False(_) -> { [Word(current), ..acc] }
+  }
+}
+
+let tokenize = !fix((tokenize, chars, mode, current, acc) -> {
+  match !list_pop(chars) {
+    Error(_) -> {
+      match mode {
+        InText(_) -> { fail("unterminated text") }
+        Normal(_) -> {
+          let acc2 = push_word(acc, current)
+          list.reverse(acc2)
+        }
+      }
+    }
+    Ok({head, tail}) -> {
+      match mode {
+        InText(_) -> {
+          match equal(head, "'") {
+            True(_) -> { tokenize(tail, Normal({}), "", [Text(current), ..acc]) }
+            False(_) -> { tokenize(tail, InText({}), !string_append(current, head), acc) }
+          }
+        }
+        Normal(_) -> {
+          match equal(head, " ") {
+            True(_) -> { tokenize(tail, Normal({}), "", push_word(acc, current)) }
+            False(_) -> {
+              match equal(head, "\t") {
+                True(_) -> { tokenize(tail, Normal({}), "", push_word(acc, current)) }
+                False(_) -> {
+                  match equal(head, "\r") {
+                    True(_) -> { tokenize(tail, Normal({}), "", push_word(acc, current)) }
+                    False(_) -> {
+                      match equal(head, "'") {
+                        True(_) -> { tokenize(tail, InText({}), "", push_word(acc, current)) }
+                        False(_) -> {
+                          match equal(head, ",") {
+                            True(_) -> { tokenize(tail, Normal({}), "", [Comma({}), ..push_word(acc, current)]) }
+                            False(_) -> {
+                              match equal(head, "(") {
+                                True(_) -> { tokenize(tail, Normal({}), "", [LParen({}), ..push_word(acc, current)]) }
+                                False(_) -> {
+                                  match equal(head, ")") {
+                                    True(_) -> { tokenize(tail, Normal({}), "", [RParen({}), ..push_word(acc, current)]) }
+                                    False(_) -> { tokenize(tail, Normal({}), !string_append(current, head), acc) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let peek = (tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { None({}) }
+    Ok({head, tail}) -> { Some(head) }
+  }
+}
+
+let expect_word = (tokens, text) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { fail(!string_append("expected ", text)) }
+    Ok({head, tail}) -> {
+      match head {
+        Word(w) -> {
+          match equal(w, text) {
+            True(_) -> { {value: w, rest: tail} }
+            False(_) -> { fail(!string_append("expected ", text)) }
+          }
+        }
+        | (_) -> { fail(!string_append("expected ", text)) }
+      }
+    }
+  }
+}
+
+let take_word = (tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { fail("expected word") }
+    Ok({head, tail}) -> {
+      match head {
+        Word(w) -> { {value: w, rest: tail} }
+        | (_) -> { fail("expected word") }
+      }
+    }
+  }
+}
+
+let expect_lparen = (tokens) -> {
+  match !list_pop(tokens) {
+    Ok({head, tail}) -> {
+      match head {
+        LParen(_) -> { {value: {}, rest: tail} }
+        | (_) -> { fail("expected (") }
+      }
+    }
+    Error(_) -> { fail("expected (") }
+  }
+}
+
+let expect_rparen = (tokens) -> {
+  match !list_pop(tokens) {
+    Ok({head, tail}) -> {
+      match head {
+        RParen(_) -> { {value: {}, rest: tail} }
+        | (_) -> { fail("expected )") }
+      }
+    }
+    Error(_) -> { fail("expected )") }
+  }
+}
+
+let take_number = (tokens) -> {
+  let r = take_word(tokens)
+  match !int_parse(r.value) {
+    Ok(n) -> { {value: n, rest: r.rest} }
+    Error(_) -> { fail("expected number") }
+  }
+}
+
+let parse_item = (tokens) -> {
+  let first = take_word(tokens)
+  match equal(first.value, "COUNT") {
+    True(_) -> {
+      let p1 = expect_lparen(first.rest)
+      let star = take_word(p1.rest)
+      let p2 = expect_rparen(star.rest)
+      {value: CountAll({}), rest: p2.rest}
+    }
+    False(_) -> {
+      match equal(first.value, "SUM") {
+        True(_) -> {
+          let p1 = expect_lparen(first.rest)
+          let c = take_word(p1.rest)
+          let p2 = expect_rparen(c.rest)
+          {value: Sum(c.value), rest: p2.rest}
+        }
+        False(_) -> {
+          match equal(first.value, "MIN") {
+            True(_) -> {
+              let p1 = expect_lparen(first.rest)
+              let c = take_word(p1.rest)
+              let p2 = expect_rparen(c.rest)
+              {value: Min(c.value), rest: p2.rest}
+            }
+            False(_) -> {
+              match equal(first.value, "MAX") {
+                True(_) -> {
+                  let p1 = expect_lparen(first.rest)
+                  let c = take_word(p1.rest)
+                  let p2 = expect_rparen(c.rest)
+                  {value: Max(c.value), rest: p2.rest}
+                }
+                False(_) -> { {value: Column(first.value), rest: first.rest} }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let parse_items = (tokens) -> {
+  let first = parse_item(tokens)
+  let loop = !fix((loop, rest, acc) -> {
+    match peek(rest) {
+      Some(tok) -> {
+        match tok {
+          Comma(_) -> {
+            match !list_pop(rest) {
+              Ok({head, tail}) -> {
+                let next = parse_item(tail)
+                loop(next.rest, [next.value, ..acc])
+              }
+              | (_) -> { fail("bad comma") }
+            }
+          }
+          | (_) -> { {value: list.reverse(acc), rest: rest} }
+        }
+      }
+      | (_) -> { {value: list.reverse(acc), rest: rest} }
+    }
+  })
+  loop(first.rest, [first.value])
+}
+
+let parse_condition = (tokens) -> {
+  let col = take_word(tokens)
+  let op = take_word(col.rest)
+  match peek(op.rest) {
+    Some(tok) -> {
+      match tok {
+        Text(s) -> {
+          match !list_pop(op.rest) {
+            Ok({head, tail}) -> {
+              {value: {column: col.value, op: op.value, literal: TextLit(s)}, rest: tail}
+            }
+            | (_) -> { fail("bad text literal") }
+          }
+        }
+        Word(w) -> {
+          match !int_parse(w) {
+            Ok(n) -> {
+              let r = take_word(op.rest)
+              {value: {column: col.value, op: op.value, literal: IntLit(n)}, rest: r.rest}
+            }
+            Error(_) -> { fail("bad literal") }
+          }
+        }
+        | (_) -> { fail("bad literal") }
+      }
+    }
+    | (_) -> { fail("bad literal") }
+  }
+}
+
+let parse_conditions = (tokens) -> {
+  let first = parse_condition(tokens)
+  let loop = !fix((loop, rest, acc) -> {
+    match peek(rest) {
+      Some(tok) -> {
+        match tok {
+          Word(w) -> {
+            match equal(w, "AND") {
+              True(_) -> {
+                let r = expect_word(rest, "AND")
+                let c = parse_condition(r.rest)
+                loop(c.rest, [c.value, ..acc])
+              }
+              False(_) -> { {value: list.reverse(acc), rest: rest} }
+            }
+          }
+          | (_) -> { {value: list.reverse(acc), rest: rest} }
+        }
+      }
+      | (_) -> { {value: list.reverse(acc), rest: rest} }
+    }
+  })
+  loop(first.rest, [first.value])
+}
+
+let parse_query = (tokens) -> {
+  let s1 = expect_word(tokens, "SELECT")
+  let items = parse_items(s1.rest)
+  let s2 = expect_word(items.rest, "FROM")
+  let table = take_word(s2.rest)
+  let initial = {
+    items: items.value,
+    table: table.value,
+    join: None({}),
+    where: [],
+    group: None({}),
+    order: None({}),
+    limit: None({})
+  }
+  let loop = !fix((loop, state, rest) -> {
+    match peek(rest) {
+      Some(tok) -> {
+        match tok {
+          Word(w) -> {
+            match equal(w, "JOIN") {
+              True(_) -> {
+                let r1 = expect_word(rest, "JOIN")
+                let t = take_word(r1.rest)
+                let r2 = expect_word(t.rest, "ON")
+                let l = take_word(r2.rest)
+                let r3 = expect_word(l.rest, "=")
+                let rc = take_word(r3.rest)
+                loop({join: Some({table: t.value, left_col: l.value, right_col: rc.value}), ..state}, rc.rest)
+              }
+              False(_) -> {
+                match equal(w, "WHERE") {
+                  True(_) -> {
+                    let r1 = expect_word(rest, "WHERE")
+                    let conds = parse_conditions(r1.rest)
+                    loop({where: conds.value, ..state}, conds.rest)
+                  }
+                  False(_) -> {
+                    match equal(w, "GROUP") {
+                      True(_) -> {
+                        let r1 = expect_word(rest, "GROUP")
+                        let r2 = expect_word(r1.rest, "BY")
+                        let c = take_word(r2.rest)
+                        loop({group: Some(c.value), ..state}, c.rest)
+                      }
+                      False(_) -> {
+                        match equal(w, "ORDER") {
+                          True(_) -> {
+                            let r1 = expect_word(rest, "ORDER")
+                            let r2 = expect_word(r1.rest, "BY")
+                            let it = parse_item(r2.rest)
+                            match peek(it.rest) {
+                              Some(tok2) -> {
+                                match tok2 {
+                                  Word(w2) -> {
+                                    match equal(w2, "DESC") {
+                                      True(_) -> {
+                                        let r3 = expect_word(it.rest, "DESC")
+                                        loop({order: Some({item: it.value, desc: True({})}), ..state}, r3.rest)
+                                      }
+                                      False(_) -> { loop({order: Some({item: it.value, desc: False({})}), ..state}, it.rest) }
+                                    }
+                                  }
+                                  | (_) -> { loop({order: Some({item: it.value, desc: False({})}), ..state}, it.rest) }
+                                }
+                              }
+                              | (_) -> { loop({order: Some({item: it.value, desc: False({})}), ..state}, it.rest) }
+                            }
+                          }
+                          False(_) -> {
+                            match equal(w, "LIMIT") {
+                              True(_) -> {
+                                let r1 = expect_word(rest, "LIMIT")
+                                let n = take_number(r1.rest)
+                                loop({limit: Some(n.value), ..state}, n.rest)
+                              }
+                              False(_) -> { {value: state, rest: rest} }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          | (_) -> { {value: state, rest: rest} }
+        }
+      }
+      | (_) -> { {value: state, rest: rest} }
+    }
+  })
+  loop(initial, table.rest).value
+}
+
+let parse_int = (text) -> {
+  match !int_parse(text) {
+    Ok(n) -> { n }
+    Error(_) -> { 0 }
+  }
+}
+
+let lookup = (row, key) -> {
+  match keylist.find(row, key) {
+    Ok(v) -> { v }
+    Error(_) -> { fail(!string_append("missing column ", key)) }
+  }
+}
+
+let parse_csv = (text) -> {
+  let ls = list.filter((l) -> { not(equal(l, "")) }, lines(text))
+  match !list_pop(ls) {
+    Error(_) -> { {columns: [], rows: []} }
+    Ok({head, tail}) -> {
+      let columns = split(head, ",")
+      let rows = list.map(tail, (line) -> { split(line, ",") })
+      {columns, rows}
+    }
+  }
+}
+
+let load_table = (name) -> {
+  parse_csv(read_file(!string_append(name, ".csv")))
+}
+
+let zip_row = !fix((zip_row, cols, vals, prefix, acc) -> {
+  match !list_pop(cols) {
+    Error(_) -> { list.reverse(acc) }
+    Ok({head: col, tail: col_tail}) -> {
+      match !list_pop(vals) {
+        Error(_) -> { list.reverse(acc) }
+        Ok({head: val, tail: val_tail}) -> {
+          let key = match equal(prefix, "") {
+            True(_) -> { col }
+            False(_) -> { !string_append(!string_append(prefix, "."), col) }
+          }
+          zip_row(col_tail, val_tail, prefix, [{key, value: val}, ..acc])
+        }
+      }
+    }
+  }
+})
+
+let make_rows = (table, prefix) -> {
+  list.map(table.rows, (row) -> { zip_row(table.columns, row, prefix, []) })
+}
+
+let base_rows = (query, tables) -> {
+  let t1 = result.unwrap({columns: [], rows: []}, keylist.find(tables, query.table))
+  match query.join {
+    None(_) -> { make_rows(t1, "") }
+    Some(j) -> {
+      let t2 = result.unwrap({columns: [], rows: []}, keylist.find(tables, j.table))
+      let rows1 = make_rows(t1, query.table)
+      let rows2 = make_rows(t2, j.table)
+      list.flat_map(rows1, (a) -> {
+        let va = lookup(a, j.left_col)
+        list.map(list.filter((b) -> { equal(va, lookup(b, j.right_col)) }, rows2), (b) -> { list.append(a, b) })
+      })
+    }
+  }
+}
+
+let eval_condition = (row, cond) -> {
+  let v = lookup(row, cond.column)
+  match cond.literal {
+    IntLit(n) -> {
+      let x = parse_int(v)
+      match equal(cond.op, "=") {
+        True(_) -> { equal(x, n) }
+        False(_) -> {
+          match equal(cond.op, "!=") {
+            True(_) -> { not(equal(x, n)) }
+            False(_) -> {
+              match equal(cond.op, "<") {
+                True(_) -> {
+                  match !int_compare(x, n) {
+                    Lt(_) -> { True({}) }
+                    | (_) -> { False({}) }
+                  }
+                }
+                False(_) -> {
+                  match !int_compare(x, n) {
+                    Gt(_) -> { True({}) }
+                    | (_) -> { False({}) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    TextLit(s) -> {
+      match equal(cond.op, "=") {
+        True(_) -> { equal(v, s) }
+        False(_) -> { not(equal(v, s)) }
+      }
+    }
+  }
+}
+
+let all_conditions = (row, conds) -> {
+  list.fold(conds, True({}), (cond, acc) -> {
+    match acc {
+      True(_) -> { eval_condition(row, cond) }
+      False(_) -> { False({}) }
+    }
+  })
+}
+
+let has_aggregate = (items) -> {
+  list.fold(items, False({}), (item, acc) -> {
+    match acc {
+      True(_) -> { True({}) }
+      False(_) -> {
+        match item {
+          CountAll(_) -> { True({}) }
+          Sum(_) -> { True({}) }
+          Min(_) -> { True({}) }
+          Max(_) -> { True({}) }
+          | (_) -> { False({}) }
+        }
+      }
+    }
+  })
+}
+
+let plain_rows = (items, rows) -> {
+  list.map(rows, (row) -> {
+    list.map(items, (item) -> {
+      match item {
+        Column(name) -> { lookup(row, name) }
+        | (_) -> { fail("aggregate without group") }
+      }
+    })
+  })
+}
+
+let add_to_group = !fix((add_to_group, groups, key, row) -> {
+  match !list_pop(groups) {
+    Error(_) -> { [{key: key, rows: [row]}] }
+    Ok({head: g, tail: rest}) -> {
+      match equal(g.key, key) {
+        True(_) -> { [{key: g.key, rows: list.append(g.rows, [row])}, ..rest] }
+        False(_) -> { [g, ..add_to_group(rest, key, row)] }
+      }
+    }
+  }
+})
+
+let group_rows = (group_col, rows) -> {
+  !list_fold(rows, [], (row, groups) -> {
+    let key = lookup(row, group_col)
+    add_to_group(groups, key, row)
+  })
+}
+
+let sum_values = (name, rows) -> {
+  let total = list.fold(rows, 0, (row, acc) -> {
+    !int_add(acc, parse_int(lookup(row, name)))
+  })
+  !int_to_string(total)
+}
+
+let extreme_value = (name, rows, want_max) -> {
+  match !list_pop(rows) {
+    Error(_) -> { "0" }
+    Ok({head, tail}) -> {
+      let first = parse_int(lookup(head, name))
+      let best = list.fold(tail, first, (row, acc) -> {
+        let n = parse_int(lookup(row, name))
+        match want_max {
+          True(_) -> {
+            match !int_compare(n, acc) {
+              Gt(_) -> { n }
+              | (_) -> { acc }
+            }
+          }
+          False(_) -> {
+            match !int_compare(n, acc) {
+              Lt(_) -> { n }
+              | (_) -> { acc }
+            }
+          }
+        }
+      })
+      !int_to_string(best)
+    }
+  }
+}
+
+let eval_item = (item, rows) -> {
+  match item {
+    Column(name) -> {
+      match !list_pop(rows) {
+        Ok({head, tail}) -> { lookup(head, name) }
+        Error(_) -> { "" }
+      }
+    }
+    CountAll(_) -> { !int_to_string(list.length(rows)) }
+    Sum(name) -> { sum_values(name, rows) }
+    Min(name) -> { extreme_value(name, rows, False({})) }
+    Max(name) -> { extreme_value(name, rows, True({})) }
+  }
+}
+
+let output_rows = (query, rows) -> {
+  match query.group {
+    Some(group_col) -> {
+      let groups = group_rows(group_col, rows)
+      list.map(groups, (g) -> { list.map(query.items, (item) -> { eval_item(item, g.rows) }) })
+    }
+    None(_) -> {
+      match has_aggregate(query.items) {
+        True(_) -> { [list.map(query.items, (item) -> { eval_item(item, rows) })] }
+        False(_) -> { plain_rows(query.items, rows) }
+      }
+    }
+  }
+}
+
+let item_key = (item) -> {
+  match item {
+    Column(name) -> { !string_append("col:", name) }
+    CountAll(_) -> { "count" }
+    Sum(name) -> { !string_append("sum:", name) }
+    Min(name) -> { !string_append("min:", name) }
+    Max(name) -> { !string_append("max:", name) }
+  }
+}
+
+let index_of = !fix((index_of, items, key, i) -> {
+  match !list_pop(items) {
+    Error(_) -> { fail("order item not selected") }
+    Ok({head, tail}) -> {
+      match equal(item_key(head), key) {
+        True(_) -> { i }
+        False(_) -> { index_of(tail, key, !int_add(i, 1)) }
+      }
+    }
+  }
+})
+
+let get_at = !fix((get_at, items, i) -> {
+  match !list_pop(items) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match equal(i, 0) {
+        True(_) -> { head }
+        False(_) -> { get_at(tail, !int_subtract(i, 1)) }
+      }
+    }
+  }
+})
+
+let all_int = (rows, idx) -> {
+  list.fold(rows, True({}), (row, acc) -> {
+    match acc {
+      True(_) -> {
+        match !int_parse(get_at(row, idx)) {
+          Ok(_) -> { True({}) }
+          Error(_) -> { False({}) }
+        }
+      }
+      False(_) -> { False({}) }
+    }
+  })
+}
+
+let make_compare = (numeric, desc, idx) -> {
+  (a, b) -> {
+    let va = get_at(a, idx)
+    let vb = get_at(b, idx)
+    match numeric {
+      True(_) -> {
+        match desc {
+          True(_) -> { !int_compare(parse_int(vb), parse_int(va)) }
+          False(_) -> { !int_compare(parse_int(va), parse_int(vb)) }
+        }
+      }
+      False(_) -> {
+        match desc {
+          True(_) -> { !binary_compare(!string_to_binary(vb), !string_to_binary(va)) }
+          False(_) -> { !binary_compare(!string_to_binary(va), !string_to_binary(vb)) }
+        }
+      }
+    }
+  }
+}
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let order_rows = (query, rows) -> {
+  match query.order {
+    None(_) -> { rows }
+    Some(o) -> {
+      let key = item_key(o.item)
+      let idx = index_of(query.items, key, 0)
+      let numeric = all_int(rows, idx)
+      let compare = make_compare(numeric, o.desc, idx)
+      sort(rows, compare)
+    }
+  }
+}
+
+let take = !fix((take, items, n) -> {
+  match equal(n, 0) {
+    True(_) -> { [] }
+    False(_) -> {
+      match !list_pop(items) {
+        Error(_) -> { [] }
+        Ok({head, tail}) -> { [head, ..take(tail, !int_subtract(n, 1))] }
+      }
+    }
+  }
+})
+
+let apply_limit = (query, rows) -> {
+  match query.limit {
+    None(_) -> { rows }
+    Some(n) -> { take(rows, n) }
+  }
+}
+
+let execute = (query, tables) -> {
+  let rows = base_rows(query, tables)
+  let filtered = list.filter((row) -> { all_conditions(row, query.where) }, rows)
+  let out = output_rows(query, filtered)
+  let ordered = order_rows(query, out)
+  apply_limit(query, ordered)
+}
+
+let contains = !fix((contains, items, target) -> {
+  match !list_pop(items) {
+    Error(_) -> { False({}) }
+    Ok({head, tail}) -> {
+      match equal(head, target) {
+        True(_) -> { True({}) }
+        False(_) -> { contains(tail, target) }
+      }
+    }
+  }
+})
+
+let unique_names = !fix((unique_names, items, seen, acc) -> {
+  match !list_pop(items) {
+    Error(_) -> { list.reverse(acc) }
+    Ok({head, tail}) -> {
+      match contains(seen, head) {
+        True(_) -> { unique_names(tail, seen, acc) }
+        False(_) -> { unique_names(tail, [head, ..seen], [head, ..acc]) }
+      }
+    }
+  }
+})
+
+let table_names = (queries) -> {
+  let all = !list_fold(queries, [], (q, acc) -> {
+    match q.join {
+      Some(j) -> { [j.table, q.table, ..acc] }
+      None(_) -> { [q.table, ..acc] }
+    }
+  })
+  unique_names(all, [], [])
+}
+
+let build_tables = (names) -> {
+  list.map(names, (n) -> { {key: n, value: load_table(n)} })
+}
+
+let text = read_file("queries.sql")
+let ls = list.filter((l) -> { not(equal(l, "")) }, lines(text))
+let queries = list.map(ls, (line) -> { parse_query(tokenize(characters(line), Normal({}), "", [])) })
+let names = table_names(queries)
+let tables = build_tables(names)
+list.map(queries, (q) -> { execute(q, tables) })

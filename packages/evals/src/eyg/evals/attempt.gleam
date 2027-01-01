@@ -43,8 +43,9 @@ fn message(ready: Ready, rules) {
 const once =
   "Answer with one call to run: a complete program that works out the answer and returns it as its value. Do not work out the answer yourself, a program with the answer written in it is marked as wrong. You will not see the result or get a second call."
 
+/// Agents like to check an answer that is right already, so say which program counts.
 const until_done =
-  "Call run as often as you need. The value returned by the last program you run is your answer, the program has to work it out. The text of your reply is not read."
+  "Call run as often as you need. Your answer is the value of the last program that you run, so check your work before it and not after. End with a program that works out the value that was asked for and returns nothing else. The text of your reply is not read."
 
 /// Grade the first call of the run tool.
 pub fn one_shot(

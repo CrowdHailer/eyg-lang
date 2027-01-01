@@ -1,0 +1,475 @@
+let {list, string, boolean, result, keylist} = @standard
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+
+let read = (path) -> {
+  let fail = (reason) -> {
+    let _ = perform StandardError(reason)
+    !never(perform Exit(1))
+  }
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { fail("not text") }
+      }
+    }
+    Error(reason) -> { fail(reason) }
+  }
+}
+
+let char_compare = (a, b) -> { !binary_compare(!string_to_binary(a), !string_to_binary(b)) }
+let is_digit = (c) -> {
+  match char_compare(c, "0") {
+    Lt(_) -> { False({}) }
+    | (_) -> {
+      match char_compare(c, "9") {
+        Gt(_) -> { False({}) }
+        | (_) -> { True({}) }
+      }
+    }
+  }
+}
+let is_letter = (c) -> {
+  match char_compare(c, "A") {
+    Lt(_) -> { False({}) }
+    | (_) -> {
+      match char_compare(c, "Z") {
+        Gt(_) -> { False({}) }
+        | (_) -> { True({}) }
+      }
+    }
+  }
+}
+
+let take_digits = !fix((take_digits, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {text: "", rest: []} }
+    Ok({head, tail}) -> {
+      match is_digit(head) {
+        True(_) -> {
+          let {text, rest} = take_digits(tail)
+          {text: !string_append(head, text), rest}
+        }
+        False(_) -> { {text: "", rest: chars} }
+      }
+    }
+  }
+})
+let take_letters = !fix((take_letters, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {text: "", rest: []} }
+    Ok({head, tail}) -> {
+      match is_letter(head) {
+        True(_) -> {
+          let {text, rest} = take_letters(tail)
+          {text: !string_append(head, text), rest}
+        }
+        False(_) -> { {text: "", rest: chars} }
+      }
+    }
+  }
+})
+let parse_cell_ref = (chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {name: "A1", rest: []} }
+    Ok({head, tail}) -> {
+      let {text, rest} = take_digits(tail)
+      {name: !string_append(head, text), rest}
+    }
+  }
+}
+
+let parse = !fix((parse, mode, chars) -> {
+  match mode {
+    Expr(_) -> {
+      let first = parse(Product({}), chars)
+      parse(ExprRest(first.tokens), first.rest)
+    }
+    Product(_) -> {
+      let first = parse(Atom({}), chars)
+      parse(ProductRest(first.tokens), first.rest)
+    }
+    Atom(_) -> {
+      match !list_pop(chars) {
+        Error(_) -> { {tokens: [Num(0)], rest: []} }
+        Ok({head, tail}) -> {
+          match equal(head, "-") {
+            True(_) -> {
+              let {text, rest} = take_digits(tail)
+              match !int_parse(text) {
+                Ok(n) -> { {tokens: [Num(!int_subtract(0, n))], rest} }
+                Error(_) -> { {tokens: [Num(0)], rest} }
+              }
+            }
+            False(_) -> {
+              match equal(head, "(") {
+                True(_) -> {
+                  let inner = parse(Expr({}), tail)
+                  match !list_pop(inner.rest) {
+                    Ok({head: close, tail: tail_2}) -> { {tokens: inner.tokens, rest: tail_2} }
+                    Error(_) -> { {tokens: inner.tokens, rest: []} }
+                  }
+                }
+                False(_) -> {
+                  match is_digit(head) {
+                    True(_) -> {
+                      let {text, rest} = take_digits(chars)
+                      match !int_parse(text) {
+                        Ok(n) -> { {tokens: [Num(n)], rest} }
+                        Error(_) -> { {tokens: [Num(0)], rest} }
+                      }
+                    }
+                    False(_) -> {
+                      let {text: word, rest: rest_letters} = take_letters(chars)
+                      match !list_pop(rest_letters) {
+                        Ok({head: next_char, tail: after_next}) -> {
+                          match equal(next_char, "(") {
+                            True(_) -> {
+                              let start = parse_cell_ref(after_next)
+                              match !list_pop(start.rest) {
+                                Ok({head: colon, tail: after_colon}) -> {
+                                  let end = parse_cell_ref(after_colon)
+                                  match !list_pop(end.rest) {
+                                    Ok({head: close, tail: after_close}) -> {
+                                      {tokens: [Range({func: word, start: start.name, end: end.name})], rest: after_close}
+                                    }
+                                    Error(_) -> { {tokens: [Num(0)], rest: []} }
+                                  }
+                                }
+                                Error(_) -> { {tokens: [Num(0)], rest: []} }
+                              }
+                            }
+                            False(_) -> {
+                              let {text: row_text, rest: rest_digits} = take_digits(rest_letters)
+                              {tokens: [Cell(!string_append(word, row_text))], rest: rest_digits}
+                            }
+                          }
+                        }
+                        Error(_) -> {
+                          let {text: row_text, rest: rest_digits} = take_digits(rest_letters)
+                          {tokens: [Cell(!string_append(word, row_text))], rest: rest_digits}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    ExprRest(acc) -> {
+      match !list_pop(chars) {
+        Error(_) -> { {tokens: acc, rest: []} }
+        Ok({head, tail}) -> {
+          match equal(head, "+") {
+            True(_) -> {
+              let next = parse(Product({}), tail)
+              let combined = list.append(acc, next.tokens)
+              parse(ExprRest(list.append(combined, [Op("+")])), next.rest)
+            }
+            False(_) -> {
+              match equal(head, "-") {
+                True(_) -> {
+                  let next = parse(Product({}), tail)
+                  let combined = list.append(acc, next.tokens)
+                  parse(ExprRest(list.append(combined, [Op("-")])), next.rest)
+                }
+                False(_) -> { {tokens: acc, rest: chars} }
+              }
+            }
+          }
+        }
+      }
+    }
+    ProductRest(acc) -> {
+      match !list_pop(chars) {
+        Error(_) -> { {tokens: acc, rest: []} }
+        Ok({head, tail}) -> {
+          match equal(head, "*") {
+            True(_) -> {
+              let next = parse(Atom({}), tail)
+              let combined = list.append(acc, next.tokens)
+              parse(ProductRest(list.append(combined, [Op("*")])), next.rest)
+            }
+            False(_) -> {
+              match equal(head, "/") {
+                True(_) -> {
+                  let next = parse(Atom({}), tail)
+                  let combined = list.append(acc, next.tokens)
+                  parse(ProductRest(list.append(combined, [Op("/")])), next.rest)
+                }
+                False(_) -> { {tokens: acc, rest: chars} }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let clean_chars = (text) -> {
+  let chars = characters(text)
+  list.filter((c) -> {
+    match equal(c, " ") {
+      True(_) -> { False({}) }
+      False(_) -> {
+        match equal(c, "\r") {
+          True(_) -> { False({}) }
+          False(_) -> { True({}) }
+        }
+      }
+    }
+  }, chars)
+}
+let clean_text = (text) -> { string.concat(clean_chars(text)) }
+
+let raw = read("sheet.txt")
+let lines = split(raw, "\n")
+let nonempty = list.filter((line) -> { not(equal(clean_text(line), "")) }, lines)
+let cells = list.map(nonempty, (line) -> {
+  let clean = clean_text(line)
+  match !string_split_once(clean, "=") {
+    Ok({pre, post}) -> {
+      let ast = parse(Expr({}), characters(post))
+      {name: pre, expr: ast.tokens}
+    }
+    Error(_) -> { {name: "A1", expr: [Num(0)]} }
+  }
+})
+let cell_index = list.map(cells, (c) -> { {key: c.name, value: c} })
+
+let split_cell = (name) -> {
+  let chars = characters(name)
+  match !list_pop(chars) {
+    Error(_) -> { {col: "A", row: 0} }
+    Ok({head, tail}) -> {
+      match !int_parse(string.concat(tail)) {
+        Ok(row) -> { {col: head, row} }
+        Error(_) -> { {col: head, row: 0} }
+      }
+    }
+  }
+}
+let geq_int = (x, y) -> {
+  match !int_compare(x, y) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let leq_int = (x, y) -> {
+  match !int_compare(x, y) {
+    Gt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let geq_col = (x, y) -> {
+  match char_compare(x, y) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let leq_col = (x, y) -> {
+  match char_compare(x, y) {
+    Gt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let in_range = (name, start, end) -> {
+  let c = split_cell(name)
+  let s = split_cell(start)
+  let e = split_cell(end)
+  let col_ok = boolean.and(geq_col(c.col, s.col), leq_col(c.col, e.col))
+  let row_ok = boolean.and(geq_int(c.row, s.row), leq_int(c.row, e.row))
+  boolean.and(col_ok, row_ok)
+}
+let min_int = (a, b) -> {
+  match !int_compare(a, b) {
+    Lt(_) -> { a }
+    | (_) -> { b }
+  }
+}
+let max_int = (a, b) -> {
+  match !int_compare(a, b) {
+    Gt(_) -> { a }
+    | (_) -> { b }
+  }
+}
+let apply_op = (op, a, b) -> {
+  match equal(op, "+") {
+    True(_) -> { Ok(!int_add(a, b)) }
+    False(_) -> {
+      match equal(op, "-") {
+        True(_) -> { Ok(!int_subtract(a, b)) }
+        False(_) -> {
+          match equal(op, "*") {
+            True(_) -> { Ok(!int_multiply(a, b)) }
+            False(_) -> {
+              match !int_divide(a, b) {
+                Ok(q) -> { Ok(q) }
+                Error(_) -> { Error(Divide({})) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+let apply_values = (op, left, right) -> {
+  match left {
+    Error(reason) -> { Error(reason) }
+    Ok(a) -> {
+      match right {
+        Error(reason) -> { Error(reason) }
+        Ok(b) -> { apply_op(op, a, b) }
+      }
+    }
+  }
+}
+
+let eval = !fix((eval, mode, cells, cell_index, stack, memo) -> {
+  match mode {
+    CellMode(name) -> {
+      match keylist.find(memo, name) {
+        Ok(value) -> { {value, memo} }
+        Error(_) -> {
+          match list.contains(stack, name) {
+            True(_) -> { {value: Error(Cycle({})), memo} }
+            False(_) -> {
+              match keylist.find(cell_index, name) {
+                Error(_) -> { {value: Error(Missing({})), memo} }
+                Ok(cell) -> {
+                  let next = eval(TokensMode(cell.expr), cells, cell_index, [name, ..stack], memo)
+                  let entry = {key: name, value: next.value}
+                  {value: next.value, memo: [entry, ..next.memo]}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    TokensMode(tokens) -> {
+      eval(TokensStep({tokens, values: []}), cells, cell_index, stack, memo)
+    }
+    TokensStep({tokens, values}) -> {
+      match !list_pop(tokens) {
+        Error(_) -> {
+          match !list_pop(values) {
+            Error(_) -> { {value: Error(Missing({})), memo} }
+            Ok({head, tail}) -> { {value: head, memo} }
+          }
+        }
+        Ok({head, tail}) -> {
+          match head {
+            Num(n) -> {
+              eval(TokensStep({tokens: tail, values: [Ok(n), ..values]}), cells, cell_index, stack, memo)
+            }
+            Cell(name) -> {
+              let res = eval(CellMode(name), cells, cell_index, stack, memo)
+              eval(TokensStep({tokens: tail, values: [res.value, ..values]}), cells, cell_index, stack, res.memo)
+            }
+            Range({func, start, end}) -> {
+              let res = eval(RangeMode({func, start, end}), cells, cell_index, stack, memo)
+              eval(TokensStep({tokens: tail, values: [res.value, ..values]}), cells, cell_index, stack, res.memo)
+            }
+            Op(op) -> {
+              match !list_pop(values) {
+                Error(_) -> { {value: Error(Missing({})), memo} }
+                Ok({head: right, tail: values_1}) -> {
+                  match !list_pop(values_1) {
+                    Error(_) -> { {value: Error(Missing({})), memo} }
+                    Ok({head: left, tail: values_2}) -> {
+                      let result = apply_values(op, left, right)
+                      eval(TokensStep({tokens: tail, values: [result, ..values_2]}), cells, cell_index, stack, memo)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    RangeMode({func, start, end}) -> {
+      eval(RangeStep({func, start, end, remaining: cells, acc: Ok(0), count: 0, first: True({})}), cells, cell_index, stack, memo)
+    }
+    RangeStep({func, start, end, remaining, acc, count, first}) -> {
+      match !list_pop(remaining) {
+        Error(_) -> {
+          match equal(func, "COUNT") {
+            True(_) -> { {value: Ok(count), memo} }
+            False(_) -> { {value: acc, memo} }
+          }
+        }
+        Ok({head, tail}) -> {
+          match in_range(head.name, start, end) {
+            True(_) -> {
+              match equal(func, "COUNT") {
+                True(_) -> {
+                  eval(RangeStep({func, start, end, remaining: tail, acc, count: !int_add(count, 1), first}), cells, cell_index, stack, memo)
+                }
+                False(_) -> {
+                  match acc {
+                    Error(reason) -> { {value: Error(reason), memo} }
+                    Ok(current) -> {
+                      let res = eval(CellMode(head.name), cells, cell_index, stack, memo)
+                      match res.value {
+                        Error(reason) -> { {value: Error(reason), memo: res.memo} }
+                        Ok(value) -> {
+                          let new_acc = match equal(func, "SUM") {
+                            True(_) -> { Ok(!int_add(current, value)) }
+                            False(_) -> {
+                              match equal(func, "MIN") {
+                                True(_) -> {
+                                  match first {
+                                    True(_) -> { Ok(value) }
+                                    False(_) -> { Ok(min_int(current, value)) }
+                                  }
+                                }
+                                False(_) -> {
+                                  match first {
+                                    True(_) -> { Ok(value) }
+                                    False(_) -> { Ok(max_int(current, value)) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          eval(RangeStep({func, start, end, remaining: tail, acc: new_acc, count, first: False({})}), cells, cell_index, stack, res.memo)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            False(_) -> {
+              eval(RangeStep({func, start, end, remaining: tail, acc, count, first}), cells, cell_index, stack, memo)
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let final = list.fold(cells, {memo: [], results: []}, (cell, state) -> {
+  let res = eval(CellMode(cell.name), cells, cell_index, [], state.memo)
+  {memo: res.memo, results: list.append(state.results, [{cell: cell.name, value: res.value}])}
+})
+final.results
