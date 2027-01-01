@@ -10,7 +10,7 @@ import filepath
 import gleam/bit_array
 import gleam/crypto
 import gleam/http/request.{type Request}
-import gleam/http/response
+import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
 import gleam/result
@@ -71,8 +71,9 @@ pub fn retry(live: Complete, attempts: Int) -> Complete {
   fn(request: Request(BitArray)) {
     use response <- system.then(live(request))
     let busy = case response {
-      Ok(response.Response(status: 429, body:, ..)) -> !used_up(body)
-      Ok(response.Response(status:, ..)) -> status >= 500
+      Ok(response) ->
+        { response.status == 429 && !used_up(response) }
+        || response.status >= 500
       Error(_) -> True
     }
     case busy && attempts > 1 {
@@ -85,10 +86,11 @@ pub fn retry(live: Complete, attempts: Int) -> Complete {
   }
 }
 
-fn used_up(body) {
-  case bit_array.to_string(body) {
-    Ok(text) -> string.contains(text, "usage limit")
-    Error(_) -> False
+/// The provider refuses every request until the allowance of the account is renewed.
+pub fn used_up(response: Response(BitArray)) -> Bool {
+  case response.status, bit_array.to_string(response.body) {
+    429, Ok(text) -> string.contains(text, "usage limit")
+    _, _ -> False
   }
 }
 

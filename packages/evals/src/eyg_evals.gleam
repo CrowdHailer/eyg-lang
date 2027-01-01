@@ -168,11 +168,24 @@ fn run(options: Options) -> Promise(Result(String, String)) {
     Job(model:, prompt:, ready:, sample:)
   }
   let asked = reference.new(0)
+  let refused = reference.new(None)
   use rows <- promise.await(
     lanes(jobs, options.concurrency, fn(job) {
       let live = fn(request) {
-        reference.update(asked, int.add(_, 1))
-        recording.retry(system.fetch, 30)(request)
+        case reference.get(refused) {
+          Some(response) -> system.Done(response)
+          None -> {
+            reference.update(asked, int.add(_, 1))
+            use response <- system.map(recording.retry(system.fetch, 30)(
+              request,
+            ))
+            let _ = case result.map(response, recording.used_up) {
+              Ok(True) -> reference.set(refused, Some(response))
+              _ -> None
+            }
+            response
+          }
+        }
       }
       use row <- promise.map(system.run(work(job, config, how, replay, live)))
       io.println_error(string.join(
@@ -185,9 +198,9 @@ fn run(options: Options) -> Promise(Result(String, String)) {
   // A second run of the same prompt is not new evidence, so say how much of it was.
   io.println_error(
     int.to_string(reference.get(asked))
-    <> " new completions for "
+    <> " requests to the provider for "
     <> int.to_string(list.length(rows))
-    <> " attempts, all others are recordings",
+    <> " attempts, all other completions are recordings",
   )
   let text = list.map(rows, report.encode) |> string.join("\n")
   use _ <- promise.await(
