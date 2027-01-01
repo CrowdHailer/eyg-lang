@@ -1,0 +1,1186 @@
+let {list, string} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let at_least = (a, b) -> {
+  match !int_compare(a, b) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+
+let min2 = (a, b) -> {
+  match !int_compare(a, b) {
+    Gt(_) -> { b }
+    | (_) -> { a }
+  }
+}
+
+let max2 = (a, b) -> {
+  match !int_compare(a, b) {
+    Lt(_) -> { b }
+    | (_) -> { a }
+  }
+}
+
+let min3 = (a, b, c) -> { min2(a, min2(b, c)) }
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let characters = (text) -> {
+  let {head, tail} = !string_split(text, "")
+  list.filter((c) -> { not(equal(c, "")) }, [head, ..tail])
+}
+
+let words = (text) -> {
+  list.filter((w) -> { not(equal(w, "")) }, split(text, " "))
+}
+
+let lines = (text) -> {
+  list.filter((l) -> { not(equal(l, "")) }, split(text, "\n"))
+}
+
+let is_digit = (ch) -> {
+  match !int_parse(ch) {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}
+
+let parse_int_soft = (s) -> {
+  match !int_parse(s) {
+    Ok(n) -> { n }
+    Error(_) -> {
+      match !string_split_once(s, ".") {
+        Ok({pre, post}) -> {
+          match !int_parse(pre) {
+            Ok(n) -> { n }
+            Error(_) -> { 0 }
+          }
+        }
+        Error(_) -> { 0 }
+      }
+    }
+  }
+}
+
+let nth_s = !fix((nth_s, items, n) -> {
+  match !list_pop(items) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match !int_compare(n, 0) {
+        Eq(_) -> { head }
+        | (_) -> { nth_s(tail, !int_subtract(n, 1)) }
+      }
+    }
+  }
+})
+
+let nth_i = !fix((nth_i, items, n) -> {
+  match !list_pop(items) {
+    Error(_) -> { 0 }
+    Ok({head, tail}) -> {
+      match !int_compare(n, 0) {
+        Eq(_) -> { head }
+        | (_) -> { nth_i(tail, !int_subtract(n, 1)) }
+      }
+    }
+  }
+})
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    | (_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let contains = (items, item) -> { list.contains(items, item) }
+
+let insert_sorted = !fix((insert_sorted, sorted, item, compare) -> {
+  match !list_pop(sorted) {
+    Error(_) -> { [item] }
+    Ok({head, tail}) -> {
+      match compare(item, head) {
+        Gt(_) -> { [head, ..insert_sorted(tail, item, compare)] }
+        | (_) -> { [item, ..sorted] }
+      }
+    }
+  }
+})
+
+let sort = (items, compare) -> {
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert_sorted(sorted, item, compare) })
+}
+
+let any_equal = (items, x) -> {
+  !list_fold(items, False({}), (item, acc) -> {
+    match acc {
+      True(_) -> { True({}) }
+      False(_) -> { equal(item, x) }
+    }
+  })
+}
+
+let add_unique = !fix((add_unique, items, x) -> {
+  match any_equal(items, x) {
+    True(_) -> { items }
+    False(_) -> { list.append(items, [x]) }
+  }
+})
+
+let bump_text = !fix((bump_text, entries, key) -> {
+  match !list_pop(entries) {
+    Error(_) -> { [{key, count: 1}] }
+    Ok({head, tail}) -> {
+      match equal(head.key, key) {
+        True(_) -> { [{key, count: !int_add(head.count, 1)}, ..tail] }
+        False(_) -> { [head, ..bump_text(tail, key)] }
+      }
+    }
+  }
+})
+
+let read = !fix((read, path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+})
+
+let cell_at = (grid, r, c) -> {
+  nth_s(characters(nth_s(grid, r)), c)
+}
+
+let live = (grid, r, c) -> {
+  let rows = list.length(grid)
+  let cols = !string_length(nth_s(grid, 0))
+  match at_least(r, 0) {
+    False(_) -> { 0 }
+    True(_) -> {
+      match at_least(c, 0) {
+        False(_) -> { 0 }
+        True(_) -> {
+          match at_least(!int_subtract(rows, 1), r) {
+            False(_) -> { 0 }
+            True(_) -> {
+              match at_least(!int_subtract(cols, 1), c) {
+                False(_) -> { 0 }
+                True(_) -> {
+                  match equal(cell_at(grid, r, c), "#") {
+                    True(_) -> { 1 }
+                    False(_) -> { 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let offsets = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]]
+
+let neighbours = (grid, r, c) -> {
+  !list_fold(offsets, 0, (o, total) -> {
+    !int_add(total, live(grid, !int_add(r, nth_i(o, 0)), !int_add(c, nth_i(o, 1))))
+  })
+}
+
+let next_cell = (grid, r, c) -> {
+  let n = neighbours(grid, r, c)
+  let alive = live(grid, r, c)
+  match equal(alive, 1) {
+    True(_) -> {
+      match equal(n, 2) {
+        True(_) -> { "#" }
+        False(_) -> {
+          match equal(n, 3) {
+            True(_) -> { "#" }
+            False(_) -> { "." }
+          }
+        }
+      }
+    }
+    False(_) -> {
+      match equal(n, 3) {
+        True(_) -> { "#" }
+        False(_) -> { "." }
+      }
+    }
+  }
+}
+
+let next_row = (grid, r) -> {
+  let cols = !string_length(nth_s(grid, 0))
+  let go = !fix((go, c, acc) -> {
+    match !int_compare(c, cols) {
+      Eq(_) -> { acc }
+      | (_) -> { go(!int_add(c, 1), !string_append(acc, next_cell(grid, r, c))) }
+    }
+  })
+  go(0, "")
+}
+
+let next_grid = (grid) -> {
+  let rows = list.length(grid)
+  let go = !fix((go, r, acc) -> {
+    match !int_compare(r, rows) {
+      Eq(_) -> { acc }
+      | (_) -> { go(!int_add(r, 1), list.append(acc, [next_row(grid, r)])) }
+    }
+  })
+  go(0, [])
+}
+
+let game_of_life = (grid) -> {
+  let go = !fix((go, g, k) -> {
+    match !int_compare(k, 4) {
+      Eq(_) -> { g }
+      | (_) -> { go(next_grid(g), !int_add(k, 1)) }
+    }
+  })
+  go(grid, 0)
+}
+
+let bowling = (balls) -> {
+  let go = !fix((go, i, f, total) -> {
+    match !int_compare(f, 10) {
+      Eq(_) -> { total }
+      | (_) -> {
+        let first = nth_i(balls, i)
+        match equal(first, 10) {
+          True(_) -> { go(!int_add(i, 1), !int_add(f, 1), !int_add(total, !int_add(10, !int_add(nth_i(balls, !int_add(i, 1)), nth_i(balls, !int_add(i, 2)))))) }
+          False(_) -> {
+            let second = nth_i(balls, !int_add(i, 1))
+            match equal(!int_add(first, second), 10) {
+              True(_) -> { go(!int_add(i, 2), !int_add(f, 1), !int_add(total, !int_add(10, nth_i(balls, !int_add(i, 2))))) }
+              False(_) -> { go(!int_add(i, 2), !int_add(f, 1), !int_add(total, !int_add(first, second))) }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(0, 0, 0)
+}
+
+let compare_entry = (a, b) -> {
+  match !int_compare(b.count, a.count) {
+    Eq(_) -> { !binary_compare(!string_to_binary(a.key), !string_to_binary(b.key)) }
+    Lt(_) -> { Lt({}) }
+    Gt(_) -> { Gt({}) }
+  }
+}
+
+let access_log = (text) -> {
+  let rows = lines(text)
+  let parse = (line) -> {
+    let toks = words(line)
+    let status = match !int_parse(nth_s(toks, 7)) {
+      Ok(n) -> { n }
+      Error(_) -> { 0 }
+    }
+    let size = match !int_parse(nth_s(toks, 8)) {
+      Ok(n) -> { n }
+      Error(_) -> { 0 }
+    }
+    {path: nth_s(toks, 5), status, size}
+  }
+  let reqs = list.map(rows, parse)
+  let requests = list.length(reqs)
+  let errors = list.length(list.filter((r) -> { at_least(r.status, 400) }, reqs))
+  let bytes = !list_fold(reqs, 0, (r, total) -> { !int_add(total, r.size) })
+  let entries = !list_fold(reqs, [], (r, acc) -> { bump_text(acc, r.path) })
+  let sorted = sort(entries, compare_entry)
+  let busiest = match !list_pop(sorted) {
+    Ok({head, tail}) -> { head.key }
+    Error(_) -> { "" }
+  }
+  {requests, errors, bytes, busiest}
+}
+
+let parse_dep = (line) -> {
+  match !string_split_once(line, ":") {
+    Ok({pre, post}) -> { {name: string.join(words(pre), " "), deps: words(post)} }
+    Error(_) -> { {name: string.join(words(line), " "), deps: []} }
+  }
+}
+
+let all_in = (deps, done) -> {
+  !list_fold(deps, True({}), (d, acc) -> {
+    match acc {
+      True(_) -> { list.contains(done, d) }
+      False(_) -> { False({}) }
+    }
+  })
+}
+
+let has_task = (tasks, name) -> {
+  !list_fold(tasks, False({}), (t, acc) -> {
+    match acc {
+      True(_) -> { True({}) }
+      False(_) -> { equal(t.name, name) }
+    }
+  })
+}
+
+let topo = (tasks) -> {
+  let go = !fix((go, remaining, done, acc) -> {
+    match !list_pop(remaining) {
+      Error(_) -> { acc }
+      Ok(_) -> {
+        let pick = !list_fold(remaining, "", (t, best) -> {
+          match all_in(t.deps, done) {
+            True(_) -> {
+              match equal(best, "") {
+                True(_) -> { t.name }
+                False(_) -> {
+                  match !binary_compare(!string_to_binary(t.name), !string_to_binary(best)) {
+                    Lt(_) -> { t.name }
+                    | (_) -> { best }
+                  }
+                }
+              }
+            }
+            False(_) -> { best }
+          }
+        })
+        let rest = list.filter((t) -> { not(equal(t.name, pick)) }, remaining)
+        go(rest, [pick, ..done], list.append(acc, [pick]))
+      }
+    }
+  })
+  go(tasks, [], [])
+}
+
+let op_prec = (op) -> {
+  match equal(op, "*") {
+    True(_) -> { 2 }
+    False(_) -> {
+      match equal(op, "/") {
+        True(_) -> { 2 }
+        False(_) -> { 1 }
+      }
+    }
+  }
+}
+
+let is_op_char = (ch) -> {
+  match equal(ch, "+") {
+    True(_) -> { True({}) }
+    False(_) -> {
+      match equal(ch, "-") {
+        True(_) -> { True({}) }
+        False(_) -> {
+          match equal(ch, "*") {
+            True(_) -> { True({}) }
+            False(_) -> {
+              match equal(ch, "/") {
+                True(_) -> { True({}) }
+                False(_) -> {
+                  match equal(ch, "(") {
+                    True(_) -> { True({}) }
+                    False(_) -> { equal(ch, ")") }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let tokenize = (text) -> {
+  let read_num = !fix((read_num, cs, num) -> {
+    match !list_pop(cs) {
+      Error(_) -> { {digits: num, rest: []} }
+      Ok({head: h, tail: t}) -> {
+        match is_digit(h) {
+          True(_) -> { read_num(t, !string_append(num, h)) }
+          False(_) -> { {digits: num, rest: cs} }
+        }
+      }
+    }
+  })
+  let go = !fix((go, chars, acc) -> {
+    match !list_pop(chars) {
+      Error(_) -> { list.reverse(acc) }
+      Ok({head, tail}) -> {
+        match equal(head, " ") {
+          True(_) -> { go(tail, acc) }
+          False(_) -> {
+            match is_op_char(head) {
+              True(_) -> { go(tail, [head, ..acc]) }
+              False(_) -> {
+                let r = read_num(chars, "")
+                match equal(r.digits, "") {
+                  True(_) -> { go(tail, acc) }
+                  False(_) -> { go(r.rest, [r.digits, ..acc]) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(characters(text), [])
+}
+
+let pop_open = !fix((pop_open, stack, out) -> {
+  match !list_pop(stack) {
+    Error(_) -> { {out, stack: []} }
+    Ok({head, tail}) -> {
+      match equal(head, "(") {
+        True(_) -> { {out, stack: tail} }
+        False(_) -> { pop_open(tail, list.append(out, [head])) }
+      }
+    }
+  }
+})
+
+let pop_prec = !fix((pop_prec, stack, out, prec) -> {
+  match !list_pop(stack) {
+    Error(_) -> { {out, stack: []} }
+    Ok({head, tail}) -> {
+      match equal(head, "(") {
+        True(_) -> { {out, stack} }
+        False(_) -> {
+          match at_least(op_prec(head), prec) {
+            True(_) -> { pop_prec(tail, list.append(out, [head]), prec) }
+            False(_) -> { {out, stack} }
+          }
+        }
+      }
+    }
+  }
+})
+
+let to_rpn = (tokens) -> {
+  let go = !fix((go, toks, out, stack) -> {
+    match !list_pop(toks) {
+      Error(_) -> { list.append(out, stack) }
+      Ok({head, tail}) -> {
+        match equal(head, "(") {
+          True(_) -> { go(tail, out, [head, ..stack]) }
+          False(_) -> {
+            match equal(head, ")") {
+              True(_) -> {
+                let popped = pop_open(stack, out)
+                go(tail, popped.out, popped.stack)
+              }
+              False(_) -> {
+                match !int_parse(head) {
+                  Ok(_) -> { go(tail, list.append(out, [head]), stack) }
+                  Error(_) -> {
+                    let popped = pop_prec(stack, out, op_prec(head))
+                    go(tail, popped.out, [head, ..popped.stack])
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(tokens, [], [])
+}
+
+let apply_op = (op, a, b) -> {
+  match equal(op, "+") {
+    True(_) -> { Ok(!int_add(a, b)) }
+    False(_) -> {
+      match equal(op, "-") {
+        True(_) -> { Ok(!int_subtract(a, b)) }
+        False(_) -> {
+          match equal(op, "*") {
+            True(_) -> { Ok(!int_multiply(a, b)) }
+            False(_) -> {
+              match !int_divide(a, b) {
+                Ok(q) -> { Ok(q) }
+                Error(_) -> { Error("zero") }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let rpn_eval_tokens = (tokens) -> {
+  let go = !fix((go, toks, stack) -> {
+    match !list_pop(toks) {
+      Error(_) -> {
+        match !list_pop(stack) {
+          Error(_) -> { Error("stack") }
+          Ok({head, tail}) -> {
+            match !list_pop(tail) {
+              Error(_) -> { Ok(head) }
+              Ok(_) -> { Error("stack") }
+            }
+          }
+        }
+      }
+      Ok({head, tail}) -> {
+        match !int_parse(head) {
+          Ok(n) -> { go(tail, [n, ..stack]) }
+          Error(_) -> {
+            match !list_pop(stack) {
+              Error(_) -> { Error("stack") }
+              Ok({head: b, tail: rest}) -> {
+                match !list_pop(rest) {
+                  Error(_) -> { Error("stack") }
+                  Ok({head: a, tail: rest2}) -> {
+                    match apply_op(head, a, b) {
+                      Ok(v) -> { go(tail, [v, ..rest2]) }
+                      Error(reason) -> { Error(reason) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(tokens, [])
+}
+
+let rpn_eval = (expr) -> { rpn_eval_tokens(words(expr)) }
+
+let infix_eval = (expr) -> {
+  match rpn_eval_tokens(to_rpn(tokenize(expr))) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+
+let knapsack = (items, capacity) -> {
+  let go = !fix((go, its, cap) -> {
+    match !list_pop(its) {
+      Error(_) -> { 0 }
+      Ok({head, tail}) -> {
+        let skip = go(tail, cap)
+        match !int_compare(head.weight, cap) {
+          Gt(_) -> { skip }
+          | (_) -> {
+            let take = !int_add(head.value, go(tail, !int_subtract(cap, head.weight)))
+            match !int_compare(take, skip) {
+              Gt(_) -> { take }
+              | (_) -> { skip }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(items, capacity)
+}
+
+let lev = (a, b) -> {
+  let acs = characters(a)
+  let bcs = characters(b)
+  let m = !string_length(b)
+  let init = range(0, m)
+  let go = !fix((go, cs, i, prev) -> {
+    match !list_pop(cs) {
+      Error(_) -> { nth_i(prev, m) }
+      Ok({head, tail}) -> {
+        let build = !fix((build, j, row) -> {
+          match !int_compare(j, !int_add(m, 1)) {
+            Eq(_) -> { row }
+            | (_) -> {
+              let cost = match equal(nth_s(bcs, !int_subtract(j, 1)), head) {
+                True(_) -> { 0 }
+                False(_) -> { 1 }
+              }
+              let ins = !int_add(nth_i(prev, j), 1)
+              let del = !int_add(nth_i(row, !int_subtract(j, 1)), 1)
+              let sub = !int_add(nth_i(prev, !int_subtract(j, 1)), cost)
+              build(!int_add(j, 1), list.append(row, [min3(ins, del, sub)]))
+            }
+          }
+        })
+        let newrow = build(1, [!int_add(i, 1)])
+        go(tail, !int_add(i, 1), newrow)
+      }
+    }
+  })
+  go(acs, 0, init)
+}
+
+let key_of = (r, c) -> {
+  !string_append(!int_to_string(r), !string_append(",", !int_to_string(c)))
+}
+
+let has_pos = (positions, r, c) -> {
+  !list_fold(positions, False({}), (p, acc) -> {
+    match acc {
+      True(_) -> { True({}) }
+      False(_) -> {
+        match equal(p.r, r) {
+          True(_) -> { equal(p.c, c) }
+          False(_) -> { False({}) }
+        }
+      }
+    }
+  })
+}
+
+let maze = (text) -> {
+  let grid = lines(text)
+  let rows = list.length(grid)
+  let cols = !string_length(nth_s(grid, 0))
+  let in_bounds = (r, c) -> {
+    match at_least(r, 0) {
+      False(_) -> { False({}) }
+      True(_) -> {
+        match at_least(c, 0) {
+          False(_) -> { False({}) }
+          True(_) -> {
+            match at_least(!int_subtract(rows, 1), r) {
+              False(_) -> { False({}) }
+              True(_) -> { at_least(!int_subtract(cols, 1), c) }
+            }
+          }
+        }
+      }
+    }
+  }
+  let find_char = (target) -> {
+    let positions = !list_fold(range(0, !int_subtract(rows, 1)), [], (r, acc) -> {
+      !list_fold(range(0, !int_subtract(cols, 1)), acc, (c, acc2) -> {
+        match equal(cell_at(grid, r, c), target) {
+          True(_) -> { list.append(acc2, [{r, c}]) }
+          False(_) -> { acc2 }
+        }
+      })
+    })
+    match !list_pop(positions) {
+      Ok({head, tail}) -> { head }
+      Error(_) -> { {r: 0, c: 0} }
+    }
+  }
+  let start = find_char("S")
+  let target = find_char("E")
+  let expand = (p, visited) -> {
+    !list_fold([[-1, 0], [1, 0], [0, -1], [0, 1]], [], (d, acc) -> {
+      let nr = !int_add(p.r, nth_i(d, 0))
+      let nc = !int_add(p.c, nth_i(d, 1))
+      match in_bounds(nr, nc) {
+        False(_) -> { acc }
+        True(_) -> {
+          match equal(cell_at(grid, nr, nc), "#") {
+            True(_) -> { acc }
+            False(_) -> {
+              let key = key_of(nr, nc)
+              match list.contains(visited, key) {
+                True(_) -> { acc }
+                False(_) -> { list.append(acc, [{r: nr, c: nc}]) }
+              }
+            }
+          }
+        }
+      }
+    })
+  }
+  let go = !fix((go, frontier, visited, dist) -> {
+    match has_pos(frontier, target.r, target.c) {
+      True(_) -> { dist }
+      False(_) -> {
+        let nextf = !list_fold(frontier, [], (p, acc) -> { list.append(acc, expand(p, visited)) })
+        let nextv = !list_fold(nextf, visited, (p, acc) -> { list.append(acc, [key_of(p.r, p.c)]) })
+        match !list_pop(nextf) {
+          Error(_) -> { 0 }
+          Ok(_) -> { go(nextf, nextv, !int_add(dist, 1)) }
+        }
+      }
+    }
+  })
+  go([start], [key_of(start.r, start.c)], 0)
+}
+
+let parse_duration = (text) -> {
+  let read_digits = !fix((read_digits, cs, acc) -> {
+    match !list_pop(cs) {
+      Error(_) -> { {digits: acc, rest: []} }
+      Ok({head: h, tail: t}) -> {
+        match is_digit(h) {
+          True(_) -> { read_digits(t, !string_append(acc, h)) }
+          False(_) -> { {digits: acc, rest: cs} }
+        }
+      }
+    }
+  })
+  let rank_of = (ch) -> {
+    match equal(ch, "h") {
+      True(_) -> { 1 }
+      False(_) -> {
+        match equal(ch, "m") {
+          True(_) -> { 2 }
+          False(_) -> {
+            match equal(ch, "s") {
+              True(_) -> { 3 }
+              False(_) -> { 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+  let factor = (rank) -> {
+    match equal(rank, 1) {
+      True(_) -> { 3600 }
+      False(_) -> {
+        match equal(rank, 2) {
+          True(_) -> { 60 }
+          False(_) -> { 1 }
+        }
+      }
+    }
+  }
+  let go = !fix((go, cs, last, total) -> {
+    match !list_pop(cs) {
+      Error(_) -> {
+        match at_least(last, 1) {
+          True(_) -> { Ok(total) }
+          False(_) -> { Error({}) }
+        }
+      }
+      Ok(_) -> {
+        let r = read_digits(cs, "")
+        match equal(r.digits, "") {
+          True(_) -> { Error({}) }
+          False(_) -> {
+            match !list_pop(r.rest) {
+              Error(_) -> { Error({}) }
+              Ok({head: unit, tail: rest2}) -> {
+                let rank = rank_of(unit)
+                match !int_compare(rank, 0) {
+                  Eq(_) -> { Error({}) }
+                  | (_) -> {
+                    match !int_compare(rank, last) {
+                      Gt(_) -> {
+                        let value = match !int_parse(r.digits) {
+                          Ok(v) -> { v }
+                          Error(_) -> { 0 }
+                        }
+                        go(rest2, rank, !int_add(total, !int_multiply(value, factor(rank))))
+                      }
+                      | (_) -> { Error({}) }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(characters(text), 0, 0)
+}
+
+let rank_value = (ch) -> {
+  match !int_parse(ch) {
+    Ok(n) -> { n }
+    Error(_) -> {
+      match equal(ch, "T") {
+        True(_) -> { 10 }
+        False(_) -> {
+          match equal(ch, "J") {
+            True(_) -> { 11 }
+            False(_) -> {
+              match equal(ch, "Q") {
+                True(_) -> { 12 }
+                False(_) -> {
+                  match equal(ch, "K") {
+                    True(_) -> { 13 }
+                    False(_) -> { 14 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let card_rank = (card) -> { rank_value(nth_s(characters(card), 0)) }
+let card_suit = (card) -> { nth_s(characters(card), 1) }
+
+let count_of = (items, x) -> {
+  list.length(list.filter((item) -> { equal(item, x) }, items))
+}
+
+let cmp_list = !fix((cmp_list, a, b) -> {
+  match !list_pop(a) {
+    Error(_) -> { Eq({}) }
+    Ok({head: x, tail: xr}) -> {
+      match !list_pop(b) {
+        Error(_) -> { Eq({}) }
+        Ok({head: y, tail: yr}) -> {
+          match !int_compare(x, y) {
+            Eq(_) -> { cmp_list(xr, yr) }
+            Lt(_) -> { Lt({}) }
+            Gt(_) -> { Gt({}) }
+          }
+        }
+      }
+    }
+  }
+})
+
+let eval_hand = (cards) -> {
+  let ranks = list.map(cards, card_rank)
+  let suits = list.map(cards, card_suit)
+  let uniques = !list_fold(ranks, [], (r, acc) -> { add_unique(acc, r) })
+  let first_suit = nth_s(suits, 0)
+  let flush = !list_fold(suits, True({}), (s, acc) -> {
+    match acc {
+      True(_) -> { equal(s, first_suit) }
+      False(_) -> { False({}) }
+    }
+  })
+  let max_r = !list_fold(uniques, 0, (r, acc) -> { max2(acc, r) })
+  let min_r = !list_fold(uniques, 100, (r, acc) -> { min2(acc, r) })
+  let straight = match equal(list.length(uniques), 5) {
+    True(_) -> { equal(!int_subtract(max_r, min_r), 4) }
+    False(_) -> { False({}) }
+  }
+  let counts = list.map(uniques, (r) -> { {rank: r, cnt: count_of(ranks, r)} })
+  let sorted_c = sort(counts, (a, b) -> {
+    match !int_compare(b.cnt, a.cnt) {
+      Eq(_) -> { !int_compare(b.rank, a.rank) }
+      Lt(_) -> { Lt({}) }
+      Gt(_) -> { Gt({}) }
+    }
+  })
+  let tiebreak = list.map(sorted_c, (x) -> { x.rank })
+  let has4 = any_equal(list.map(counts, (x) -> { x.cnt }), 4)
+  let has3 = any_equal(list.map(counts, (x) -> { x.cnt }), 3)
+  let has2 = any_equal(list.map(counts, (x) -> { x.cnt }), 2)
+  let cat = match flush {
+    True(_) -> {
+      match straight {
+        True(_) -> { 8 }
+        False(_) -> { 5 }
+      }
+    }
+    False(_) -> {
+      match straight {
+        True(_) -> { 4 }
+        False(_) -> {
+          match has4 {
+            True(_) -> { 7 }
+            False(_) -> {
+              match has3 {
+                True(_) -> {
+                  match has2 {
+                    True(_) -> { 6 }
+                    False(_) -> { 3 }
+                  }
+                }
+                False(_) -> {
+                  match has2 {
+                    True(_) -> {
+                      match equal(list.length(counts), 3) {
+                        True(_) -> { 2 }
+                        False(_) -> { 1 }
+                      }
+                    }
+                    False(_) -> { 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  {cat, tiebreak}
+}
+
+let cmp_hands = (h1, h2) -> {
+  match !int_compare(h1.cat, h2.cat) {
+    Gt(_) -> { Gt({}) }
+    Lt(_) -> { Lt({}) }
+    Eq(_) -> { cmp_list(h1.tiebreak, h2.tiebreak) }
+  }
+}
+
+let poker = (text) -> {
+  list.map(lines(text), (line) -> {
+    let parts = split(line, "|")
+    let h1 = eval_hand(words(nth_s(parts, 0)))
+    let h2 = eval_hand(words(nth_s(parts, 1)))
+    match cmp_hands(h1, h2) {
+      Gt(_) -> { 1 }
+      | (_) -> { 2 }
+    }
+  })
+}
+
+let bump_rev = !fix((bump_rev, entries, region, revenue) -> {
+  match !list_pop(entries) {
+    Error(_) -> { [{region, revenue}] }
+    Ok({head, tail}) -> {
+      match equal(head.region, region) {
+        True(_) -> { [{region, revenue: !int_add(head.revenue, revenue)}, ..tail] }
+        False(_) -> { [head, ..bump_rev(tail, region, revenue)] }
+      }
+    }
+  }
+})
+
+let sales_csv = (text) -> {
+  let rows = lines(text)
+  let data = match !list_pop(rows) {
+    Ok({head, tail}) -> { tail }
+    Error(_) -> { [] }
+  }
+  let entries = !list_fold(data, [], (line, acc) -> {
+    let f = split(line, ",")
+    let region = nth_s(f, 1)
+    let qty = parse_int_soft(nth_s(f, 3))
+    let price = parse_int_soft(nth_s(f, 4))
+    bump_rev(acc, region, !int_multiply(qty, price))
+  })
+  sort(entries, (a, b) -> {
+    match !int_compare(b.revenue, a.revenue) {
+      Eq(_) -> { !binary_compare(!string_to_binary(a.region), !string_to_binary(b.region)) }
+      Lt(_) -> { Lt({}) }
+      Gt(_) -> { Gt({}) }
+    }
+  })
+}
+
+let get_dist = (table, node) -> {
+  !list_fold(table, 1000000, (e, acc) -> {
+    match equal(e.node, node) {
+      True(_) -> { e.dist }
+      False(_) -> { acc }
+    }
+  })
+}
+
+let get_prev = (table, node) -> {
+  !list_fold(table, "", (e, acc) -> {
+    match equal(e.node, node) {
+      True(_) -> { e.prev }
+      False(_) -> { acc }
+    }
+  })
+}
+
+let set_entry = (table, node, dist, prev) -> {
+  list.map(table, (e) -> {
+    match equal(e.node, node) {
+      True(_) -> { {node, dist, prev} }
+      False(_) -> { e }
+    }
+  })
+}
+
+let relax = (tbl, node, cand, other) -> {
+  match !int_compare(cand, get_dist(tbl, other)) {
+    Lt(_) -> { set_entry(tbl, other, cand, node) }
+    | (_) -> { tbl }
+  }
+}
+
+let path_from = !fix((path_from, table, start, node) -> {
+  match equal(node, start) {
+    True(_) -> { [start] }
+    False(_) -> {
+      let p = get_prev(table, node)
+      list.append(path_from(table, start, p), [node])
+    }
+  }
+})
+
+let parse_edge = (line) -> {
+  let f = words(line)
+  let w = match !int_parse(nth_s(f, 2)) {
+    Ok(n) -> { n }
+    Error(_) -> { 0 }
+  }
+  {from: nth_s(f, 0), to: nth_s(f, 1), w}
+}
+
+let shortest_path = (text) -> {
+  let edges = list.map(lines(text), parse_edge)
+  let nodes = !list_fold(edges, [], (e, acc) -> { add_unique(add_unique(acc, e.from), e.to) })
+  let start = "A"
+  let target = "G"
+  let init_table = list.map(nodes, (n) -> { {node: n, dist: 1000000, prev: ""} })
+  let table0 = set_entry(init_table, start, 0, "")
+  let go = !fix((go, table, visited) -> {
+    let best = !list_fold(table, {node: "", dist: 1000000, prev: ""}, (e, b) -> {
+      match list.contains(visited, e.node) {
+        True(_) -> { b }
+        False(_) -> {
+          match !int_compare(e.dist, b.dist) {
+            Lt(_) -> { e }
+            | (_) -> { b }
+          }
+        }
+      }
+    })
+    match equal(best.node, "") {
+      True(_) -> { table }
+      False(_) -> {
+        let table2 = !list_fold(edges, table, (e, tbl) -> {
+          let t1 = match equal(e.from, best.node) {
+            True(_) -> { relax(tbl, best.node, !int_add(best.dist, e.w), e.to) }
+            False(_) -> { tbl }
+          }
+          match equal(e.to, best.node) {
+            True(_) -> { relax(t1, best.node, !int_add(best.dist, e.w), e.from) }
+            False(_) -> { t1 }
+          }
+        })
+        go(table2, [best.node, ..visited])
+      }
+    }
+  })
+  let final = go(table0, [])
+  {distance: get_dist(final, target), path: path_from(final, start, target)}
+}
+
+let template = (letter, values_text) -> {
+  let values = list.map(lines(values_text), (line) -> {
+    match !string_split_once(line, "=") {
+      Ok({pre, post}) -> { {key: pre, value: post} }
+      Error(_) -> { {key: line, value: ""} }
+    }
+  })
+  let lookup = (name) -> {
+    !list_fold(values, {found: False({}), value: ""}, (v, acc) -> {
+      match acc.found {
+        True(_) -> { acc }
+        False(_) -> {
+          match equal(v.key, name) {
+            True(_) -> { {found: True({}), value: v.value} }
+            False(_) -> { acc }
+          }
+        }
+      }
+    })
+  }
+  let fill = !fix((fill, text) -> {
+    match !string_split_once(text, "{{") {
+      Error(_) -> { text }
+      Ok({pre, post}) -> {
+        match !string_split_once(post, "}}") {
+          Error(_) -> { text }
+          Ok({pre: name, post: rest}) -> {
+            let found = lookup(name)
+            let replacement = match found.found {
+              True(_) -> { found.value }
+              False(_) -> { !string_append("{{", !string_append(name, "}}")) }
+            }
+            !string_append(pre, !string_append(replacement, fill(rest)))
+          }
+        }
+      }
+    }
+  })
+  fill(letter)
+}
+
+let wrap = (text, width) -> {
+  let ws = words(text)
+  let go = !fix((go, remaining, line, acc) -> {
+    match !list_pop(remaining) {
+      Error(_) -> {
+        match equal(line, "") {
+          True(_) -> { acc }
+          False(_) -> { list.append(acc, [line]) }
+        }
+      }
+      Ok({head, tail}) -> {
+        let candidate = match equal(line, "") {
+          True(_) -> { head }
+          False(_) -> { !string_append(line, !string_append(" ", head)) }
+        }
+        match at_least(width, !string_length(candidate)) {
+          True(_) -> { go(tail, candidate, acc) }
+          False(_) -> {
+            match equal(line, "") {
+              True(_) -> { go(tail, "", list.append(acc, [head])) }
+              False(_) -> { go(tail, head, list.append(acc, [line])) }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(ws, "", [])
+}
+
+let bowling_games = [[10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10], [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0], [10, 7, 3, 9, 0, 10, 0, 8, 8, 2, 0, 6, 10, 10, 10, 8, 1]]
+let infix_exprs = ["2 + 3 * 4", "(2 + 3) * 4", "100 - 20 - 5 * (6 - 2)", "2 * (3 + 4) - 18 / (1 + 2) / 2", "((7))"]
+let knapsack_items = [{weight: 12, value: 24}, {weight: 7, value: 13}, {weight: 11, value: 23}, {weight: 8, value: 15}, {weight: 9, value: 16}]
+let lev_pairs = [{a: "kitten", b: "sitting"}, {a: "flaw", b: "lawn"}, {a: "", b: "abc"}, {a: "intention", b: "execution"}]
+let duration_inputs = ["1h30m15s", "45m", "2h5s", "90", "5m1h", ""]
+let rpn_exprs = ["3 4 + 2 *", "5 1 2 + 4 * + 3 -", "1 +", "20 4 / 0 /", "1 2"]
+let life_grid = [".......", "..#....", "...#...", ".###...", ".......", "......."]
+let paragraph = "EYG is a small language where every side effect is explicit and programs can be stored, hashed and moved between computers."
+
+let raw_tasks = list.map(lines(read("tasks.txt")), parse_dep)
+let dep_names = !list_fold(raw_tasks, [], (t, acc) -> {
+  !list_fold(t.deps, acc, (d, a) -> { add_unique(a, d) })
+})
+let task_names = !list_fold(raw_tasks, [], (t, acc) -> { add_unique(acc, t.name) })
+let all_names = !list_fold(dep_names, task_names, (n, acc) -> { add_unique(acc, n) })
+let tasks = !list_fold(all_names, raw_tasks, (n, acc) -> {
+  match has_task(acc, n) {
+    True(_) -> { acc }
+    False(_) -> { list.append(acc, [{name: n, deps: []}]) }
+  }
+})
+
+{
+  access_log: access_log(read("access.log")),
+  bowling: list.map(bowling_games, bowling),
+  dependencies: topo(tasks),
+  game_of_life: game_of_life(life_grid),
+  infix_calculator: list.map(infix_exprs, infix_eval),
+  knapsack: knapsack(knapsack_items, 26),
+  levenshtein: list.map(lev_pairs, (p) -> { lev(p.a, p.b) }),
+  maze: maze(read("maze.txt")),
+  parse_duration: list.map(duration_inputs, parse_duration),
+  poker: poker(read("hands.txt")),
+  rpn: list.map(rpn_exprs, rpn_eval),
+  sales_csv: sales_csv(read("sales.csv")),
+  shortest_path: shortest_path(read("graph.txt")),
+  template: template(read("letter.txt"), read("values.txt")),
+  text_wrap: wrap(paragraph, 24)
+}

@@ -1,0 +1,135 @@
+let equal = (a, b) -> { !equal(a, b) }
+
+let bool_or = (a, b) -> {
+  match a {
+    True(_) -> { True({}) }
+    False(_) -> { b }
+  }
+}
+
+let bool_and = (a, b) -> {
+  match a {
+    True(_) -> { b }
+    False(_) -> { False({}) }
+  }
+}
+
+let div = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let get = !fix((get, cells, i) -> {
+  match !list_pop(cells) {
+    Ok({head, tail}) -> {
+      match equal(i, 0) {
+        True(_) -> { head }
+        False(_) -> { get(tail, !int_subtract(i, 1)) }
+      }
+    }
+    Error(_) -> { 0 }
+  }
+})
+
+let set = !fix((set, cells, i, v) -> {
+  match !list_pop(cells) {
+    Ok({head, tail}) -> {
+      match equal(i, 0) {
+        True(_) -> { [v, ..tail] }
+        False(_) -> { [head, ..set(tail, !int_subtract(i, 1), v)] }
+      }
+    }
+    Error(_) -> { [] }
+  }
+})
+
+let same_group = (a, b) -> {
+  let ra = div(a, 4)
+  let ca = modulo(a, 4)
+  let rb = div(b, 4)
+  let cb = modulo(b, 4)
+  bool_or(equal(ra, rb), bool_or(equal(ca, cb), bool_and(equal(div(ra, 2), div(rb, 2)), equal(div(ca, 2), div(cb, 2)))))
+}
+
+let conflicts = !fix((conflicts, cells, idx, v, j) -> {
+  match !int_compare(j, 16) {
+    Lt(_) -> {
+      match equal(j, idx) {
+        True(_) -> { conflicts(cells, idx, v, !int_add(j, 1)) }
+        False(_) -> {
+          match same_group(idx, j) {
+            True(_) -> {
+              match equal(get(cells, j), v) {
+                True(_) -> { True({}) }
+                False(_) -> { conflicts(cells, idx, v, !int_add(j, 1)) }
+              }
+            }
+            False(_) -> { conflicts(cells, idx, v, !int_add(j, 1)) }
+          }
+        }
+      }
+    }
+    | (_) -> { False({}) }
+  }
+})
+
+let first_empty = !fix((first_empty, cells, i) -> {
+  match !int_compare(i, 16) {
+    Lt(_) -> {
+      match equal(get(cells, i), 0) {
+        True(_) -> { Ok(i) }
+        False(_) -> { first_empty(cells, !int_add(i, 1)) }
+      }
+    }
+    | (_) -> { Error({}) }
+  }
+})
+
+let solve = !fix((solve, cells, v, idx) -> {
+  match !int_compare(v, 4) {
+    Gt(_) -> { Error({}) }
+    | (_) -> {
+      match conflicts(cells, idx, v, 0) {
+        True(_) -> { solve(cells, !int_add(v, 1), idx) }
+        False(_) -> {
+          let placed = set(cells, idx, v)
+          match first_empty(placed, 0) {
+            Ok(next) -> {
+              match solve(placed, 1, next) {
+                Ok(done) -> { Ok(done) }
+                Error(_) -> { solve(cells, !int_add(v, 1), idx) }
+              }
+            }
+            Error(_) -> { Ok(placed) }
+          }
+        }
+      }
+    }
+  }
+})
+
+let row = (cells, r) -> {
+  let b = !int_multiply(r, 4)
+  [get(cells, b), get(cells, !int_add(b, 1)), get(cells, !int_add(b, 2)), get(cells, !int_add(b, 3))]
+}
+
+let initial = [1, 0, 0, 0, 0, 0, 3, 0, 0, 1, 0, 0, 0, 0, 0, 2]
+
+let solved = match first_empty(initial, 0) {
+  Ok(idx) -> { solve(initial, 1, idx) }
+  Error(_) -> { Ok(initial) }
+}
+
+match solved {
+  Ok(cells) -> { [row(cells, 0), row(cells, 1), row(cells, 2), row(cells, 3)] }
+  Error(_) -> { [] }
+}

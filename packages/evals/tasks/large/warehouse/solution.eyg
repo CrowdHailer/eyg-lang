@@ -1,0 +1,450 @@
+let {list} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let nth = !fix((nth, words, index) -> {
+  match !list_pop(words) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match !int_compare(index, 0) {
+        Eq(_) -> { head }
+        | (_) -> { nth(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let to_int = (text) -> {
+  match !int_parse(text) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  list.fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let compare_text = (a, b) -> {
+  !binary_compare(!string_to_binary(a), !string_to_binary(b))
+}
+
+let make_event = (kind, day, order, customer, sku, quantity, cost, expires, price) -> {
+  {kind, day, order, customer, sku, quantity, cost, expires, price}
+}
+
+let parse_event = (line) -> {
+  let words = split(line, " ")
+  let kind = nth(words, 0)
+  match equal(kind, "RECEIVE") {
+    True(_) -> { make_event("receive", to_int(nth(words, 1)), "", "", nth(words, 2), to_int(nth(words, 3)), to_int(nth(words, 4)), to_int(nth(words, 5)), 0) }
+    False(_) -> {
+      match equal(kind, "ORDER") {
+        True(_) -> { make_event("order", to_int(nth(words, 1)), nth(words, 2), nth(words, 3), nth(words, 4), to_int(nth(words, 5)), 0, 0, to_int(nth(words, 6))) }
+        False(_) -> {
+          match equal(kind, "CANCEL") {
+            True(_) -> { make_event("cancel", to_int(nth(words, 1)), nth(words, 2), "", "", 0, 0, 0, 0) }
+            False(_) -> {
+              match equal(kind, "RETURN") {
+                True(_) -> { make_event("return", to_int(nth(words, 1)), nth(words, 2), "", "", to_int(nth(words, 3)), 0, 0, 0) }
+                False(_) -> { make_event("ignore", to_int(nth(words, 1)), "", "", "", 0, 0, 0, 0) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let find_order = !fix((find_order, orders, id) -> {
+  match !list_pop(orders) {
+    Error(_) -> { No({}) }
+    Ok({head, tail}) -> {
+      match equal(head.id, id) {
+        True(_) -> { Some(head) }
+        False(_) -> { find_order(tail, id) }
+      }
+    }
+  }
+})
+
+let update_order = (orders, id, f) -> {
+  list.map(orders, (o) -> {
+    match equal(o.id, id) {
+      True(_) -> { f(o) }
+      False(_) -> { o }
+    }
+  })
+}
+
+let ensure_customer = (customers, name) -> {
+  let exists = list.fold(customers, False({}), (c, found) -> {
+    match found {
+      True(_) -> { True({}) }
+      False(_) -> { equal(c.name, name) }
+    }
+  })
+  match exists {
+    True(_) -> { customers }
+    False(_) -> { list.append(customers, [{name: name, paid: 0}]) }
+  }
+}
+
+let customer_paid = (customers, name) -> {
+  list.fold(customers, 0, (c, total) -> {
+    match equal(c.name, name) {
+      True(_) -> { !int_add(total, c.paid) }
+      False(_) -> { total }
+    }
+  })
+}
+
+let add_paid = (customers, name, amount) -> {
+  list.map(customers, (c) -> {
+    match equal(c.name, name) {
+      True(_) -> { {paid: !int_add(c.paid, amount), ..c} }
+      False(_) -> { c }
+    }
+  })
+}
+
+let discounted_price = (price) -> {
+  match !int_divide(!int_multiply(price, 90), 100) {
+    Ok(value) -> { value }
+    Error(_) -> { price }
+  }
+}
+
+let is_waiting = (order) -> {
+  match order.cancelled {
+    True(_) -> { False({}) }
+    False(_) -> {
+      match !int_compare(order.quantity, order.shipped) {
+        Gt(_) -> { True({}) }
+        | (_) -> { False({}) }
+      }
+    }
+  }
+}
+
+let is_available = (batch, sku, day) -> {
+  match equal(batch.sku, sku) {
+    False(_) -> { False({}) }
+    True(_) -> {
+      match !int_compare(batch.quantity, 0) {
+        Gt(_) -> {
+          match !int_compare(day, batch.expires) {
+            Gt(_) -> { False({}) }
+            | (_) -> { True({}) }
+          }
+        }
+        | (_) -> { False({}) }
+      }
+    }
+  }
+}
+
+let better_batch = (a, b) -> {
+  match !int_compare(a.expires, b.expires) {
+    Lt(_) -> { True({}) }
+    Gt(_) -> { False({}) }
+    Eq(_) -> {
+      match !int_compare(a.seq, b.seq) {
+        Lt(_) -> { True({}) }
+        | (_) -> { False({}) }
+      }
+    }
+  }
+}
+
+let best_batch = (batches, sku, day) -> {
+  list.fold(batches, No({}), (batch, best) -> {
+    match is_available(batch, sku, day) {
+      False(_) -> { best }
+      True(_) -> {
+        match best {
+          No(_) -> { Some(batch) }
+          Some(current) -> {
+            match better_batch(batch, current) {
+              True(_) -> { Some(batch) }
+              False(_) -> { best }
+            }
+          }
+        }
+      }
+    }
+  })
+}
+
+let update_batch = (batches, seq, amount) -> {
+  list.map(batches, (b) -> {
+    match equal(b.seq, seq) {
+      True(_) -> { {quantity: !int_subtract(b.quantity, amount), ..b} }
+      False(_) -> { b }
+    }
+  })
+}
+
+let consume = !fix((consume, batches, sku, day, need, shipped, cost) -> {
+  match !int_compare(need, 0) {
+    Eq(_) -> { {batches, shipped, cost} }
+    | (_) -> {
+      match best_batch(batches, sku, day) {
+        No(_) -> { {batches, shipped, cost} }
+        Some(batch) -> {
+          let amount = match !int_compare(need, batch.quantity) {
+            Lt(_) -> { need }
+            | (_) -> { batch.quantity }
+          }
+          let new_batches = update_batch(batches, batch.seq, amount)
+          consume(new_batches, sku, day, !int_subtract(need, amount), !int_add(shipped, amount), !int_add(cost, !int_multiply(amount, batch.cost)))
+        }
+      }
+    }
+  }
+})
+
+let ship_order = (state, order, day) -> {
+  let need = !int_subtract(order.quantity, order.shipped)
+  match !int_compare(need, 0) {
+    Gt(_) -> {
+      let taken = consume(state.batches, order.sku, day, need, 0, 0)
+      match !int_compare(taken.shipped, 0) {
+        Eq(_) -> { state }
+        | (_) -> {
+          let new_orders = update_order(state.orders, order.id, (o) -> { {shipped: !int_add(o.shipped, taken.shipped), ..o} })
+          let new_customers = add_paid(state.customers, order.customer, !int_multiply(taken.shipped, order.unit_price))
+          {batches: taken.batches, orders: new_orders, customers: new_customers, cogs: !int_add(state.cogs, taken.cost), ..state}
+        }
+      }
+    }
+    | (_) -> { state }
+  }
+}
+
+let fill_waiting = !fix((fill_waiting, state, sku, day, orders) -> {
+  match !list_pop(orders) {
+    Error(_) -> { state }
+    Ok({head, tail}) -> {
+      match equal(head.sku, sku) {
+        False(_) -> { fill_waiting(state, sku, day, tail) }
+        True(_) -> {
+          match find_order(state.orders, head.id) {
+            No(_) -> { fill_waiting(state, sku, day, tail) }
+            Some(current) -> {
+              match is_waiting(current) {
+                True(_) -> {
+                  let next_state = ship_order(state, current, day)
+                  fill_waiting(next_state, sku, day, tail)
+                }
+                False(_) -> { fill_waiting(state, sku, day, tail) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let receive = (state, event) -> {
+  let batch = {sku: event.sku, quantity: event.quantity, cost: event.cost, expires: event.expires, seq: state.next_batch}
+  let batches = list.append(state.batches, [batch])
+  let next_state = {batches: batches, next_batch: !int_add(state.next_batch, 1), ..state}
+  fill_waiting(next_state, event.sku, event.day, next_state.orders)
+}
+
+let place_order = (state, event) -> {
+  let already = customer_paid(state.customers, event.customer)
+  let eligible = match !int_compare(already, 100000) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+  let unit_price = match eligible {
+    True(_) -> { discounted_price(event.price) }
+    False(_) -> { event.price }
+  }
+  let order = {id: event.order, customer: event.customer, sku: event.sku, quantity: event.quantity, shipped: 0, returned: 0, unit_price: unit_price, seq: state.next_order, cancelled: False({})}
+  let customers = ensure_customer(state.customers, event.customer)
+  let orders = list.append(state.orders, [order])
+  let next_state = {orders: orders, customers: customers, next_order: !int_add(state.next_order, 1), ..state}
+  ship_order(next_state, order, event.day)
+}
+
+let cancel_order = (state, event) -> {
+  let orders = list.map(state.orders, (o) -> {
+    match equal(o.id, event.order) {
+      True(_) -> { {cancelled: True({}), ..o} }
+      False(_) -> { o }
+    }
+  })
+  {orders: orders, ..state}
+}
+
+let return_order = (state, event) -> {
+  match find_order(state.orders, event.order) {
+    No(_) -> { {mistakes: !int_add(state.mistakes, 1), ..state} }
+    Some(order) -> {
+      let available = !int_subtract(order.shipped, order.returned)
+      match !int_compare(event.quantity, available) {
+        Gt(_) -> { {mistakes: !int_add(state.mistakes, 1), ..state} }
+        | (_) -> {
+          let orders = update_order(state.orders, order.id, (o) -> { {returned: !int_add(o.returned, event.quantity), ..o} })
+          {orders: orders, ..state}
+        }
+      }
+    }
+  }
+}
+
+let process_event = (state, event) -> {
+  let current = {day: event.day, ..state}
+  match equal(event.kind, "receive") {
+    True(_) -> { receive(current, event) }
+    False(_) -> {
+      match equal(event.kind, "order") {
+        True(_) -> { place_order(current, event) }
+        False(_) -> {
+          match equal(event.kind, "cancel") {
+            True(_) -> { cancel_order(current, event) }
+            False(_) -> {
+              match equal(event.kind, "return") {
+                True(_) -> { return_order(current, event) }
+                False(_) -> { current }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let initial = {
+  day: 0,
+  batches: [],
+  orders: [],
+  customers: [],
+  next_batch: 0,
+  next_order: 0,
+  cogs: 0,
+  mistakes: 0
+}
+
+let read_text = match perform ReadFile({path: "events.txt", offset: 0, limit: 100000000}) {
+  Ok(bytes) -> {
+    match !string_from_binary(bytes) {
+      Ok(text) -> { text }
+      Error(_) -> { "" }
+    }
+  }
+  Error(_) -> { "" }
+}
+
+let first_split = !string_split(read_text, "\n")
+let {head: first_line, tail: other_lines} = first_split
+let raw_lines = [first_line, ..other_lines]
+let clean_lines = list.filter((line) -> { not(equal(line, "")) }, list.map(raw_lines, (line) -> { !string_replace(line, "\r", "") }))
+let events = list.map(clean_lines, parse_event)
+let final = list.fold(events, initial, (event, state) -> { process_event(state, event) })
+
+let revenue = list.fold(final.orders, 0, (o, total) -> {
+  !int_add(total, !int_multiply(!int_subtract(o.shipped, o.returned), o.unit_price))
+})
+
+let margin = !int_subtract(revenue, final.cogs)
+
+let waste = list.fold(final.batches, 0, (b, total) -> {
+  match !int_compare(b.quantity, 0) {
+    Gt(_) -> {
+      match !int_compare(b.expires, final.day) {
+        Lt(_) -> { !int_add(total, !int_multiply(b.quantity, b.cost)) }
+        | (_) -> { total }
+      }
+    }
+    | (_) -> { total }
+  }
+})
+
+let skus = list.fold(final.batches, [], (batch, acc) -> {
+  match list.contains(acc, batch.sku) {
+    True(_) -> { acc }
+    False(_) -> { list.append(acc, [batch.sku]) }
+  }
+})
+
+let sorted_skus = sort(skus, (a, b) -> { compare_text(a, b) })
+
+let stock_quantity = (batches, sku, last_day) -> {
+  list.fold(batches, 0, (batch, total) -> {
+    match equal(batch.sku, sku) {
+      False(_) -> { total }
+      True(_) -> {
+        match !int_compare(batch.expires, last_day) {
+          Lt(_) -> { total }
+          | (_) -> { !int_add(total, batch.quantity) }
+        }
+      }
+    }
+  })
+}
+
+let stock = list.map(sorted_skus, (sku) -> {
+  {sku: sku, quantity: stock_quantity(final.batches, sku, final.day)}
+})
+
+let waiting = list.fold(final.orders, [], (order, acc) -> {
+  match is_waiting(order) {
+    True(_) -> { list.append(acc, [{order: order.id, quantity: !int_subtract(order.quantity, order.shipped)}]) }
+    False(_) -> { acc }
+  }
+})
+
+let customer_spent = (orders, name) -> {
+  list.fold(orders, 0, (order, total) -> {
+    match equal(order.customer, name) {
+      True(_) -> { !int_add(total, !int_multiply(!int_subtract(order.shipped, order.returned), order.unit_price)) }
+      False(_) -> { total }
+    }
+  })
+}
+
+let customer_records = list.map(final.customers, (c) -> {
+  {customer: c.name, spent: customer_spent(final.orders, c.name)}
+})
+
+let compare_customers = (a, b) -> {
+  match !int_compare(a.spent, b.spent) {
+    Gt(_) -> { Lt({}) }
+    Lt(_) -> { Gt({}) }
+    Eq(_) -> { compare_text(a.customer, b.customer) }
+  }
+}
+
+let customers = sort(customer_records, compare_customers)
+
+{revenue, margin, waste, waiting, stock, customers, mistakes: final.mistakes}

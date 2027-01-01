@@ -47,10 +47,14 @@ pub fn new(provider) {
   Stream(provider, chat.fresh(), <<>>, zero, False, "", 0, dict.new())
 }
 
+/// Providers send an event of more than 100 bytes for each token, including the reasoning.
+/// A long task uses over 60,000 tokens.
+const max_bytes = 67_108_864
+
 pub fn push(stream: Stream, chunk: BitArray) {
   let bytes = stream.bytes + bit_array.byte_size(chunk)
   case stream.error, bytes {
-    "", n if n > 8_388_608 ->
+    "", n if n > max_bytes ->
       Stream(..stream, error: "Provider response too large")
     "", _ -> {
       let buffer = <<stream.remaining:bits, chunk:bits>>

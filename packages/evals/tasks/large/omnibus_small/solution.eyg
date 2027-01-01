@@ -1,0 +1,779 @@
+let {list, string} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    Error(_) -> { 0 }
+  }
+}
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    | (_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> {
+  match equal(text, "") {
+    True(_) -> { [] }
+    False(_) -> {
+      let {head, tail} = !string_split(text, "")
+      [head, ..tail]
+    }
+  }
+}
+let string_at = !fix((string_at, items, index) -> {
+  match !int_compare(index, 0) {
+    Lt(_) -> { "" }
+    | (_) -> {
+      match !list_pop(items) {
+        Error(_) -> { "" }
+        Ok({head, tail}) -> {
+          match equal(index, 0) {
+            True(_) -> { head }
+            False(_) -> { string_at(tail, !int_subtract(index, 1)) }
+          }
+        }
+      }
+    }
+  }
+})
+let int_at = !fix((int_at, items, index) -> {
+  match !int_compare(index, 0) {
+    Lt(_) -> { 0 }
+    | (_) -> {
+      match !list_pop(items) {
+        Error(_) -> { 0 }
+        Ok({head, tail}) -> {
+          match equal(index, 0) {
+            True(_) -> { head }
+            False(_) -> { int_at(tail, !int_subtract(index, 1)) }
+          }
+        }
+      }
+    }
+  }
+})
+let row_at = !fix((row_at, items, index) -> {
+  match !int_compare(index, 0) {
+    Lt(_) -> { [] }
+    | (_) -> {
+      match !list_pop(items) {
+        Error(_) -> { [] }
+        Ok({head, tail}) -> {
+          match equal(index, 0) {
+            True(_) -> { head }
+            False(_) -> { row_at(tail, !int_subtract(index, 1)) }
+          }
+        }
+      }
+    }
+  }
+})
+let index_of = !fix((index_of, items, target, i) -> {
+  match !list_pop(items) {
+    Error(_) -> { Error({}) }
+    Ok({head, tail}) -> {
+      match equal(head, target) {
+        True(_) -> { Ok(i) }
+        False(_) -> { index_of(tail, target, !int_add(i, 1)) }
+      }
+    }
+  }
+})
+let quote = match !string_from_binary(!binary_from_integers([34])) {
+  Ok(s) -> { s }
+  Error(_) -> { "" }
+}
+
+let alphabet_lower = characters("abcdefghijklmnopqrstuvwxyz")
+let alphabet_upper = characters("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+let digits = characters("0123456789")
+let hex_digits = characters("0123456789abcdef")
+let weekdays = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+
+let shift_index = (i) -> {
+  let j = !int_add(i, 7)
+  match !int_compare(j, 26) {
+    Lt(_) -> { j }
+    | (_) -> { !int_subtract(j, 26) }
+  }
+}
+let caesar_char = (c) -> {
+  match index_of(alphabet_lower, c, 0) {
+    Ok(i) -> { string_at(alphabet_lower, shift_index(i)) }
+    Error(_) -> {
+      match index_of(alphabet_upper, c, 0) {
+        Ok(i) -> { string_at(alphabet_upper, shift_index(i)) }
+        Error(_) -> { c }
+      }
+    }
+  }
+}
+let caesar = string.concat(list.map(characters("Hello, World! xyz"), (c) -> { caesar_char(c) }))
+
+let openings = ["(", "[", "{"]
+let closings = [")", "]", "}"]
+let is_open = (c) -> { list.contains(openings, c) }
+let is_close = (c) -> { list.contains(closings, c) }
+let expected_open = (c) -> {
+  match equal(c, ")") {
+    True(_) -> { "(" }
+    False(_) -> {
+      match equal(c, "]") {
+        True(_) -> { "[" }
+        False(_) -> { "{" }
+      }
+    }
+  }
+}
+let brackets_balanced = (text) -> {
+  match equal(text, "") {
+    True(_) -> { True({}) }
+    False(_) -> {
+      let step = !fix((step, chars, stack) -> {
+        match !list_pop(chars) {
+          Error(_) -> {
+            match !list_pop(stack) {
+              Error(_) -> { True({}) }
+              Ok(_) -> { False({}) }
+            }
+          }
+          Ok({head, tail}) -> {
+            match is_open(head) {
+              True(_) -> { step(tail, [head, ..stack]) }
+              False(_) -> {
+                match is_close(head) {
+                  True(_) -> {
+                    match !list_pop(stack) {
+                      Error(_) -> { False({}) }
+                      Ok({head: top, tail: rest}) -> {
+                        match equal(top, expected_open(head)) {
+                          True(_) -> { step(tail, rest) }
+                          False(_) -> { False({}) }
+                        }
+                      }
+                    }
+                  }
+                  False(_) -> { step(tail, stack) }
+                }
+              }
+            }
+          }
+        }
+      })
+      step(characters(text), [])
+    }
+  }
+}
+let balanced_brackets = list.map(["([]{})", "([)]", "((", "", "}{", "{[()()]}"], (s) -> { brackets_balanced(s) })
+
+let collatz_length = !fix((collatz_length, n) -> {
+  match equal(n, 1) {
+    True(_) -> { 1 }
+    False(_) -> {
+      match equal(modulo(n, 2), 0) {
+        True(_) -> {
+          let half = match !int_divide(n, 2) {
+            Ok(q) -> { q }
+            Error(_) -> { n }
+          }
+          !int_add(1, collatz_length(half))
+        }
+        False(_) -> { !int_add(1, collatz_length(!int_add(!int_multiply(n, 3), 1))) }
+      }
+    }
+  }
+})
+let collatz = !list_fold(range(1, 199), {start: 1, length: 1}, (n, best) -> {
+  let len = collatz_length(n)
+  match !int_compare(len, best.length) {
+    Gt(_) -> { {start: n, length: len} }
+    | (_) -> { best }
+  }
+})
+
+let is_prime = (n) -> {
+  match !int_compare(n, 2) {
+    Lt(_) -> { False({}) }
+    | (_) -> {
+      let check = !fix((check, d) -> {
+        match !int_compare(!int_multiply(d, d), n) {
+          Gt(_) -> { True({}) }
+          | (_) -> {
+            match equal(modulo(n, d), 0) {
+              True(_) -> { False({}) }
+              False(_) -> { check(!int_add(d, 1)) }
+            }
+          }
+        }
+      })
+      check(2)
+    }
+  }
+}
+let count_primes = !list_fold(range(2, 499), 0, (n, count) -> {
+  match is_prime(n) {
+    True(_) -> { !int_add(count, 1) }
+    False(_) -> { count }
+  }
+})
+
+let csv_parse = (text) -> {
+  let step = !fix((step, chars, current, fields, quoted) -> {
+    match !list_pop(chars) {
+      Error(_) -> { list.reverse([current, ..fields]) }
+      Ok({head, tail}) -> {
+        match quoted {
+          True(_) -> {
+            match equal(head, quote) {
+              True(_) -> {
+                match !list_pop(tail) {
+                  Error(_) -> { step(tail, !string_append(current, quote), fields, True({})) }
+                  Ok({head: next, tail: rest}) -> {
+                    match equal(next, quote) {
+                      True(_) -> { step(rest, !string_append(current, quote), fields, True({})) }
+                      False(_) -> { step(tail, current, fields, False({})) }
+                    }
+                  }
+                }
+              }
+              False(_) -> { step(tail, !string_append(current, head), fields, True({})) }
+            }
+          }
+          False(_) -> {
+            match equal(head, quote) {
+              True(_) -> { step(tail, current, fields, True({})) }
+              False(_) -> {
+                match equal(head, ",") {
+                  True(_) -> { step(tail, "", [current, ..fields], False({})) }
+                  False(_) -> { step(tail, !string_append(current, head), fields, False({})) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  step(characters(text), "", [], False({}))
+}
+let csv_raw = "7,QSmith, JohnQ,Qthe QQbigQQ oneQ,,end"
+let csv_line = csv_parse(!string_replace(csv_raw, "Q", quote))
+
+let zeller = (y, m, d) -> {
+  let adjusted = match !int_compare(m, 3) {
+    Lt(_) -> { {year: !int_subtract(y, 1), month: !int_add(m, 12)} }
+    | (_) -> { {year: y, month: m} }
+  }
+  let yy = adjusted.year
+  let mm = adjusted.month
+  let k = modulo(yy, 100)
+  let j = match !int_divide(yy, 100) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+  let term1 = d
+  let term2 = match !int_divide(!int_multiply(13, !int_add(mm, 1)), 5) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+  let term3 = k
+  let term4 = match !int_divide(k, 4) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+  let term5 = match !int_divide(j, 4) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+  let term6 = !int_multiply(5, j)
+  let total = !int_add(!int_add(!int_add(!int_add(!int_add(term1, term2), term3), term4), term5), term6)
+  modulo(total, 7)
+}
+let day_name = (h) -> { string_at(weekdays, h) }
+let day_of_week = list.map([
+  {y: 2000, m: 1, d: 1},
+  {y: 1969, m: 7, d: 20},
+  {y: 2024, m: 2, d: 29}
+], (date) -> { day_name(zeller(date.y, date.m, date.d)) })
+
+let roman_value = (c) -> {
+  match equal(c, "I") {
+    True(_) -> { 1 }
+    False(_) -> {
+      match equal(c, "V") {
+        True(_) -> { 5 }
+        False(_) -> {
+          match equal(c, "X") {
+            True(_) -> { 10 }
+            False(_) -> {
+              match equal(c, "L") {
+                True(_) -> { 50 }
+                False(_) -> {
+                  match equal(c, "C") {
+                    True(_) -> { 100 }
+                    False(_) -> {
+                      match equal(c, "D") {
+                        True(_) -> { 500 }
+                        False(_) -> { 1000 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+let roman_to_int = (text) -> {
+  let step = !fix((step, chars) -> {
+    match !list_pop(chars) {
+      Error(_) -> { 0 }
+      Ok({head, tail}) -> {
+        let v = roman_value(head)
+        match !list_pop(tail) {
+          Error(_) -> { v }
+          Ok({head: next, tail: rest}) -> {
+            let vn = roman_value(next)
+            match !int_compare(v, vn) {
+              Lt(_) -> { !int_add(step(rest), !int_subtract(vn, v)) }
+              | (_) -> { !int_add(step(tail), v) }
+            }
+          }
+        }
+      }
+    }
+  })
+  step(characters(text))
+}
+let from_roman = list.map(["MCMXCIV", "XLII", "CDXLIV", "MMXXVI"], (s) -> { roman_to_int(s) })
+
+let roman_values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+let roman_symbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+let roman_from_int = (n) -> {
+  let step = !fix((step, n, values, symbols) -> {
+    match !list_pop(values) {
+      Error(_) -> { "" }
+      Ok({head: v, tail: vs}) -> {
+        match !list_pop(symbols) {
+          Error(_) -> { "" }
+          Ok({head: s, tail: ss}) -> {
+            match !int_compare(n, v) {
+              Lt(_) -> { step(n, vs, ss) }
+              | (_) -> { !string_append(s, step(!int_subtract(n, v), values, symbols)) }
+            }
+          }
+        }
+      }
+    }
+  })
+  step(n, roman_values, roman_symbols)
+}
+let to_roman = list.map([1994, 3549, 444, 8], (n) -> { roman_from_int(n) })
+
+let to_hex = (n) -> {
+  match equal(n, 0) {
+    True(_) -> { "0" }
+    False(_) -> {
+      let step = !fix((step, n) -> {
+        match equal(n, 0) {
+          True(_) -> { "" }
+          False(_) -> {
+            let q = match !int_divide(n, 16) {
+              Ok(q) -> { q }
+              Error(_) -> { 0 }
+            }
+            let r = modulo(n, 16)
+            !string_append(step(q), string_at(hex_digits, r))
+          }
+        }
+      })
+      step(n)
+    }
+  }
+}
+let hexadecimal = list.map([48879, 255, 4096, 0], (n) -> { to_hex(n) })
+
+let users = [
+  {id: 1, name: "Ada"},
+  {id: 2, name: "Ben"},
+  {id: 3, name: "Cleo"}
+]
+let orders = [
+  {user: 3, amount: 250},
+  {user: 1, amount: 40},
+  {user: 3, amount: 15},
+  {user: 1, amount: 60}
+]
+let total_for = (id, order_list) -> {
+  !list_fold(order_list, 0, (order, total) -> {
+    match equal(order.user, id) {
+      True(_) -> { !int_add(total, order.amount) }
+      False(_) -> { total }
+    }
+  })
+}
+let inner_join = list.map(users, (user) -> {
+  {name: user.name, total: total_for(user.id, orders)}
+})
+
+let isqrt = (n) -> {
+  let search = !fix((search, low, high) -> {
+    match !int_compare(low, high) {
+      Lt(_) -> {
+        let mid = match !int_divide(!int_add(!int_add(low, high), 1), 2) {
+          Ok(q) -> { q }
+          Error(_) -> { low }
+        }
+        match !int_compare(!int_multiply(mid, mid), n) {
+          Gt(_) -> { search(low, !int_subtract(mid, 1)) }
+          | (_) -> { search(mid, high) }
+        }
+      }
+      | (_) -> { low }
+    }
+  })
+  search(0, 10000000)
+}
+let integer_sqrt = isqrt(90000000012345)
+
+let rle = (text) -> {
+  let chars = characters(text)
+  match !list_pop(chars) {
+    Error(_) -> { "" }
+    Ok({head: first, tail: rest}) -> {
+      let step = !fix((step, chars, current_char, count, out) -> {
+        match !list_pop(chars) {
+          Error(_) -> { !string_append(out, !string_append(!int_to_string(count), current_char)) }
+          Ok({head, tail}) -> {
+            match equal(head, current_char) {
+              True(_) -> { step(tail, current_char, !int_add(count, 1), out) }
+              False(_) -> {
+                let out2 = !string_append(out, !string_append(!int_to_string(count), current_char))
+                step(tail, head, 1, out2)
+              }
+            }
+          }
+        }
+      })
+      step(rest, first, 1, "")
+    }
+  }
+}
+let look_and_say = (n) -> {
+  let step = !fix((step, term, i) -> {
+    match !int_compare(i, n) {
+      Lt(_) -> { step(rle(term), !int_add(i, 1)) }
+      | (_) -> { term }
+    }
+  })
+  step("1", 1)
+}
+let look_and_say_8 = look_and_say(8)
+let run_length = rle("aaabccddddde")
+
+let char_digit = (c) -> {
+  match index_of(digits, c, 0) {
+    Ok(i) -> { i }
+    Error(_) -> { 0 }
+  }
+}
+let luhn_valid = (text) -> {
+  let step = !fix((step, chars, pos, total) -> {
+    match !list_pop(chars) {
+      Error(_) -> {
+        match equal(modulo(total, 10), 0) {
+          True(_) -> { True({}) }
+          False(_) -> { False({}) }
+        }
+      }
+      Ok({head, tail}) -> {
+        let d = char_digit(head)
+        let add = match equal(modulo(pos, 2), 1) {
+          True(_) -> {
+            let doubled = !int_multiply(d, 2)
+            match !int_compare(doubled, 9) {
+              Gt(_) -> { !int_subtract(doubled, 9) }
+              | (_) -> { doubled }
+            }
+          }
+          False(_) -> { d }
+        }
+        step(tail, !int_add(pos, 1), !int_add(total, add))
+      }
+    }
+  })
+  step(list.reverse(characters(text)), 0, 0)
+}
+let luhn = list.map(["4539148803436467", "8273123273520569", "79927398713", "0"], (s) -> { luhn_valid(s) })
+
+let dot = !fix((dot, row, col) -> {
+  match !list_pop(row) {
+    Error(_) -> { 0 }
+    Ok({head: r, tail: rs}) -> {
+      match !list_pop(col) {
+        Error(_) -> { 0 }
+        Ok({head: c, tail: cs}) -> {
+          !int_add(!int_multiply(r, c), dot(rs, cs))
+        }
+      }
+    }
+  }
+})
+let transpose = (matrix) -> {
+  match !list_pop(matrix) {
+    Error(_) -> { [] }
+    Ok({head: first, tail: _}) -> {
+      let cols = list.length(first)
+      list.map(range(0, !int_subtract(cols, 1)), (j) -> {
+        list.map(matrix, (row) -> { int_at(row, j) })
+      })
+    }
+  }
+}
+let matrix_multiply = (a, b) -> {
+  let bt = transpose(b)
+  list.map(a, (row) -> {
+    list.map(bt, (col) -> { dot(row, col) })
+  })
+}
+let matrix_product = matrix_multiply([[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10], [11, 12]])
+let transpose_result = transpose([[1, 2, 3], [4, 5, 6]])
+
+let max_subarray = (items) -> {
+  match !list_pop(items) {
+    Error(_) -> { 0 }
+    Ok({head: first, tail: rest}) -> {
+      let result = !list_fold(rest, {best: first, current: first}, (x, state) -> {
+        let new_current = match !int_compare(state.current, 0) {
+          Gt(_) -> { !int_add(state.current, x) }
+          | (_) -> { x }
+        }
+        let new_best = match !int_compare(new_current, state.best) {
+          Gt(_) -> { new_current }
+          | (_) -> { state.best }
+        }
+        {best: new_best, current: new_current}
+      })
+      result.best
+    }
+  }
+}
+let max_subarray_result = max_subarray([-2, 1, -3, 4, -1, 2, 1, -5, 4, 3, -9, 6])
+
+let mod_pow = !fix((mod_pow, base, exp, mod) -> {
+  match equal(exp, 0) {
+    True(_) -> { 1 }
+    False(_) -> {
+      match equal(modulo(exp, 2), 0) {
+        True(_) -> {
+          let half = match !int_divide(exp, 2) {
+            Ok(q) -> { q }
+            Error(_) -> { 0 }
+          }
+          let h = mod_pow(base, half, mod)
+          modulo(!int_multiply(h, h), mod)
+        }
+        False(_) -> {
+          modulo(!int_multiply(base, mod_pow(base, !int_subtract(exp, 1), mod)), mod)
+        }
+      }
+    }
+  }
+})
+let mod_pow_result = mod_pow(7, 222, 1000003)
+
+let next_pascal_row = (row) -> {
+  let n = list.length(row)
+  list.map(range(0, n), (j) -> {
+    match equal(j, 0) {
+      True(_) -> { 1 }
+      False(_) -> {
+        match equal(j, n) {
+          True(_) -> { 1 }
+          False(_) -> { !int_add(int_at(row, !int_subtract(j, 1)), int_at(row, j)) }
+        }
+      }
+    }
+  })
+}
+let pascal_row = (n) -> {
+  let step = !fix((step, current, i) -> {
+    match !int_compare(i, n) {
+      Lt(_) -> { step(next_pascal_row(current), !int_add(i, 1)) }
+      | (_) -> { current }
+    }
+  })
+  step([1], 0)
+}
+let pascal_row_12 = pascal_row(12)
+
+let popcount = (n) -> {
+  let step = !fix((step, n, count) -> {
+    match equal(n, 0) {
+      True(_) -> { count }
+      False(_) -> {
+        let r = modulo(n, 2)
+        let q = match !int_divide(n, 2) {
+          Ok(q) -> { q }
+          Error(_) -> { 0 }
+        }
+        step(q, !int_add(count, r))
+      }
+    }
+  })
+  step(n, 0)
+}
+let popcount_result = list.map([0, 1, 255, 1023, 1000000], (n) -> { popcount(n) })
+
+let spiral = (matrix) -> {
+  let rows = list.length(matrix)
+  let first_row = row_at(matrix, 0)
+  let cols = list.length(first_row)
+  let go = !fix((go, top, bottom, left, right, dir, out) -> {
+    match !int_compare(top, bottom) {
+      Gt(_) -> { out }
+      | (_) -> {
+        match !int_compare(left, right) {
+          Gt(_) -> { out }
+          | (_) -> {
+            match dir {
+              Right(_) -> {
+                let row = row_at(matrix, top)
+                let segment = list.map(range(left, right), (c) -> { int_at(row, c) })
+                go(!int_add(top, 1), bottom, left, right, Down({}), list.append(out, segment))
+              }
+              Down(_) -> {
+                let segment = list.map(range(top, bottom), (r) -> { int_at(row_at(matrix, r), right) })
+                go(top, bottom, left, !int_subtract(right, 1), Left({}), list.append(out, segment))
+              }
+              Left(_) -> {
+                let row = row_at(matrix, bottom)
+                let count = !int_add(!int_subtract(right, left), 1)
+                let segment = list.map(range(0, !int_subtract(count, 1)), (i) -> { int_at(row, !int_subtract(right, i)) })
+                go(top, !int_subtract(bottom, 1), left, right, Up({}), list.append(out, segment))
+              }
+              Up(_) -> {
+                let count = !int_add(!int_subtract(bottom, top), 1)
+                let segment = list.map(range(0, !int_subtract(count, 1)), (i) -> { int_at(row_at(matrix, !int_subtract(bottom, i)), left) })
+                go(top, bottom, !int_add(left, 1), right, Right({}), list.append(out, segment))
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  go(0, !int_subtract(rows, 1), 0, !int_subtract(cols, 1), Right({}), [])
+}
+let spiral_result = spiral([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16]])
+
+let title_word = (word) -> {
+  match !list_pop(characters(word)) {
+    Error(_) -> { "" }
+    Ok({head: first, tail: rest}) -> {
+      let first_upper = !string_uppercase(first)
+      let rest_lower = !string_lowercase(string.concat(rest))
+      !string_append(first_upper, rest_lower)
+    }
+  }
+}
+let title_case = string.join(list.map(split("the qUICK brown foX jumps", " "), (w) -> { title_word(w) }), " ")
+
+let count_triangles = (perimeter) -> {
+  !list_fold(range(1, !int_subtract(perimeter, 2)), 0, (a, total) -> {
+    !list_fold(range(a, !int_subtract(perimeter, !int_add(a, 1))), total, (b, t) -> {
+      let c = !int_subtract(perimeter, !int_add(a, b))
+      match !int_compare(c, b) {
+        Lt(_) -> { t }
+        | (_) -> {
+          match equal(!int_add(!int_multiply(a, a), !int_multiply(b, b)), !int_multiply(c, c)) {
+            True(_) -> { !int_add(t, 1) }
+            False(_) -> { t }
+          }
+        }
+      }
+    })
+  })
+}
+let triangles = count_triangles(120)
+
+let clean_text = (text) -> {
+  let lower = !string_lowercase(text)
+  let t1 = !string_replace(lower, ".", " ")
+  let t2 = !string_replace(t1, ",", " ")
+  let t3 = !string_replace(t2, "!", " ")
+  let t4 = !string_replace(t3, "?", " ")
+  let t5 = !string_replace(t4, ";", " ")
+  let t6 = !string_replace(t5, ":", " ")
+  let t7 = !string_replace(t6, "'", " ")
+  !string_replace(t7, quote, " ")
+}
+let non_empty = (w) -> {
+  match equal(w, "") {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let update_word = !fix((update_word, freqs, word) -> {
+  match !list_pop(freqs) {
+    Error(_) -> { [{word: word, count: 1}] }
+    Ok({head: entry, tail: rest}) -> {
+      match equal(entry.word, word) {
+        True(_) -> { [{word: entry.word, count: !int_add(entry.count, 1)}, ..rest] }
+        False(_) -> { [entry, ..update_word(rest, word)] }
+      }
+    }
+  }
+})
+let word_text = "The cat sat on the mat. The dog, seeing the cat, sat by the door!"
+let cleaned_text = clean_text(word_text)
+let word_list = list.filter(non_empty, split(cleaned_text, " "))
+let word_freqs = !list_fold(word_list, [], (word, current) -> { update_word(current, word) })
+let word_frequency = !list_fold(word_freqs, {word: "", count: 0}, (entry, best) -> {
+  match !int_compare(entry.count, best.count) {
+    Gt(_) -> { entry }
+    | (_) -> { best }
+  }
+})
+
+{
+  caesar: caesar,
+  balanced_brackets: balanced_brackets,
+  collatz: collatz,
+  count_primes: count_primes,
+  csv_line: csv_line,
+  day_of_week: day_of_week,
+  from_roman: from_roman,
+  to_roman: to_roman,
+  hexadecimal: hexadecimal,
+  inner_join: inner_join,
+  integer_sqrt: integer_sqrt,
+  look_and_say: look_and_say_8,
+  luhn: luhn,
+  matrix_multiply: matrix_product,
+  max_subarray: max_subarray_result,
+  mod_pow: mod_pow_result,
+  pascal_row: pascal_row_12,
+  popcount: popcount_result,
+  run_length: run_length,
+  spiral: spiral_result,
+  title_case: title_case,
+  transpose: transpose_result,
+  triangles: triangles,
+  word_frequency: word_frequency
+}

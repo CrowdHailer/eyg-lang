@@ -1,0 +1,155 @@
+let {list} = @standard
+let {parse_bytes, decode, encode} = @json
+
+let headers = [
+  {key: "authorization", value: "Bearer dnsimple_a_evaltoken"},
+  {key: "accept", value: "application/json"},
+  {key: "content-type", value: "application/json"}
+]
+
+let request = (method, path, query, body) -> {
+  let req = {method, scheme: HTTPS({}), host: "api.dnsimple.com", port: None({}), path, query, headers, body: !string_to_binary(body)}
+  match perform Fetch(req) {
+    Ok({body: reply}) -> { Ok({body: reply}) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+let account_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  {id}
+})
+
+let whoami_data_decoder = decode.object((fields) -> {
+  let account = decode.field("account", account_decoder, fields)
+  {account}
+})
+
+let whoami_decoder = decode.object((fields) -> {
+  let data = decode.field("data", whoami_data_decoder, fields)
+  {data}
+})
+
+let account_id = match request(GET({}), "/v2/whoami", None({}), "") {
+  Ok({body}) -> {
+    match parse_bytes(body, whoami_decoder) {
+      Ok({data}) -> { data.account.id }
+      Error(_) -> { 0 }
+    }
+  }
+  Error(_) -> { 0 }
+}
+
+let zone_decoder = decode.object((fields) -> {
+  let name = decode.field("name", decode.string, fields)
+  {name}
+})
+
+let pagination_decoder = decode.object((fields) -> {
+  let total_pages = decode.field("total_pages", decode.integer, fields)
+  {total_pages}
+})
+
+let zones_page_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(zone_decoder), fields)
+  let pagination = decode.field("pagination", pagination_decoder, fields)
+  {data, pagination}
+})
+
+let zones_page = (page) -> {
+  let path = !string_append("/v2/", !string_append(!int_to_string(account_id), "/zones"))
+  let query_text = !string_append("sort=name:asc&page=", !string_append(!int_to_string(page), "&per_page=100"))
+  match request(GET({}), path, Some(query_text), "") {
+    Ok({body}) -> {
+      match parse_bytes(body, zones_page_decoder) {
+        Ok({data, pagination}) -> { {items: data, total_pages: pagination.total_pages} }
+        Error(_) -> { {items: [], total_pages: 0} }
+      }
+    }
+    Error(_) -> { {items: [], total_pages: 0} }
+  }
+}
+
+let all_zones = !fix((collect, page, acc) -> {
+  let result = zones_page(page)
+  let more = list.append(acc, result.items)
+  match !int_compare(page, result.total_pages) {
+    Lt(_) -> { collect(!int_add(page, 1), more) }
+    | (_) -> { more }
+  }
+})
+
+let zones = all_zones(1, [])
+
+let record_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  {id}
+})
+
+let record_list_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(record_decoder), fields)
+  {data}
+})
+
+let created_decoder = decode.object((fields) -> {
+  let data = decode.field("data", record_decoder, fields)
+  {data}
+})
+
+let zone_records_path = (zone_name) -> {
+  !string_append("/v2/", !string_append(!int_to_string(account_id), !string_append("/zones/", !string_append(zone_name, "/records"))))
+}
+
+let has_dmarc = (zone_name) -> {
+  match request(GET({}), zone_records_path(zone_name), Some("name=_dmarc&type=TXT&page=1&per_page=100"), "") {
+    Ok({body}) -> {
+      match parse_bytes(body, record_list_decoder) {
+        Ok({data}) -> {
+          match !list_pop(data) {
+            Ok(_) -> { True({}) }
+            Error(_) -> { False({}) }
+          }
+        }
+        Error(_) -> { False({}) }
+      }
+    }
+    Error(_) -> { False({}) }
+  }
+}
+
+let create_dmarc = (zone_name) -> {
+  let content = !string_append("v=DMARC1; p=none; rua=mailto:postmaster@", zone_name)
+  let body = encode.object([
+    encode.field("name", encode.string("_dmarc")),
+    encode.field("type", encode.string("TXT")),
+    encode.field("content", encode.string(content)),
+    encode.field("ttl", encode.integer(3600))
+  ])
+  match request(POST({}), zone_records_path(zone_name), None({}), body) {
+    Ok({body: reply}) -> {
+      match parse_bytes(reply, created_decoder) {
+        Ok({data}) -> { {zone: zone_name, id: data.id} }
+        Error(_) -> { {zone: zone_name, id: 0} }
+      }
+    }
+    Error(_) -> { {zone: zone_name, id: 0} }
+  }
+}
+
+let process = !fix((process, remaining, changed) -> {
+  match !list_pop(remaining) {
+    Error(_) -> { list.reverse(changed) }
+    Ok({head, tail}) -> {
+      let zone_name = head.name
+      match has_dmarc(zone_name) {
+        True(_) -> { process(tail, changed) }
+        False(_) -> {
+          let created = create_dmarc(zone_name)
+          process(tail, [created, ..changed])
+        }
+      }
+    }
+  }
+})
+
+process(zones, [])
