@@ -1,11 +1,12 @@
 //// The CLI runs as the user (None) unless a named role has been adopted.
 
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/cli/check
 import eyg/cli/internal/config
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
+import eyg/sdk/check
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -20,10 +21,7 @@ import touch_grass/policy
 import touch_grass/role
 import touch_grass/source
 
-pub type Role =
-  role.Role(computer.Effect, source.Location)
-
-pub fn name(role: Option(Role)) -> String {
+pub fn name(role: Option(runtime.Role)) -> String {
   case role {
     None -> "user"
     Some(role) -> role.name
@@ -49,7 +47,7 @@ pub fn load(
   directory: String,
   name: String,
   state: execute.State,
-) -> system.Effect(Result(Option(Role), String)) {
+) -> system.Effect(Result(Option(runtime.Role), String)) {
   case name {
     "user" -> system.Done(Ok(None))
     _ -> {

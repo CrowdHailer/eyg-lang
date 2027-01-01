@@ -2,7 +2,6 @@ import etui/backend
 import etui/style
 import etui/widgets/input
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/cli/runtime
 import eyg/cli/tui/files
 import eyg/cli/tui/references
 import eyg/hub/cache
@@ -11,6 +10,7 @@ import eyg/interpreter/break
 import eyg/interpreter/state as istate
 import eyg/interpreter/value
 import eyg/ir/tree as ir
+import eyg/sdk/runtime
 import gleam/bit_array
 import gleam/dict
 import gleam/int

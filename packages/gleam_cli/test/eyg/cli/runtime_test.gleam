@@ -1,8 +1,8 @@
 import eyg/cli/helpers
-import eyg/cli/runtime
 import eyg/cli/tui/code
 import eyg/cli/tui/helpers as h
 import eyg/interpreter/evaluation
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string

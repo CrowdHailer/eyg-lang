@@ -4,9 +4,9 @@
 //// Each completion is streamed, the reply so far is shown while the llm writes it.
 
 import eyg/cli/internal/roles
-import eyg/cli/runtime
 import eyg/cli/tui/code
 import eyg/cli/tui/settings
+import eyg/sdk/runtime
 import gleam/bool as gleam_bool
 import gleam/dict.{type Dict}
 import gleam/http/request

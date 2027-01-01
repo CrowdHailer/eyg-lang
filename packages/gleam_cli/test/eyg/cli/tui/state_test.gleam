@@ -1,12 +1,12 @@
 import eyg/analysis/type_/isomorphic as t
 import eyg/cli/helpers
 import eyg/cli/internal/roles
-import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/app
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{Some}
 import loam/sandbox

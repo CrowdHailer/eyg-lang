@@ -1,7 +1,7 @@
-import eyg/cli/runtime
 import eyg/interpreter/cast
 import eyg/interpreter/state
 import eyg/ir/tree as ir
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{None, Some}
 import loam/execute

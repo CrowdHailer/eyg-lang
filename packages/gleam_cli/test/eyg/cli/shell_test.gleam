@@ -1,10 +1,10 @@
 import eyg/cli/helpers
-import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/hub/cache
 import eyg/interpreter/value as v
 import eyg/ir/dag_json
 import eyg/parser
+import eyg/sdk/runtime
 import gleam/dict
 import gleam/http/response
 import gleam/list

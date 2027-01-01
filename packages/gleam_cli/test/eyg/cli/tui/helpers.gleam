@@ -3,7 +3,6 @@ import etui/buffer as etui_buffer
 import etui/geometry
 import etui/span
 import eyg/cli/helpers
-import eyg/cli/runtime
 import eyg/cli/tui/app
 import eyg/cli/tui/code
 import eyg/cli/tui/settings
@@ -16,6 +15,7 @@ import eyg/interpreter/state as istate
 import eyg/parser/lexer
 import eyg/parser/parser
 import eyg/parser/token
+import eyg/sdk/runtime
 import gleam/int
 import gleam/list
 import gleam/option.{None}

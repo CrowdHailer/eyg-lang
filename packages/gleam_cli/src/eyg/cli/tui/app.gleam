@@ -4,13 +4,13 @@
 import etui/backend
 import eyg/cli/internal/providers
 import eyg/cli/internal/roles
-import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/code
 import eyg/cli/tui/connect
 import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/hub/cache
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -55,7 +55,7 @@ pub type Screen {
 pub type Event {
   Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
-  RoleLoaded(Int, Result(Option(roles.Role), String))
+  RoleLoaded(Int, Result(Option(runtime.Role), String))
   CacheUpdated(cache.ActionCompleted)
   ShellTask(state.Message)
   AgentTask(agent.Message)

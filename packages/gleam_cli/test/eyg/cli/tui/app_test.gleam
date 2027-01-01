@@ -3,7 +3,6 @@ import etui/geometry
 import eyg/cli/helpers
 import eyg/cli/internal/providers
 import eyg/cli/internal/roles
-import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
 import eyg/cli/tui/code
@@ -17,6 +16,7 @@ import eyg/interpreter/evaluation
 import eyg/interpreter/value
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
+import eyg/sdk/runtime
 import gleam/bit_array
 import gleam/dict
 import gleam/http/request

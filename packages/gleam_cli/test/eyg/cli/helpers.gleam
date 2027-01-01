@@ -1,13 +1,13 @@
 import eyg/cli/internal/client
 import eyg/cli/internal/config
 import eyg/cli/internal/roles
-import eyg/cli/runtime
 import eyg/hub/cache
 import eyg/hub/schema
 import eyg/ir/car
 import eyg/ir/cid
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
+import eyg/sdk/runtime
 import gleam/bit_array
 import gleam/crypto
 import gleam/http

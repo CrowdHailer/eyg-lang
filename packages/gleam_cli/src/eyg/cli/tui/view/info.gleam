@@ -9,6 +9,7 @@ import eyg/hub/cache
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
 import eyg/ir/tree
+import eyg/sdk/runtime
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -16,7 +17,7 @@ import morph/buffer
 import morph/projection
 import touch_grass/role
 
-pub fn role_span(active: option.Option(roles.Role)) {
+pub fn role_span(active: option.Option(runtime.Role)) {
   let colour = case active {
     None -> role.Yellow
     option.Some(role) -> role.colour

@@ -1,0 +1,31 @@
+name = "eyg_sdk"
+version = "0.1.0"
+target = "javascript"
+
+description = "Parse, check and run EYG programs and agents from a host program."
+licences = ["Apache-2.0"]
+repository = { type = "github", user = "crowdhailer", repo = "eyg-lang", path = "packages/gleam_sdk", tag_prefix = "gleam_sdk-" }
+links = [{ title = "Website", href = "https://eyg.run" }]
+
+[dependencies]
+gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+eyg_analysis = ">= 2.0.0 and < 4.0.0"
+eyg_hub = { path = "../gleam_hub" }
+eyg_interpreter = ">= 9.2.0 and < 10.0.0"
+eyg_ir = ">= 3.0.0 and < 4.0.0"
+eyg_parser = ">= 0.6.0 and < 1.0.0"
+filepath = ">= 1.1.2 and < 2.0.0"
+gleam_http = ">= 4.3.0 and < 5.0.0"
+gleam_json = ">= 3.1.0 and < 4.0.0"
+loam = { path = "../loam" }
+midas = ">= 3.0.0 and < 4.0.0"
+ogre = ">= 1.1.0 and < 2.0.0"
+overlay = { path = "../overlay" }
+overlay_llm = { path = "../overlay_llm" }
+touch_grass = { path = "../touch_grass" }
+
+[dev_dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"
+
+[javascript]
+runtime = "bun"

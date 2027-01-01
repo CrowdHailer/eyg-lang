@@ -17,6 +17,7 @@ eyg_hub = { path = "../gleam_hub" }
 eyg_interpreter = ">= 9.2.0 and < 10.0.0"
 eyg_ir = ">= 3.0.0 and < 4.0.0"
 eyg_parser = ">= 0.6.0 and < 1.0.0"
+eyg_sdk = { path = "../gleam_sdk" }
 filepath = ">= 1.1.2 and < 2.0.0"
 glam = ">= 2.0.0 and < 3.0.0"
 gleam_crypto = ">= 1.5.1 and < 2.0.0"

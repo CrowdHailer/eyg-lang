@@ -1,4 +1,4 @@
-import eyg/cli/runtime
+import eyg/sdk/runtime
 import loam/execute
 import loam/source as source_io
 import loam/system

@@ -4,7 +4,6 @@
 //// The code has no standard input and ends when it exits, rather than the TUI.
 
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/cli/runtime
 import eyg/cli/tui/references
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
@@ -12,6 +11,7 @@ import eyg/interpreter/expression
 import eyg/interpreter/state as interpreter
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
+import eyg/sdk/runtime
 import gleam/dict
 import gleam/int
 import gleam/list

@@ -2,13 +2,13 @@ import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/isomorphic as t
-import eyg/cli/runtime
 import eyg/hub/cache
 import eyg/interpreter/break
 import eyg/interpreter/simple_debug
 import eyg/ir/tree
 import eyg/parser
 import eyg/parser/parser.{UnexpectEnd} as _
+import eyg/sdk/runtime
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string

@@ -9,7 +9,6 @@ import eyg/cli/internal/roles
 import eyg/cli/parse
 import eyg/cli/publish
 import eyg/cli/run
-import eyg/cli/runtime
 import eyg/cli/script
 import eyg/cli/share
 import eyg/cli/shell
@@ -17,6 +16,7 @@ import eyg/cli/signatory
 import eyg/cli/tui
 import eyg/cli/version
 import eyg/hub/cache
+import eyg/sdk/runtime
 import gleam/javascript/promise
 import gleam/javascript/promisex
 import gleam/result

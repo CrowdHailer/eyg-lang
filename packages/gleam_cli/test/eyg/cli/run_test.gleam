@@ -1,7 +1,7 @@
 import birdie
 import eyg/cli/helpers
 import eyg/cli/run
-import eyg/cli/runtime
+import eyg/sdk/runtime
 import gleam/javascript/promise
 import loam/system
 import simplifile

@@ -2,13 +2,13 @@ import etui/backend
 import etui/buffer
 import etui/geometry
 import etui/input
-import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
 import eyg/cli/tui/settings
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
+import eyg/sdk/runtime
 import gleam/bool
 import gleam/io
 import gleam/javascript/promise

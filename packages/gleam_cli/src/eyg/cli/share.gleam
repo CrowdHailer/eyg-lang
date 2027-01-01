@@ -1,10 +1,10 @@
-import eyg/cli/check
 import eyg/cli/internal/client
 import eyg/cli/internal/config
 import eyg/hub/cache
 import eyg/ir/cid
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
+import eyg/sdk/check
 import filepath
 import gleam/crypto
 import gleam/dict

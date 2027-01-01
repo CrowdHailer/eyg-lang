@@ -1,27 +1,30 @@
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/cli/check
-import eyg/cli/internal/roles
 import eyg/interpreter/block
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
+import eyg/sdk/check
 import gleam/option.{type Option, None, Some}
 import loam/execute
 import loam/system
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
+import touch_grass/role
 import touch_grass/source
 
-/// Common context for any code running in the CLI
+pub type Role =
+  role.Role(computer.Effect, source.Location)
+
+/// Common context for any code running on a computer.
 /// Adopting a role has the same effect for all shell and agent commands
 /// 
 /// The runtime only really depends on the policy not role,
 /// however it is useful for presenting the policy to keep the role.
 pub type Context {
-  Context(cwd: String, role: Option(roles.Role))
+  Context(cwd: String, role: Option(Role))
 }
 
-/// Run a block with the CLI's effect handlers and return its scope and cache.
+/// Run a block with the computer's effect handlers and return its scope and cache.
 pub fn block(source, scope, context: Context, state: execute.State) {
   let work = block.execute(source, scope) |> evaluation.await
   case context.role {
