@@ -237,13 +237,27 @@ pub fn drive(
       use #(reply, acc) <- system.then(handler(label, input, location, acc))
       drive(resume(reply), session, handler, acc)
     }
+    Referenced(..) -> {
+      use #(progress, session) <- system.then(load_reference(progress, session))
+      drive(progress, session, handler, acc)
+    }
+  }
+}
+
+/// Load the module if the program is waiting for one.
+pub fn load_reference(
+  progress: Progress,
+  session: Session,
+) -> system.Effect(#(Progress, Session)) {
+  case progress {
+    Finished(_) | Performed(..) -> system.Done(#(progress, session))
     Referenced(reference:, location:, resume:) -> {
-      use #(reply, references) <- system.then(execute.lookup(
+      use #(reply, references) <- system.map(execute.lookup(
         reference,
         location.origin,
         session.references,
       ))
-      drive(resume(reply), Session(..session, references:), handler, acc)
+      #(resume(reply), Session(..session, references:))
     }
   }
 }

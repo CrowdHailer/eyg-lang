@@ -20,6 +20,7 @@ pub type Args {
   Check(input: source.Input)
   Compile(input: source.Input)
   Parse(input: source.Input)
+  Rpc(role: RoleSource)
   Share(input: source.Input)
   Fetch(cid: String)
   SignatoryInitial(name: String)
@@ -54,6 +55,13 @@ pub fn parse(args) {
     ["run", ..rest] -> {
       use role, rest <- with_role("run", rest)
       required("run" <> role_flags, rest, Run(_, role))
+    }
+    ["rpc", ..rest] -> {
+      use role, rest <- with_role("rpc", rest)
+      case rest {
+        [] -> Rpc(role)
+        _ -> usage("rpc" <> role_flags)
+      }
     }
     ["script", ..rest] -> with_role("script", rest, script)
     ["eval", ..rest] -> required("eval", rest, Eval)
@@ -183,6 +191,8 @@ commands:
   parse -, --stdin       parse EYG source read from stdin and write JSON to stdout
   parse -c, --code <code>parse inline EYG source and write JSON to stdout
   parse #<mod>, @<pkg>   parse a module or package and write JSON to stdout
+  rpc [options]          check and run EYG for another program, using JSON-RPC
+                         messages on stdin and stdout
   share <file>           share EYG source from file
   share -, --stdin       share EYG source read from stdin
   share -c, --code <code>share inline EYG source

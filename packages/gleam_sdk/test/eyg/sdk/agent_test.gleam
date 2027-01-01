@@ -105,7 +105,8 @@ pub fn run_an_agent_in_a_sandbox_test() {
       },
       #([], replies),
     )
-  let work = agent.run(agent.start(config(), [], "time?"), execute, [])
+  let work =
+    agent.run(agent.start(config(), [], "time?"), system.fetch, execute, [])
   let assert #(
     sandbox.Returned(#(agent.Stopped(messages, _, None), results)),
     sandbox,

@@ -113,21 +113,24 @@ pub fn read(
   #(final.completion, final.usage)
 }
 
-/// Run an agent where completions and code use the same system.
+/// Run an agent to the end.
+/// Use `system.fetch` to get completions from the provider.
 pub fn run(
   turn: Turn,
+  complete: fn(Request(BitArray)) ->
+    system.Effect(Result(Response(BitArray), effect.FetchError)),
   execute: fn(String, s) -> system.Effect(#(String, s)),
   acc: s,
 ) -> system.Effect(#(Turn, s)) {
   case turn {
     Stopped(..) -> system.Done(#(turn, acc))
     Complete(request:, reply:) -> {
-      use response <- system.then(system.fetch(request))
-      run(reply(response), execute, acc)
+      use response <- system.then(complete(request))
+      run(reply(response), complete, execute, acc)
     }
     Execute(code:, reply:) -> {
       use #(text, acc) <- system.then(execute(code, acc))
-      run(reply(text), execute, acc)
+      run(reply(text), complete, execute, acc)
     }
   }
 }

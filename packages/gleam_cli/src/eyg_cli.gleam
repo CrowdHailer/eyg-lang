@@ -8,6 +8,7 @@ import eyg/cli/internal/config
 import eyg/cli/internal/roles
 import eyg/cli/parse
 import eyg/cli/publish
+import eyg/cli/rpc
 import eyg/cli/run
 import eyg/cli/script
 import eyg/cli/share
@@ -80,6 +81,10 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
     args.Run(input:, role:) -> {
       use context, state <- with_runtime(config, role, cache.empty())
       run.execute(input, context, state) |> system.run()
+    }
+    args.Rpc(role:) -> {
+      use context, state <- with_runtime(config, role, cache.empty())
+      rpc.execute(context, state)
     }
     args.Script(input:, arguments:, role:) -> {
       use context, state <- with_runtime(config, role, cache.empty())

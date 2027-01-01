@@ -1,0 +1,17 @@
+[project]
+name = "eyg"
+version = "0.1.0"
+description = "Check and run EYG programs from Python."
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.urls]
+Homepage = "https://eyg.run"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

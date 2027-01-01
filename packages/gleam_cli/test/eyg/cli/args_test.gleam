@@ -153,3 +153,10 @@ pub fn malformed_signatory_commands_are_not_scripts_test() {
   assert args.parse(["script", "signatory", "list"])
     == args.Script(source.File("signatory"), ["list"], user)
 }
+
+pub fn rpc_test() {
+  assert args.Rpc(args.user) == args.parse(["rpc"])
+  assert args.Rpc(args.PolicyFile("p.eyg"))
+    == args.parse(["rpc", "--policy", "p.eyg"])
+  let assert args.InvalidArguments(_) = args.parse(["rpc", "a.eyg"])
+}
