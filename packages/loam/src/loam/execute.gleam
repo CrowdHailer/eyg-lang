@@ -9,6 +9,7 @@ import eyg/interpreter/state
 import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import eyg/parser/location
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -52,7 +53,7 @@ pub fn effectful(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, allow_effects: True)
+  drive(return, state, resume_interpreter, [], allow_effects: True)
 }
 
 /// Resolve references but reject unhandled program effects.
@@ -61,13 +62,14 @@ pub fn pure(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, allow_effects: False)
+  drive(return, state, resume_interpreter, [], allow_effects: False)
 }
 
 fn drive(
   return: evaluation.Evaluation(a, b, source.Location),
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
+  imports: List(String),
   allow_effects allow_effects: Bool,
 ) -> system.Effect(#(a, State)) {
   case return {
@@ -91,10 +93,11 @@ fn drive(
               system.Done(#(resume(Error(#(reason, meta, env, k))), state))
           }
         break.UndefinedReference(reference) -> {
-          use #(result, state) <- system.map(lookup(
+          use #(result, state) <- system.map(lookup_in(
             reference,
             meta.origin,
             state,
+            imports,
           ))
           case result {
             Ok(value) -> #(
@@ -110,7 +113,7 @@ fn drive(
 
         _ -> system.Done(#(resume(Error(#(reason, meta, env, k))), state))
       })
-      drive(outcome, state, resume_interpreter, allow_effects:)
+      drive(outcome, state, resume_interpreter, imports, allow_effects:)
     }
   }
 }
@@ -180,13 +183,17 @@ pub fn lookup(
   origin: source.Origin,
   state: State,
 ) -> system.Effect(#(Result(Value, Reason), State)) {
+  lookup_in(reference, origin, state, [])
+}
+
+fn lookup_in(reference, origin, state, imports) {
   case reference {
     ir.Content(cid) -> take_value(lookup_reference(cid, state))
     ir.Package(package) -> take_value(lookup_package(package, state))
     ir.Version(package, version) ->
       take_value(lookup_version(package, version, state))
     ir.Pinned(release) -> take_value(lookup_pinned(release, state))
-    ir.Relative(location:) -> lookup_relative(location, origin, state)
+    ir.Relative(location:) -> lookup_relative(location, origin, state, imports)
   }
 }
 
@@ -289,17 +296,22 @@ fn lookup_relative(
   location: String,
   origin: source.Origin,
   state: State,
+  imports: List(String),
 ) -> system.Effect(#(Result(Value, Reason), State)) {
   use resolved <- system.then(source_io.resolve_filepath(origin, location))
   case resolved {
     Ok(path) -> {
+      use <- bool.lazy_guard(list.contains(imports, path), fn() {
+        system.Done(#(Error(abort("circular import: " <> path)), state))
+      })
       use code <- system.then(system.read_file(path))
       case parse_module(code, path, location) {
         Ok(source) -> {
+          let imports = [path, ..imports]
           let work =
             expression.execute(source, [])
             |> evaluation.await
-            |> pure(state, expression.resume)
+            |> drive(state, expression.resume, imports, allow_effects: False)
           use #(result, state) <- system.map(work)
           #(result.map_error(result, fn(debug) { debug.0 }), state)
         }

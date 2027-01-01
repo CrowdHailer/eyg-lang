@@ -11,9 +11,28 @@ import gleam/dict
 import gleam/list
 import loam/execute
 import loam/sandbox
+import loam/system
 import multiformats/cid/v1
 import ogre/origin
 import touch_grass/source
+
+pub fn circular_imports_stop_before_rereading_an_active_file_test() {
+  let assert Ok(node) = source.parse("import \"/a.eyg\"", source.Inline)
+  let state = execute.State(origin.https("eyg.test"), cache.empty())
+  let assert system.ReadFile("/a.eyg", read_a) =
+    expression.execute(node, [])
+    |> evaluation.await
+    |> execute.pure(state, expression.resume)
+  let assert system.ReadFile("/lib/b.eyg", read_b) =
+    read_a(Ok("import \"lib/b.eyg\""))
+  use outcome <- list.each([
+    read_a(Ok("import \"./a.eyg\"")),
+    read_b(Ok("import \"../a.eyg\"")),
+  ])
+  let assert system.Done(#(Error(#(reason, _, _, _)), _)) = outcome
+  assert reason
+    == break.UnhandledEffect("Abort", v.String("circular import: /a.eyg"))
+}
 
 pub fn pure_blocks_resolve_imports_but_reject_output_test() {
   let code = "let text = import \"./text.eyg\" perform StandardOut(text)"
