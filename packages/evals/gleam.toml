@@ -10,6 +10,7 @@ links = [{ title = "Website", href = "https://eyg.run" }]
 [dependencies]
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
 argv = ">= 1.0.2 and < 2.0.0"
+eyg_analysis = ">= 2.0.0 and < 4.0.0"
 eyg_interpreter = ">= 9.2.0 and < 10.0.0"
 eyg_ir = ">= 3.0.0 and < 4.0.0"
 eyg_sdk = { path = "../gleam_sdk" }

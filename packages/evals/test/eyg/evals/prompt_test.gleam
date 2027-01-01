@@ -1,3 +1,4 @@
+import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/evals/prompt
 import eyg/evals/workspace
 import eyg/sdk
@@ -25,4 +26,10 @@ pub fn every_example_in_the_shipped_prompt_is_correct_test() {
       Nil
     }
   }
+}
+
+pub fn the_list_of_builtins_is_complete_test() {
+  let assert system.Done(Ok(text)) = prompt.load(prompt.shipped)
+  use #(name, _type) <- list.each(infer.builtins())
+  assert string.contains(text, "!" <> name) as name
 }

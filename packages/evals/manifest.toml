@@ -60,6 +60,7 @@ packages = [
 
 [requirements]
 argv = { version = ">= 1.0.2 and < 2.0.0" }
+eyg_analysis = { version = ">= 2.0.0 and < 4.0.0" }
 eyg_interpreter = { version = ">= 9.2.0 and < 10.0.0" }
 eyg_ir = { version = ">= 3.0.0 and < 4.0.0" }
 eyg_sdk = { path = "../gleam_sdk" }

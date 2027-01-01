@@ -114,6 +114,7 @@ This is the complete list of builtins, there are no others.
 ```
 !equal(a, a) -> True({}) | False({})
 !fix((self, argument) -> { ... })        makes a recursive function, a plain let can not call itself
+!never(Never) -> any type                for the reply of an effect that does not return, `!never(perform Exit(1))`
 !int_add !int_subtract !int_multiply (Integer, Integer) -> Integer
 !int_divide(Integer, Integer) -> Ok(Integer) | Error({})    drops the remainder, Error when dividing by 0
 !int_compare(Integer, Integer) -> Lt({}) | Eq({}) | Gt({})
