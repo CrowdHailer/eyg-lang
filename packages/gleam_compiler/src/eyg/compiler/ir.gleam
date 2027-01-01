@@ -5,26 +5,26 @@ import gleam/string
 
 // Needs unique variables
 pub fn unnest(node) {
+  let #(lets, exp) = lift(node, [])
+  use exp, #(x, v, m) <- list.fold(lets, exp)
+  #(ir.Let(x, v, exp), m)
+}
+
+// Moves every let out of let values and call operands, in evaluation order.
+// The lets are returned last first.
+fn lift(node, lets) {
   case node {
     #(ir.Let(x, v, t), m) -> {
-      let v = unnest(v)
-      let t = unnest(t)
-      case v {
-        #(ir.Let(y, v, i), m1) -> #(ir.Let(y, v, #(ir.Let(x, i, t), m)), m1)
-        v -> #(ir.Let(x, v, t), m)
-      }
+      let #(lets, v) = lift(v, lets)
+      lift(t, [#(x, v, m), ..lets])
     }
-    #(ir.Lambda(x, b), m) -> {
-      #(ir.Lambda(x, unnest(b)), m)
-    }
+    #(ir.Lambda(x, b), m) -> #(lets, #(ir.Lambda(x, unnest(b)), m))
     #(ir.Apply(f, a), m) -> {
-      case unnest(f), unnest(a) {
-        #(ir.Let(x, v, t), ml), a -> #(ir.Let(x, v, #(ir.Apply(t, a), m)), ml)
-        f, #(ir.Let(x, v, t), ml) -> #(ir.Let(x, v, #(ir.Apply(f, t), m)), ml)
-        f, a -> #(ir.Apply(f, a), m)
-      }
+      let #(lets, f) = lift(f, lets)
+      let #(lets, a) = lift(a, lets)
+      #(lets, #(ir.Apply(f, a), m))
     }
-    n -> n
+    n -> #(lets, n)
   }
 }
 
@@ -80,7 +80,7 @@ fn do_k(node, safe, i) {
   case node {
     #(ir.Let(x, v, t), m) -> {
       let #(v, i) = do_k(v, True, i)
-      let #(t, i) = do_k(t, True, i)
+      let #(t, i) = do_k(t, safe, i)
       #(#(ir.Let(x, v, t), m), i)
     }
     #(ir.Lambda(x, b), m) -> {

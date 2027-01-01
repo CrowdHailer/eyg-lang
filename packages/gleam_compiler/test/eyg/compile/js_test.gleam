@@ -332,3 +332,43 @@ pub fn builtin_semantics_regressions_test() {
   test_eval("!int_parse(\" 12\")", tagged("Error", unit()))
   test_eval("!list_fold([1, 2, 3], 0, !int_subtract)", dynamic.int(2))
 }
+
+pub fn effects_in_both_arguments_test() {
+  test_eval("!int_add(perform Ask({}), perform Ask({}))", dynamic.int(20))
+}
+
+pub fn nested_let_in_argument_test() {
+  test_eval("!int_add(let a = 1 let b = 2 a, 3)", dynamic.int(4))
+}
+
+// Each position an expression can take, with the value it gives when the
+// expression gives n.
+fn positions() {
+  [
+    #(fn(e) { "let x =\n" <> e <> "\nx" }, fn(n) { n }),
+    #(fn(e) { "let y = 1\n" <> e }, fn(n) { n }),
+    #(fn(e) { "!int_add(" <> e <> ", " <> e <> ")" }, fn(n) { n + n }),
+    #(fn(e) { "!list_fold([" <> e <> ", " <> e <> "], 0, !int_add)" }, fn(n) {
+      n + n
+    }),
+    #(fn(e) { "{a: " <> e <> ", b: " <> e <> "}.b" }, fn(n) { n }),
+    #(
+      fn(e) { "match Ok(" <> e <> ") { Ok(n) -> { n } | (_) -> { 0 } }" },
+      fn(n) { n },
+    ),
+  ]
+}
+
+pub fn expressions_in_every_position_test() {
+  // Ask is answered with 10 by js.basic
+  use #(expression, value) <- list.each([
+    #("let a = 1\nlet b = 2\nb", 2),
+    #("perform Ask({})", 10),
+  ])
+  use #(outer, outer_value) <- list.each(positions())
+  use #(inner, inner_value) <- list.each(positions())
+  test_eval(
+    outer(inner(expression)),
+    dynamic.int(outer_value(inner_value(value))),
+  )
+}
