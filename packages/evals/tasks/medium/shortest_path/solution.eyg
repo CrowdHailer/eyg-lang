@@ -1,0 +1,150 @@
+let {list} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let nonempty = (text) -> {
+  match !int_compare(!string_length(text), 0) {
+    Gt(_) -> { True({}) }
+    Eq(_) -> { False({}) }
+    Lt(_) -> { False({}) }
+  }
+}
+
+let parse_line = (line) -> {
+  let no_cr = !string_replace(line, "\r", "")
+  let clean = !string_replace(no_cr, "\t", " ")
+  let fields = list.filter(nonempty, split(clean, " "))
+  match !list_pop(fields) {
+    Error(_) -> { Error({}) }
+    Ok({head: a, tail: rest1}) -> {
+      match !list_pop(rest1) {
+        Error(_) -> { Error({}) }
+        Ok({head: b, tail: rest2}) -> {
+          match !list_pop(rest2) {
+            Error(_) -> { Error({}) }
+            Ok({head: weight_text, tail: rest3}) -> {
+              match !int_parse(weight_text) {
+                Ok(weight) -> { Ok({a: a, b: b, w: weight}) }
+                Error(_) -> { Error({}) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let read_text = (path) -> {
+  match perform ReadFile({path: path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let content = read_text("graph.txt")
+let lines = split(content, "\n")
+let parsed = list.map(lines, parse_line)
+let edges = list.fold(parsed, [], (item, acc) -> {
+  match item {
+    Ok(edge) -> { [edge, ..acc] }
+    Error(_) -> { acc }
+  }
+})
+
+let add_node = (nodes, node) -> {
+  match list.contains(nodes, node) {
+    True(_) -> { nodes }
+    False(_) -> { [node, ..nodes] }
+  }
+}
+
+let nodes = list.fold(edges, [], (edge, acc) -> {
+  let with_a = add_node(acc, edge.a)
+  add_node(with_a, edge.b)
+})
+
+let total = list.fold(edges, 0, (edge, sum) -> {
+  !int_add(sum, edge.w)
+})
+let inf = !int_add(total, 1)
+
+let get_entry = (state, node, fallback) -> {
+  list.fold(state, fallback, (entry, acc) -> {
+    match !equal(entry.node, node) {
+      True(_) -> { entry }
+      False(_) -> { acc }
+    }
+  })
+}
+
+let set_entry = (state, node, new_dist, new_prev) -> {
+  list.map(state, (entry) -> {
+    match !equal(entry.node, node) {
+      True(_) -> { {node: entry.node, dist: new_dist, prev: new_prev} }
+      False(_) -> { entry }
+    }
+  })
+}
+
+let initial_state = list.map(nodes, (node) -> {
+  match !equal(node, "A") {
+    True(_) -> { {node: node, dist: 0, prev: ""} }
+    False(_) -> { {node: node, dist: inf, prev: ""} }
+  }
+})
+
+let relax_one = (state, from_node, to_node, weight) -> {
+  let from_entry = get_entry(state, from_node, {node: from_node, dist: inf, prev: ""})
+  let to_entry = get_entry(state, to_node, {node: to_node, dist: inf, prev: ""})
+  let candidate = !int_add(from_entry.dist, weight)
+  match !int_compare(candidate, to_entry.dist) {
+    Lt(_) -> { set_entry(state, to_node, candidate, from_node) }
+    Eq(_) -> { state }
+    Gt(_) -> { state }
+  }
+}
+
+let relax_pass = (state, edge_list) -> {
+  list.fold(edge_list, state, (edge, current) -> {
+    let after_ab = relax_one(current, edge.a, edge.b, edge.w)
+    relax_one(after_ab, edge.b, edge.a, edge.w)
+  })
+}
+
+let passes = list.length(nodes)
+let iterate = !fix((iterate, count, state) -> {
+  match !int_compare(count, 0) {
+    Gt(_) -> { iterate(!int_subtract(count, 1), relax_pass(state, edges)) }
+    Eq(_) -> { state }
+    Lt(_) -> { state }
+  }
+})
+let final_state = iterate(passes, initial_state)
+
+let target_entry = get_entry(final_state, "G", {node: "G", dist: inf, prev: ""})
+
+let build_path = !fix((build_path, state, node, acc, steps) -> {
+  match !int_compare(steps, 0) {
+    Gt(_) -> {
+      let entry = get_entry(state, node, {node: node, dist: inf, prev: ""})
+      match !equal(entry.prev, "") {
+        True(_) -> { [node, ..acc] }
+        False(_) -> { build_path(state, entry.prev, [node, ..acc], !int_subtract(steps, 1)) }
+      }
+    }
+    Eq(_) -> { [node, ..acc] }
+    Lt(_) -> { [node, ..acc] }
+  }
+})
+
+let path = build_path(final_state, "G", [], !int_add(list.length(nodes), 1))
+{distance: target_entry.dist, path: path}

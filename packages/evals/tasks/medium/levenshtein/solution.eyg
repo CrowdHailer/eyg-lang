@@ -1,0 +1,77 @@
+let {list} = @standard
+
+let min2 = (x, y) -> {
+  match !int_compare(x, y) {
+    Lt(_) -> { x }
+    Eq(_) -> { x }
+    Gt(_) -> { y }
+  }
+}
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+    Eq(_) -> { [last] }
+    Gt(_) -> { [] }
+  }
+})
+
+let characters = (text) -> {
+  match !equal(text, "") {
+    True(_) -> { [] }
+    False(_) -> {
+      let {head, tail} = !string_split(text, "")
+      [head, ..tail]
+    }
+  }
+}
+
+let get_head = (items) -> {
+  match !list_pop(items) {
+    Ok(popped) -> { popped.head }
+    Error(_) -> { 0 }
+  }
+}
+
+let get_tail = (items) -> {
+  match !list_pop(items) {
+    Ok(popped) -> { popped.tail }
+    Error(_) -> { [] }
+  }
+}
+
+let compute_row = (prev, ca, b) -> {
+  let start = !int_add(get_head(prev), 1)
+  let state = !list_fold(b, {prev_rest: prev, curr_rev: [start]}, (cb, st) -> {
+    let pj = get_head(st.prev_rest)
+    let prev_tail = get_tail(st.prev_rest)
+    let pj1 = get_head(prev_tail)
+    let new_j = get_head(st.curr_rev)
+    let cost = match !equal(ca, cb) {
+      True(_) -> { 0 }
+      False(_) -> { 1 }
+    }
+    let del = !int_add(pj1, 1)
+    let ins = !int_add(new_j, 1)
+    let sub = !int_add(pj, cost)
+    let new_val = min2(min2(del, ins), sub)
+    {prev_rest: prev_tail, curr_rev: [new_val, ..st.curr_rev]}
+  })
+  list.reverse(state.curr_rev)
+}
+
+let last = (items) -> {
+  !list_fold(items, 0, (item, state) -> { item })
+}
+
+let distance = (a_text, b_text) -> {
+  let a = characters(a_text)
+  let b = characters(b_text)
+  let initial = range(0, list.length(b))
+  let final_row = !list_fold(a, initial, (ca, prev) -> { compute_row(prev, ca, b) })
+  last(final_row)
+}
+
+let pairs = [{a: "kitten", b: "sitting"}, {a: "flaw", b: "lawn"}, {a: "", b: "abc"}, {a: "intention", b: "execution"}]
+
+list.map(pairs, (p) -> { distance(p.a, p.b) })

@@ -1,0 +1,100 @@
+let {list, boolean} = @standard
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let words = (text) -> {
+  list.filter((word) -> { not(!equal(word, "")) }, split(text, " "))
+}
+
+let compare_text = (a, b) -> {
+  !binary_compare(!string_to_binary(a), !string_to_binary(b))
+}
+
+let parse_line = (line) -> {
+  match !string_split_once(line, ":") {
+    Ok({pre, post}) -> {
+      let name_words = words(pre)
+      match !list_pop(name_words) {
+        Ok({head, tail}) -> { {name: head, deps: words(post)} }
+        Error(_) -> { {name: "", deps: []} }
+      }
+    }
+    Error(_) -> {
+      let ws = words(line)
+      match !list_pop(ws) {
+        Ok({head, tail}) -> { {name: head, deps: tail} }
+        Error(_) -> { {name: "", deps: []} }
+      }
+    }
+  }
+}
+
+let clean_text = (text) -> {
+  let no_cr = !string_replace(text, "\r", "")
+  !string_replace(no_cr, "\t", " ")
+}
+
+let text = match perform ReadFile({path: "tasks.txt", offset: 0, limit: 1000000}) {
+  Ok(bytes) -> {
+    match !string_from_binary(bytes) {
+      Ok(value) -> { value }
+      Error(_) -> { "" }
+    }
+  }
+  Error(_) -> { "" }
+}
+
+let raw_lines = split(clean_text(text), "\n")
+let lines = list.filter((line) -> { not(!equal(line, "")) }, raw_lines)
+let parsed = list.map(lines, (line) -> { parse_line(line) })
+let tasks = list.filter((task) -> { not(!equal(task.name, "")) }, parsed)
+
+let all_deps_done = (deps, done) -> {
+  !list_fold(deps, True({}), (dep, acc) -> {
+    boolean.and(acc, list.contains(done, dep))
+  })
+}
+
+let sort_tasks = (tasks) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare_text(item.name, head.name) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(tasks), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let topo = !fix((topo, done, order) -> {
+  let pending = list.filter((task) -> { not(list.contains(done, task.name)) }, tasks)
+  match !list_pop(pending) {
+    Error(_) -> { order }
+    Ok(_) -> {
+      let ready = list.filter((task) -> { all_deps_done(task.deps, done) }, pending)
+      let sorted = sort_tasks(ready)
+      match !list_pop(sorted) {
+        Error(_) -> { order }
+        Ok({head, tail}) -> {
+          topo([head.name, ..done], list.append(order, [head.name]))
+        }
+      }
+    }
+  }
+})
+
+topo([], [])

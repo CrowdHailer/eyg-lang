@@ -1,0 +1,45 @@
+let {list} = @standard
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+    Eq(_) -> { [last] }
+    Gt(_) -> { [] }
+  }
+})
+
+let conflict = !fix((conflict, col, placed, offset) -> {
+  match !list_pop(placed) {
+    Error(_) -> { False({}) }
+    Ok({head, tail}) -> {
+      match !equal(head, col) {
+        True(_) -> { True({}) }
+        False(_) -> {
+          match !equal(!int_absolute(!int_subtract(col, head)), offset) {
+            True(_) -> { True({}) }
+            False(_) -> { conflict(col, tail, !int_add(offset, 1)) }
+          }
+        }
+      }
+    }
+  }
+})
+
+let solve = !fix((solve, row, placed) -> {
+  match !int_compare(row, 5) {
+    Eq(_) -> { [list.reverse(placed)] }
+    Lt(_) -> {
+      let cols = range(0, 4)
+      list.flat_map(cols, (col) -> {
+        match conflict(col, placed, 1) {
+          True(_) -> { [] }
+          False(_) -> { solve(!int_add(row, 1), [col, ..placed]) }
+        }
+      })
+    }
+    Gt(_) -> { [] }
+  }
+})
+
+let solutions = solve(0, [])
+list.length(solutions)

@@ -1,0 +1,70 @@
+let {list, keylist} = @standard
+
+let read_text = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let trim_cr = (line) -> {
+  match !string_ends_with(line, "\r") {
+    True(_) -> {
+      match !string_split_once(line, "\r") {
+        Ok({pre, post}) -> { pre }
+        Error(_) -> { line }
+      }
+    }
+    False(_) -> { line }
+  }
+}
+
+let parse_values = (text) -> {
+  let {head, tail} = !string_split(text, "\n")
+  let lines = [head, ..tail]
+  list.fold(lines, [], (raw, acc) -> {
+    let line = trim_cr(raw)
+    match !equal(line, "") {
+      True(_) -> { acc }
+      False(_) -> {
+        match !string_split_once(line, "=") {
+          Ok({pre, post}) -> { [{key: pre, value: post}, ..acc] }
+          Error(_) -> { acc }
+        }
+      }
+    }
+  })
+}
+
+let replace = !fix((replace, text, values) -> {
+  match !string_split_once(text, "{{") {
+    Error(_) -> { text }
+    Ok({pre, post}) -> {
+      match !string_split_once(post, "}}") {
+        Error(_) -> { text }
+        Ok({pre: name, post: rest}) -> {
+          let replacement = match keylist.find(values, name) {
+            Ok(value) -> { value }
+            Error(_) -> { !string_append("{{", !string_append(name, "}}")) }
+          }
+          let prefix = !string_append(pre, replacement)
+          !string_append(prefix, replace(rest, values))
+        }
+      }
+    }
+  }
+})
+
+let main = (_) -> {
+  let values_text = read_text("values.txt")
+  let letter = read_text("letter.txt")
+  let values = parse_values(values_text)
+  replace(letter, values)
+}
+
+main({})

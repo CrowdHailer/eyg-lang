@@ -1,0 +1,235 @@
+let {list} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let non_empty = (text) -> {
+  match !equal(text, "") {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let words = (line) -> {
+  let no_cr = !string_replace(line, "\r", "")
+  let clean = !string_replace(no_cr, "\t", " ")
+  list.filter(non_empty, split(clean, " "))
+}
+
+let read_file = (path) -> {
+  match perform ReadFile({path: path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let find_account = !fix((find_account, accounts, name, index) -> {
+  match !list_pop(accounts) {
+    Error(_) -> { Error({}) }
+    Ok({head, tail}) -> {
+      match !equal(head.name, name) {
+        True(_) -> { Ok({index: index, balance: head.balance}) }
+        False(_) -> { find_account(tail, name, !int_add(index, 1)) }
+      }
+    }
+  }
+})
+
+let update_balance = !fix((update_balance, accounts, target, new_balance, index) -> {
+  match !list_pop(accounts) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match !int_compare(index, target) {
+        Eq(_) -> {
+          let updated = {name: head.name, balance: new_balance}
+          [updated, ..tail]
+        }
+        Lt(_) -> {
+          [head, ..update_balance(tail, target, new_balance, !int_add(index, 1))]
+        }
+        Gt(_) -> {
+          [head, ..update_balance(tail, target, new_balance, !int_add(index, 1))]
+        }
+      }
+    }
+  }
+})
+
+let add_rejected = (state) -> {
+  {accounts: state.accounts, rejected: !int_add(state.rejected, 1)}
+}
+
+let succeed = (state, accounts) -> {
+  {accounts: accounts, rejected: state.rejected}
+}
+
+let parse_name_amount = (rest) -> {
+  match !list_pop(rest) {
+    Error(_) -> { Error({}) }
+    Ok({head: name, tail: after_name}) -> {
+      match !list_pop(after_name) {
+        Error(_) -> { Error({}) }
+        Ok({head: amount_text, tail: ignored}) -> {
+          match !int_parse(amount_text) {
+            Ok(amount) -> {
+              match !int_compare(amount, 0) {
+                Lt(_) -> { Error({}) }
+                Eq(_) -> { Ok({name: name, amount: amount}) }
+                Gt(_) -> { Ok({name: name, amount: amount}) }
+              }
+            }
+            Error(_) -> { Error({}) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let parse_transfer = (rest) -> {
+  match !list_pop(rest) {
+    Error(_) -> { Error({}) }
+    Ok({head: source, tail: after_source}) -> {
+      match !list_pop(after_source) {
+        Error(_) -> { Error({}) }
+        Ok({head: target, tail: after_target}) -> {
+          match !list_pop(after_target) {
+            Error(_) -> { Error({}) }
+            Ok({head: amount_text, tail: ignored}) -> {
+              match !int_parse(amount_text) {
+                Ok(amount) -> {
+                  match !int_compare(amount, 0) {
+                    Lt(_) -> { Error({}) }
+                    Eq(_) -> { Ok({source: source, target: target, amount: amount}) }
+                    Gt(_) -> { Ok({source: source, target: target, amount: amount}) }
+                  }
+                }
+                Error(_) -> { Error({}) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let process = (tokens, state) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { state }
+    Ok({head: command, tail: rest}) -> {
+      match !equal(command, "open") {
+        True(_) -> {
+          match parse_name_amount(rest) {
+            Error(_) -> { add_rejected(state) }
+            Ok({name, amount}) -> {
+              match find_account(state.accounts, name, 0) {
+                Error(_) -> {
+                  let new_accounts = list.append(state.accounts, [{name: name, balance: amount}])
+                  succeed(state, new_accounts)
+                }
+                Ok(_) -> { add_rejected(state) }
+              }
+            }
+          }
+        }
+        False(_) -> {
+          match !equal(command, "deposit") {
+            True(_) -> {
+              match parse_name_amount(rest) {
+                Error(_) -> { add_rejected(state) }
+                Ok({name, amount}) -> {
+                  match find_account(state.accounts, name, 0) {
+                    Error(_) -> { add_rejected(state) }
+                    Ok({index, balance}) -> {
+                      let new_balance = !int_add(balance, amount)
+                      succeed(state, update_balance(state.accounts, index, new_balance, 0))
+                    }
+                  }
+                }
+              }
+            }
+            False(_) -> {
+              match !equal(command, "withdraw") {
+                True(_) -> {
+                  match parse_name_amount(rest) {
+                    Error(_) -> { add_rejected(state) }
+                    Ok({name, amount}) -> {
+                      match find_account(state.accounts, name, 0) {
+                        Error(_) -> { add_rejected(state) }
+                        Ok({index, balance}) -> {
+                          match !int_compare(balance, amount) {
+                            Lt(_) -> { add_rejected(state) }
+                            Eq(_) -> {
+                              succeed(state, update_balance(state.accounts, index, !int_subtract(balance, amount), 0))
+                            }
+                            Gt(_) -> {
+                              succeed(state, update_balance(state.accounts, index, !int_subtract(balance, amount), 0))
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                False(_) -> {
+                  match !equal(command, "transfer") {
+                    True(_) -> {
+                      match parse_transfer(rest) {
+                        Error(_) -> { add_rejected(state) }
+                        Ok({source, target, amount}) -> {
+                          match !equal(source, target) {
+                            True(_) -> { add_rejected(state) }
+                            False(_) -> {
+                              match find_account(state.accounts, source, 0) {
+                                Error(_) -> { add_rejected(state) }
+                                Ok({index: source_index, balance: source_balance}) -> {
+                                  match find_account(state.accounts, target, 0) {
+                                    Error(_) -> { add_rejected(state) }
+                                    Ok({index: target_index, balance: target_balance}) -> {
+                                      match !int_compare(source_balance, amount) {
+                                        Lt(_) -> { add_rejected(state) }
+                                        Eq(_) -> {
+                                          let after_withdraw = update_balance(state.accounts, source_index, !int_subtract(source_balance, amount), 0)
+                                          let after_deposit = update_balance(after_withdraw, target_index, !int_add(target_balance, amount), 0)
+                                          succeed(state, after_deposit)
+                                        }
+                                        Gt(_) -> {
+                                          let after_withdraw = update_balance(state.accounts, source_index, !int_subtract(source_balance, amount), 0)
+                                          let after_deposit = update_balance(after_withdraw, target_index, !int_add(target_balance, amount), 0)
+                                          succeed(state, after_deposit)
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    False(_) -> { add_rejected(state) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let text = read_file("transactions.txt")
+let lines = split(text, "\n")
+let commands = list.map(lines, words)
+let final = !list_fold(commands, {accounts: [], rejected: 0}, process)
+{accounts: final.accounts, rejected: final.rejected}

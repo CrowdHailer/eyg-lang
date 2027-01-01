@@ -1,0 +1,97 @@
+let read_text = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let add_sale = !fix((add_sale, sales, region, revenue) -> {
+  match !list_pop(sales) {
+    Error(_) -> { [{region, revenue}] }
+    Ok(pair) -> {
+      let {head, tail} = pair
+      match !equal(head.region, region) {
+        True(_) -> {
+          [{region: head.region, revenue: !int_add(head.revenue, revenue)}, ..tail]
+        }
+        False(_) -> {
+          [head, ..add_sale(tail, region, revenue)]
+        }
+      }
+    }
+  }
+})
+
+let insert_sale = !fix((insert_sale, sorted, sale) -> {
+  match !list_pop(sorted) {
+    Error(_) -> { [sale] }
+    Ok(pair) -> {
+      let {head, tail} = pair
+      match !int_compare(head.revenue, sale.revenue) {
+        Lt(_) -> { [sale, ..sorted] }
+        Gt(_) -> { [head, ..insert_sale(tail, sale)] }
+        Eq(_) -> { [head, ..insert_sale(tail, sale)] }
+      }
+    }
+  }
+})
+
+let parse_line = (line) -> {
+  let split1 = !string_split(line, ",")
+  let rest1 = split1.tail
+  match !list_pop(rest1) {
+    Ok(region_pair) -> {
+      let region = region_pair.head
+      let rest2 = region_pair.tail
+      match !list_pop(rest2) {
+        Ok(item_pair) -> {
+          let rest3 = item_pair.tail
+          match !list_pop(rest3) {
+            Ok(quantity_pair) -> {
+              let quantity_text = !string_replace(quantity_pair.head, " ", "")
+              let rest4 = quantity_pair.tail
+              match !list_pop(rest4) {
+                Ok(price_pair) -> {
+                  let price_text = !string_replace(price_pair.head, " ", "")
+                  match !int_parse(quantity_text) {
+                    Ok(quantity) -> {
+                      match !int_parse(price_text) {
+                        Ok(price) -> { Ok({region, revenue: !int_multiply(quantity, price)}) }
+                        Error(_) -> { Error({}) }
+                      }
+                    }
+                    Error(_) -> { Error({}) }
+                  }
+                }
+                Error(_) -> { Error({}) }
+              }
+            }
+            Error(_) -> { Error({}) }
+          }
+        }
+        Error(_) -> { Error({}) }
+      }
+    }
+    Error(_) -> { Error({}) }
+  }
+}
+
+let process_line = (line, sales) -> {
+  match parse_line(line) {
+    Ok(sale) -> { add_sale(sales, sale.region, sale.revenue) }
+    Error(_) -> { sales }
+  }
+}
+
+let text = read_text("sales.csv")
+let clean_text = !string_replace(text, "\r", "")
+let split_lines = !string_split(clean_text, "\n")
+let lines = [split_lines.head, ..split_lines.tail]
+let sales = !list_fold(lines, [], process_line)
+let sorted = !list_fold(sales, [], (sale, acc) -> { insert_sale(acc, sale) })
+sorted

@@ -1,0 +1,225 @@
+let {list} = @standard
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let and = (a, b) -> {
+  match a {
+    True(_) -> { b }
+    False(_) -> { False({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let characters = (text) -> { split(text, "") }
+
+let char_list_at = !fix((char_list_at, items, index) -> {
+  match !list_pop(items) {
+    Error(_) -> { Error({}) }
+    Ok({head, tail}) -> {
+      match !equal(index, 0) {
+        True(_) -> { Ok(head) }
+        False(_) -> { char_list_at(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let row_list_at = !fix((row_list_at, rows, index) -> {
+  match !list_pop(rows) {
+    Error(_) -> { Error({}) }
+    Ok({head, tail}) -> {
+      match !equal(index, 0) {
+        True(_) -> { Ok(head) }
+        False(_) -> { row_list_at(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let equal_position = (a, b) -> {
+  and(!equal(a.x, b.x), !equal(a.y, b.y))
+}
+
+let contains = !fix((contains, items, target) -> {
+  match !list_pop(items) {
+    Error(_) -> { False({}) }
+    Ok({head, tail}) -> {
+      match equal_position(head, target) {
+        True(_) -> { True({}) }
+        False(_) -> { contains(tail, target) }
+      }
+    }
+  }
+})
+
+let cell_at = (grid, x, y) -> {
+  match row_list_at(grid, y) {
+    Ok(row) -> {
+      match char_list_at(row, x) {
+        Ok(ch) -> { ch }
+        Error(_) -> { "#" }
+      }
+    }
+    Error(_) -> { "#" }
+  }
+}
+
+let text = match perform ReadFile({path: "maze.txt", offset: 0, limit: 100000000}) {
+  Ok(bytes) -> {
+    match !string_from_binary(bytes) {
+      Ok(text) -> { text }
+      Error(_) -> { "" }
+    }
+  }
+  Error(_) -> { "" }
+}
+
+let cleaned = !string_replace(text, "\r", "")
+let raw_lines = split(cleaned, "\n")
+let is_non_empty = (line) -> { not(!equal(line, "")) }
+let lines = list.filter(is_non_empty, raw_lines)
+let grid = list.map(lines, characters)
+
+let scan_line = !fix((scan_line, chars, x, y, start, goal) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {start, goal} }
+    Ok({head, tail}) -> {
+      let next_start = match !equal(head, "S") {
+        True(_) -> { Some({x, y}) }
+        False(_) -> { start }
+      }
+      let next_goal = match !equal(head, "E") {
+        True(_) -> { Some({x, y}) }
+        False(_) -> { goal }
+      }
+      scan_line(tail, !int_add(x, 1), y, next_start, next_goal)
+    }
+  }
+})
+
+let find_markers = !fix((find_markers, rows, y, start, goal) -> {
+  match !list_pop(rows) {
+    Error(_) -> { {start, goal} }
+    Ok({head, tail}) -> {
+      let found = scan_line(head, 0, y, start, goal)
+      find_markers(tail, !int_add(y, 1), found.start, found.goal)
+    }
+  }
+})
+
+let markers = find_markers(grid, 0, None({}), None({}))
+let get_position = (option) -> {
+  match option {
+    Some(position) -> { position }
+    None(_) -> { {x: 0, y: 0} }
+  }
+}
+let start = get_position(markers.start)
+let goal = get_position(markers.goal)
+
+let start_ok = match markers.start {
+  Some(_) -> { True({}) }
+  | (_) -> { False({}) }
+}
+let goal_ok = match markers.goal {
+  Some(_) -> { True({}) }
+  | (_) -> { False({}) }
+}
+
+let height = list.length(grid)
+let width = match !list_pop(grid) {
+  Error(_) -> { 0 }
+  Ok({head, tail}) -> { list.length(head) }
+}
+
+let is_open = (grid, x, y, width, height) -> {
+  let in_x = and(
+    match !int_compare(x, 0) {
+      Lt(_) -> { False({}) }
+      | (_) -> { True({}) }
+    },
+    match !int_compare(x, width) {
+      Lt(_) -> { True({}) }
+      | (_) -> { False({}) }
+    }
+  )
+  let in_y = and(
+    match !int_compare(y, 0) {
+      Lt(_) -> { False({}) }
+      | (_) -> { True({}) }
+    },
+    match !int_compare(y, height) {
+      Lt(_) -> { True({}) }
+      | (_) -> { False({}) }
+    }
+  )
+  match and(in_x, in_y) {
+    True(_) -> { not(!equal(cell_at(grid, x, y), "#")) }
+    False(_) -> { False({}) }
+  }
+}
+
+let minus_one = !int_subtract(0, 1)
+let offsets = [{dx: 1, dy: 0}, {dx: minus_one, dy: 0}, {dx: 0, dy: 1}, {dx: 0, dy: minus_one}]
+
+let add_offsets = !fix((add_offsets, remaining, position, grid, width, height, state) -> {
+  match !list_pop(remaining) {
+    Error(_) -> { state }
+    Ok({head, tail}) -> {
+      let nx = !int_add(position.x, head.dx)
+      let ny = !int_add(position.y, head.dy)
+      let candidate = {x: nx, y: ny}
+      let valid = match is_open(grid, nx, ny, width, height) {
+        True(_) -> {
+          match contains(state.visited, candidate) {
+            True(_) -> { False({}) }
+            False(_) -> { True({}) }
+          }
+        }
+        False(_) -> { False({}) }
+      }
+      let next_state = match valid {
+        True(_) -> {
+          {frontier: [candidate, ..state.frontier], visited: [candidate, ..state.visited]}
+        }
+        False(_) -> { state }
+      }
+      add_offsets(tail, position, grid, width, height, next_state)
+    }
+  }
+})
+
+let expand = (frontier, grid, width, height, visited) -> {
+  !list_fold(frontier, {frontier: [], visited}, (position, state) -> {
+    add_offsets(offsets, position, grid, width, height, state)
+  })
+}
+
+let bfs = !fix((bfs, frontier, visited, distance) -> {
+  match contains(frontier, goal) {
+    True(_) -> { distance }
+    False(_) -> {
+      match !list_pop(frontier) {
+        Error(_) -> { minus_one }
+        Ok(_) -> {
+          let next = expand(frontier, grid, width, height, visited)
+          bfs(next.frontier, next.visited, !int_add(distance, 1))
+        }
+      }
+    }
+  }
+})
+
+match and(start_ok, goal_ok) {
+  True(_) -> { bfs([start], [start], 0) }
+  False(_) -> { minus_one }
+}

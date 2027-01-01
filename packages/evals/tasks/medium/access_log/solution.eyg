@@ -1,0 +1,132 @@
+let {list} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let nth = !fix((nth, items, n) -> {
+  match !list_pop(items) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match !int_compare(n, 0) {
+        Eq(_) -> { head }
+        Gt(_) -> { nth(tail, !int_subtract(n, 1)) }
+        Lt(_) -> { "" }
+      }
+    }
+  }
+})
+
+let bump = !fix((bump, counts, path) -> {
+  match !list_pop(counts) {
+    Error(_) -> { [{path, count: 1}] }
+    Ok({head, tail}) -> {
+      match !equal(head.path, path) {
+        True(_) -> { [{count: !int_add(head.count, 1), ..head}, ..tail] }
+        False(_) -> {
+          let rest = bump(tail, path)
+          [head, ..rest]
+        }
+      }
+    }
+  }
+})
+
+let parse_line = (line) -> {
+  let quoted = split(line, "\"")
+  let request = nth(quoted, 1)
+  let request_parts = split(request, " ")
+  let path = nth(request_parts, 1)
+  let parts = split(line, " ")
+  let reversed = list.reverse(parts)
+  let size_text = nth(reversed, 0)
+  let status_text = nth(reversed, 1)
+  let status = match !int_parse(status_text) {
+    Ok(n) -> { n }
+    Error(_) -> { 0 }
+  }
+  let size = match !int_parse(size_text) {
+    Ok(n) -> { n }
+    Error(_) -> { 0 }
+  }
+  {path, status, size}
+}
+
+let add_record = (rec, state) -> {
+  let is_error = match !int_compare(rec.status, 400) {
+    Lt(_) -> { False({}) }
+    Eq(_) -> { True({}) }
+    Gt(_) -> { True({}) }
+  }
+  let errors = match is_error {
+    True(_) -> { !int_add(state.errors, 1) }
+    False(_) -> { state.errors }
+  }
+  {
+    requests: !int_add(state.requests, 1),
+    errors,
+    bytes: !int_add(state.bytes, rec.size),
+    counts: bump(state.counts, rec.path)
+  }
+}
+
+let better = (candidate, current) -> {
+  match !int_compare(candidate.count, current.count) {
+    Gt(_) -> { candidate }
+    Lt(_) -> { current }
+    Eq(_) -> {
+      match !binary_compare(!string_to_binary(candidate.path), !string_to_binary(current.path)) {
+        Lt(_) -> { candidate }
+        Eq(_) -> { candidate }
+        Gt(_) -> { current }
+      }
+    }
+  }
+}
+
+let read_all = !fix((read_all, offset, acc) -> {
+  match perform ReadFile({path: "access.log", offset, limit: 65536}) {
+    Ok(bytes) -> {
+      let size = !binary_size(bytes)
+      let next_acc = !binary_concat(acc, bytes)
+      match !int_compare(size, 65536) {
+        Lt(_) -> { next_acc }
+        Eq(_) -> { read_all(!int_add(offset, 65536), next_acc) }
+        Gt(_) -> { next_acc }
+      }
+    }
+    Error(_) -> { acc }
+  }
+})
+
+let binary = read_all(0, !string_to_binary(""))
+let text = match !string_from_binary(binary) {
+  Ok(t) -> { t }
+  Error(_) -> { "" }
+}
+
+let raw_lines = split(text, "\n")
+let cleaned = list.map(raw_lines, (l) -> { !string_replace(l, "\r", "") })
+let lines = list.filter((l) -> {
+  match !int_compare(!string_length(l), 0) {
+    Eq(_) -> { False({}) }
+    Gt(_) -> { True({}) }
+    Lt(_) -> { False({}) }
+  }
+}, cleaned)
+
+let records = list.map(lines, parse_line)
+
+let initial = {requests: 0, errors: 0, bytes: 0, counts: []}
+let state = !list_fold(records, initial, add_record)
+
+let busiest = match !list_pop(state.counts) {
+  Error(_) -> { "" }
+  Ok({head, tail}) -> {
+    let winner = !list_fold(tail, head, (c, best) -> { better(c, best) })
+    winner.path
+  }
+}
+
+{requests: state.requests, errors: state.errors, bytes: state.bytes, busiest}

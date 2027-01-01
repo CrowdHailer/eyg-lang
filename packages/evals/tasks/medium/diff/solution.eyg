@@ -1,0 +1,92 @@
+let {list} = @standard
+
+let max = (a, b) -> {
+  match !int_compare(a, b) {
+    Gt(_) -> { a }
+    | (_) -> { b }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let lines = (text) -> {
+  let raw = split(text, "\n")
+  let cleaned = list.map(raw, (line) -> { !string_replace(line, "\r", "") })
+  let reversed = list.reverse(cleaned)
+  match !list_pop(reversed) {
+    Error(_) -> { [] }
+    Ok(popped) -> {
+      let {head: last, tail: rest} = popped
+      match !equal(last, "") {
+        True(_) -> { list.reverse(rest) }
+        False(_) -> { cleaned }
+      }
+    }
+  }
+}
+
+let make_row = (old_line, new_lines, prev) -> {
+  match !list_pop(prev) {
+    Error(_) -> { [0] }
+    Ok(popped_prev) -> {
+      let {head: p0, tail: up} = popped_prev
+      let state = !list_fold(new_lines, {diag: prev, up: up, left: 0, acc: []}, (line, state) -> {
+        let {diag, up, left, acc} = state
+        match !list_pop(diag) {
+          Error(_) -> { state }
+          Ok(popped_diag) -> {
+            let {head: d, tail: rest_diag} = popped_diag
+            match !list_pop(up) {
+              Error(_) -> { state }
+              Ok(popped_up) -> {
+                let {head: u, tail: rest_up} = popped_up
+                let next_value = match !equal(old_line, line) {
+                  True(_) -> { !int_add(d, 1) }
+                  False(_) -> { max(u, left) }
+                }
+                {diag: rest_diag, up: rest_up, left: next_value, acc: [next_value, ..acc]}
+              }
+            }
+          }
+        }
+      })
+      [0, ..list.reverse(state.acc)]
+    }
+  }
+}
+
+let lcs_length = (old_lines, new_lines) -> {
+  let initial_row = !list_fold(new_lines, [0], (_, acc) -> { [0, ..acc] })
+  let final_row = !list_fold(old_lines, initial_row, (old_line, prev) -> { make_row(old_line, new_lines, prev) })
+  match !list_pop(list.reverse(final_row)) {
+    Ok(popped) -> {
+      let {head: kept, tail: rest} = popped
+      kept
+    }
+    Error(_) -> { 0 }
+  }
+}
+
+let read_text = (path) -> {
+  match perform ReadFile({path: path, offset: 0, limit: 1000000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let old_text = read_text("old.txt")
+let new_text = read_text("new.txt")
+let old_lines = lines(old_text)
+let new_lines = lines(new_text)
+let kept = lcs_length(old_lines, new_lines)
+let old_count = list.length(old_lines)
+let new_count = list.length(new_lines)
+{kept, added: !int_subtract(new_count, kept), removed: !int_subtract(old_count, kept)}

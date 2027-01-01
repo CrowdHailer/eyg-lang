@@ -1,0 +1,72 @@
+let eval_rpn = (expr) -> {
+  let {head, tail} = !string_split(expr, " ")
+  let tokens = [head, ..tail]
+  let pop_two = (stack) -> {
+    match !list_pop(stack) {
+      Error(_) -> { Error("stack") }
+      Ok({head: b, tail: rest}) -> {
+        match !list_pop(rest) {
+          Error(_) -> { Error("stack") }
+          Ok({head: a, tail: after}) -> { Ok({a, b, rest: after}) }
+        }
+      }
+    }
+  }
+  let apply = (token, stack) -> {
+    match pop_two(stack) {
+      Error(reason) -> { Error(reason) }
+      Ok({a, b, rest}) -> {
+        match !equal(token, "+") {
+          True(_) -> { Ok([!int_add(a, b), ..rest]) }
+          False(_) -> {
+            match !equal(token, "-") {
+              True(_) -> { Ok([!int_subtract(a, b), ..rest]) }
+              False(_) -> {
+                match !equal(token, "*") {
+                  True(_) -> { Ok([!int_multiply(a, b), ..rest]) }
+                  False(_) -> {
+                    match !equal(token, "/") {
+                      True(_) -> {
+                        match !int_divide(a, b) {
+                          Ok(q) -> { Ok([q, ..rest]) }
+                          Error(_) -> { Error("zero") }
+                        }
+                      }
+                      False(_) -> { Error("stack") }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  let final = !list_fold(tokens, Ok([]), (token, state) -> {
+    match state {
+      Error(reason) -> { Error(reason) }
+      Ok(stack) -> {
+        match !int_parse(token) {
+          Ok(n) -> { Ok([n, ..stack]) }
+          Error(_) -> { apply(token, stack) }
+        }
+      }
+    }
+  })
+  match final {
+    Error(reason) -> { Error(reason) }
+    Ok(stack) -> {
+      match !list_pop(stack) {
+        Error(_) -> { Error("stack") }
+        Ok({head: value, tail: rest}) -> {
+          match !list_pop(rest) {
+            Error(_) -> { Ok(value) }
+            Ok(_) -> { Error("stack") }
+          }
+        }
+      }
+    }
+  }
+}
+[eval_rpn("3 4 + 2 *"), eval_rpn("5 1 2 + 4 * + 3 -"), eval_rpn("1 +"), eval_rpn("20 4 / 0 /"), eval_rpn("1 2")]

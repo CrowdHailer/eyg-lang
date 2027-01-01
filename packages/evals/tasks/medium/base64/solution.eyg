@@ -1,0 +1,78 @@
+let {list} = @standard
+
+let div = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+
+let mod = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let ascii = (i) -> {
+  match !int_compare(i, 26) {
+    Lt(_) -> { !int_add(65, i) }
+    Eq(_) -> { !int_add(i, 71) }
+    Gt(_) -> {
+      match !int_compare(i, 52) {
+        Lt(_) -> { !int_add(i, 71) }
+        Eq(_) -> { 48 }
+        Gt(_) -> {
+          match !int_compare(i, 62) {
+            Lt(_) -> { !int_subtract(i, 4) }
+            Eq(_) -> { 43 }
+            Gt(_) -> { 47 }
+          }
+        }
+      }
+    }
+  }
+}
+
+let encode_bytes = !fix((encode_bytes, bytes) -> {
+  match !list_pop(bytes) {
+    Error(_) -> { [] }
+    Ok({head: b0, tail: rest1}) -> {
+      match !list_pop(rest1) {
+        Error(_) -> {
+          let i0 = div(b0, 4)
+          let i1 = !int_multiply(mod(b0, 4), 16)
+          [ascii(i0), ascii(i1), 61, 61]
+        }
+        Ok({head: b1, tail: rest2}) -> {
+          match !list_pop(rest2) {
+            Error(_) -> {
+              let i0 = div(b0, 4)
+              let i1 = !int_add(!int_multiply(mod(b0, 4), 16), div(b1, 16))
+              let i2 = !int_multiply(mod(b1, 16), 4)
+              [ascii(i0), ascii(i1), ascii(i2), 61]
+            }
+            Ok({head: b2, tail: rest3}) -> {
+              let i0 = div(b0, 4)
+              let i1 = !int_add(!int_multiply(mod(b0, 4), 16), div(b1, 16))
+              let i2 = !int_add(!int_multiply(mod(b1, 16), 4), div(b2, 64))
+              let i3 = mod(b2, 64)
+              [ascii(i0), ascii(i1), ascii(i2), ascii(i3), ..encode_bytes(rest3)]
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let encode = (text) -> {
+  let bytes = list.reverse(!binary_fold(!string_to_binary(text), [], (byte, acc) -> { [byte, ..acc] }))
+  let codes = encode_bytes(bytes)
+  match !string_from_binary(!binary_from_integers(codes)) {
+    Ok(result) -> { result }
+    Error(_) -> { "" }
+  }
+}
+
+[encode("EYG"), encode("Eat!"), encode("greens"), encode(""), encode("naïve")]

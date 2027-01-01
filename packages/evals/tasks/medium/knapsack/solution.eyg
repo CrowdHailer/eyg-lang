@@ -1,0 +1,28 @@
+let items = [
+  {weight: 12, value: 24},
+  {weight: 7, value: 13},
+  {weight: 11, value: 23},
+  {weight: 8, value: 15},
+  {weight: 9, value: 16}
+]
+
+let best = !fix((best, remaining, capacity) -> {
+  match !list_pop(remaining) {
+    Error(_) -> { 0 }
+    Ok({head, tail}) -> {
+      let skip = best(tail, capacity)
+      let take = match !int_compare(head.weight, capacity) {
+        Gt(_) -> { 0 }
+        Eq(_) -> { head.value }
+        Lt(_) -> { !int_add(head.value, best(tail, !int_subtract(capacity, head.weight))) }
+      }
+      match !int_compare(skip, take) {
+        Gt(_) -> { skip }
+        Eq(_) -> { skip }
+        Lt(_) -> { take }
+      }
+    }
+  }
+})
+
+best(items, 26)

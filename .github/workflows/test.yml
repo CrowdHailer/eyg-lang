@@ -206,6 +206,7 @@ jobs:
           (cd packages/python_sdk && PYTHONPATH=src python3 -m unittest discover tests)
           python3 packages/evals/oracle.py --check
           (cd packages/evals/python && python3 -m unittest test_evals)
+          (cd packages/evals && eyg script eyg/entry.eyg check small/fizzbuzz medium/file_tree function/roman api/move_server)
   test-eyg-latest:
     runs-on: ubuntu-latest
     steps:

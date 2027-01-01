@@ -1,0 +1,171 @@
+let {list, string} = @standard
+
+let characters = (text) -> {
+  let {head, tail} = !string_split(text, "")
+  [head, ..tail]
+}
+
+let is_ws = (c) -> {
+  match !equal(c, " ") {
+    True(_) -> { True({}) }
+    False(_) -> {
+      match !equal(c, "\t") {
+        True(_) -> { True({}) }
+        False(_) -> { False({}) }
+      }
+    }
+  }
+}
+
+let is_digit = (c) -> {
+  match !int_parse(c) {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}
+
+let drop_leading_ws = !fix((drop, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match is_ws(head) {
+        True(_) -> { drop(tail) }
+        False(_) -> { chars }
+      }
+    }
+  }
+})
+
+let trim = (text) -> {
+  let chars = characters(text)
+  let left_trimmed = drop_leading_ws(chars)
+  let right_trimmed = list.reverse(drop_leading_ws(list.reverse(left_trimmed)))
+  string.concat(right_trimmed)
+}
+
+let split_lines = (text) -> {
+  let {head, tail} = !string_split(text, "\n")
+  [head, ..tail]
+}
+
+let parse_value = !fix((parse_value, chars, lead, digits) -> {
+  match !list_pop(chars) {
+    Error(_) -> {
+      match !equal(digits, "") {
+        True(_) -> { Error({}) }
+        False(_) -> { Ok({lead, digits, rest: ""}) }
+      }
+    }
+    Ok({head, tail}) -> {
+      match !equal(digits, "") {
+        True(_) -> {
+          match is_ws(head) {
+            True(_) -> { parse_value(tail, !string_append(lead, head), digits) }
+            False(_) -> {
+              match is_digit(head) {
+                True(_) -> { parse_value(tail, lead, !string_append(digits, head)) }
+                False(_) -> { Error({}) }
+              }
+            }
+          }
+        }
+        False(_) -> {
+          match is_digit(head) {
+            True(_) -> { parse_value(tail, lead, !string_append(digits, head)) }
+            False(_) -> { Ok({lead, digits, rest: string.concat([head, ..tail])}) }
+          }
+        }
+      }
+    }
+  }
+})
+
+let split_assignment = (line) -> {
+  match !string_split_once(line, "=") {
+    Ok({pre, post}) -> { Ok({sep: "=", pre, post}) }
+    Error(_) -> {
+      match !string_split_once(line, ":") {
+        Ok({pre, post}) -> { Ok({sep: ":", pre, post}) }
+        Error(_) -> { Error({}) }
+      }
+    }
+  }
+}
+
+let transform_line = (line) -> {
+  match split_assignment(line) {
+    Ok({sep, pre, post}) -> {
+      let key = trim(pre)
+      match !equal(key, "port") {
+        True(_) -> {
+          match parse_value(characters(post), "", "") {
+            Ok({lead, digits, rest}) -> {
+              let prefix = !string_append(!string_append(pre, sep), lead)
+              !string_append(prefix, !string_append("9090", rest))
+            }
+            Error(_) -> { line }
+          }
+        }
+        False(_) -> {
+          match !equal(key, "timeout") {
+            True(_) -> {
+              match parse_value(characters(post), "", "") {
+                Ok({lead, digits, rest}) -> {
+                  match !int_parse(digits) {
+                    Ok(n) -> {
+                      let doubled = !int_to_string(!int_multiply(n, 2))
+                      let prefix = !string_append(!string_append(pre, sep), lead)
+                      !string_append(prefix, !string_append(doubled, rest))
+                    }
+                    Error(_) -> { line }
+                  }
+                }
+                Error(_) -> { line }
+              }
+            }
+            False(_) -> { line }
+          }
+        }
+      }
+    }
+    Error(_) -> { line }
+  }
+}
+
+let transform_text = (text) -> {
+  let line_list = split_lines(text)
+  let new_lines = list.map(line_list, (line) -> { transform_line(line) })
+  string.join(new_lines, "\n")
+}
+
+let read_file = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { Ok(text) }
+        Error(_) -> { Error("not text") }
+      }
+    }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+let main = (_) -> {
+  match read_file("config.ini") {
+    Ok(text) -> {
+      let new_text = transform_text(text)
+      match perform WriteFile({path: "config.new.ini", contents: !string_to_binary(new_text)}) {
+        Ok(_) -> {
+          match read_file("config.new.ini") {
+            Ok(result) -> { result }
+            Error(reason) -> { reason }
+          }
+        }
+        Error(reason) -> { reason }
+      }
+    }
+    Error(reason) -> { reason }
+  }
+}
+
+main({})

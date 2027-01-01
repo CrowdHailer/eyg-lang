@@ -1,0 +1,67 @@
+let {list} = @standard
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let words = (text) -> {
+  let normalized = !string_replace(!string_replace(text, "\n", " "), "\r", " ")
+  list.filter((word) -> { not(!equal(word, "")) }, split(normalized, " "))
+}
+
+let text = match perform ReadFile({path: "requests.txt", offset: 0, limit: 1000000}) {
+  Ok(bytes) -> {
+    match !string_from_binary(bytes) {
+      Ok(value) -> { value }
+      Error(_) -> { "" }
+    }
+  }
+  Error(_) -> { "" }
+}
+
+let remove_key = !fix((self, items, key) -> {
+  match !list_pop(items) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match !equal(head, key) {
+        True(_) -> { tail }
+        False(_) -> { [head, ..self(tail, key)] }
+      }
+    }
+  }
+})
+
+let drop_last = (items) -> {
+  match !list_pop(list.reverse(items)) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> { list.reverse(tail) }
+  }
+}
+
+let step = (key, state) -> {
+  let {hits, cache} = state
+  match list.contains(cache, key) {
+    True(_) -> {
+      {hits: !int_add(hits, 1), cache: [key, ..remove_key(cache, key)]}
+    }
+    False(_) -> {
+      let grown = [key, ..cache]
+      match !int_compare(list.length(grown), 3) {
+        Gt(_) -> { {hits, cache: drop_last(grown)} }
+        | (_) -> { {hits, cache: grown} }
+      }
+    }
+  }
+}
+
+let keys = words(text)
+let result = list.fold(keys, {hits: 0, cache: []}, step)
+result

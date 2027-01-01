@@ -1,0 +1,95 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let extension = (name) -> {
+  let {head, tail} = !string_split(name, ".")
+  let parts = [head, ..tail]
+  let reversed = list.reverse(parts)
+  match !list_pop(reversed) {
+    Error(_) -> { "none" }
+    Ok(popped) -> {
+      let last = popped.head
+      let before = popped.tail
+      match !equal(last, "") {
+        True(_) -> { "none" }
+        False(_) -> {
+          match !list_pop(before) {
+            Error(_) -> { "none" }
+            Ok(popped2) -> {
+              let first = popped2.head
+              let rest = popped2.tail
+              match !equal(first, "") {
+                True(_) -> {
+                  match !list_pop(rest) {
+                    Error(_) -> { "none" }
+                    Ok(_) -> { last }
+                  }
+                }
+                False(_) -> { last }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let walk = !fix((walk, path) -> {
+  match perform ReadDirectory(path) {
+    Ok(entries) -> {
+      !list_fold(entries, [], (entry, acc) -> {
+        let child = !string_append(!string_append(path, "/"), entry.name)
+        match entry.type {
+          Directory(_) -> { list.append(walk(child), acc) }
+          File({size}) -> { [{extension: extension(entry.name), bytes: size}, ..acc] }
+        }
+      })
+    }
+    Error(_) -> { [] }
+  }
+})
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Lt(_) -> { [item, ..sorted] }
+          Eq(_) -> { [item, ..sorted] }
+          Gt(_) -> { [head, ..insert(tail, item)] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let compare_item = (a, b) -> {
+  !binary_compare(!string_to_binary(a.extension), !string_to_binary(b.extension))
+}
+
+let group = (items) -> {
+  let grouped = !list_fold(items, [], (item, groups) -> {
+    match !list_pop(groups) {
+      Error(_) -> {
+        [{extension: item.extension, files: 1, bytes: item.bytes}]
+      }
+      Ok({head, tail}) -> {
+        match !equal(head.extension, item.extension) {
+          True(_) -> {
+            [{extension: head.extension, files: !int_add(head.files, 1), bytes: !int_add(head.bytes, item.bytes)}, ..tail]
+          }
+          False(_) -> {
+            [{extension: item.extension, files: 1, bytes: item.bytes}, ..groups]
+          }
+        }
+      }
+    }
+  })
+  list.reverse(grouped)
+}
+
+let files = walk("project")
+let sorted = sort(files, compare_item)
+group(sorted)

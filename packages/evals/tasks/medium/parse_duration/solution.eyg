@@ -1,0 +1,81 @@
+let {list} = @standard
+
+let characters = (text) -> {
+  match !equal(!string_length(text), 0) {
+    True(_) -> { [] }
+    False(_) -> {
+      let {head, tail} = !string_split(text, "")
+      [head, ..tail]
+    }
+  }
+}
+
+let unit_info = (ch) -> {
+  match !equal(ch, "h") {
+    True(_) -> { Ok({index: 0, factor: 3600}) }
+    False(_) -> {
+      match !equal(ch, "m") {
+        True(_) -> { Ok({index: 1, factor: 60}) }
+        False(_) -> {
+          match !equal(ch, "s") {
+            True(_) -> { Ok({index: 2, factor: 1}) }
+            False(_) -> { Error({}) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let parse = (text) -> {
+  let parse_number = !fix((parse_number, chars, acc) -> {
+    match !list_pop(chars) {
+      Error(_) -> { {value: acc, rest: []} }
+      Ok({head, tail}) -> {
+        match !int_parse(head) {
+          Ok(d) -> { parse_number(tail, !int_add(!int_multiply(acc, 10), d)) }
+          Error(_) -> { {value: acc, rest: chars} }
+        }
+      }
+    }
+  })
+  let parse_loop = !fix((parse_loop, chars, prev_index, total, seen) -> {
+    match !list_pop(chars) {
+      Error(_) -> {
+        match seen {
+          True(_) -> { Ok(total) }
+          False(_) -> { Error({}) }
+        }
+      }
+      Ok({head, tail}) -> {
+        match !int_parse(head) {
+          Error(_) -> { Error({}) }
+          Ok(_) -> {
+            let num = parse_number(chars, 0)
+            match !list_pop(num.rest) {
+              Error(_) -> { Error({}) }
+              Ok({head: unit, tail: after}) -> {
+                match unit_info(unit) {
+                  Ok(info) -> {
+                    match !int_compare(info.index, prev_index) {
+                      Gt(_) -> {
+                        parse_loop(after, info.index, !int_add(total, !int_multiply(num.value, info.factor)), True({}))
+                      }
+                      Eq(_) -> { Error({}) }
+                      Lt(_) -> { Error({}) }
+                    }
+                  }
+                  Error(_) -> { Error({}) }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  parse_loop(characters(text), !int_subtract(0, 1), 0, False({}))
+}
+
+let inputs = ["1h30m15s", "45m", "2h5s", "90", "5m1h", ""]
+list.map(inputs, parse)

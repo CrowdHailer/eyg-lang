@@ -6,7 +6,7 @@ Every task has one value as its outcome. A program passes when it returns that v
 
 ```sh
 export OLLAMA_API_KEY=...
-gleam run -- run --model gpt-oss:20b,gpt-oss:120b --task small --prompt shipped,prompts/v5.md
+gleam run -- run --model gpt-oss:20b,gpt-oss:120b --task small --prompt shipped,prompts/original.md
 gleam run -- report runs/latest.jsonl
 gleam run -- check
 ```

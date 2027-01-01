@@ -1,0 +1,315 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+    Eq(_) -> { [last] }
+    Gt(_) -> { [] }
+  }
+})
+
+let rank_value = (c) -> {
+  match !equal(c, "A") {
+    True(_) -> { 14 }
+    False(_) -> {
+      match !equal(c, "K") {
+        True(_) -> { 13 }
+        False(_) -> {
+          match !equal(c, "Q") {
+            True(_) -> { 12 }
+            False(_) -> {
+              match !equal(c, "J") {
+                True(_) -> { 11 }
+                False(_) -> {
+                  match !equal(c, "T") {
+                    True(_) -> { 10 }
+                    False(_) -> {
+                      match !int_parse(c) {
+                        Ok(n) -> { n }
+                        Error(_) -> { 0 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let parse_card = (text) -> {
+  match !list_pop(split(text, "")) {
+    Error(_) -> { {rank: 0, suit: ""} }
+    Ok({head: rank_char, tail}) -> {
+      match !list_pop(tail) {
+        Error(_) -> { {rank: rank_value(rank_char), suit: ""} }
+        Ok({head: suit, tail: rest}) -> { {rank: rank_value(rank_char), suit: suit} }
+      }
+    }
+  }
+}
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Lt(_) -> { [item, ..sorted] }
+          Eq(_) -> { [item, ..sorted] }
+          Gt(_) -> { [head, ..insert(tail, item)] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let count_rank = (ranks, target) -> {
+  !list_fold(ranks, 0, (r, acc) -> {
+    match !equal(r, target) {
+      True(_) -> { !int_add(acc, 1) }
+      False(_) -> { acc }
+    }
+  })
+}
+
+let count_records = (ranks) -> {
+  list.map(range(2, 14), (r) -> { {rank: r, count: count_rank(ranks, r)} })
+}
+
+let positive_counts = (entries) -> {
+  list.filter((entry) -> {
+    match !int_compare(entry.count, 0) {
+      Gt(_) -> { True({}) }
+      Eq(_) -> { False({}) }
+      Lt(_) -> { False({}) }
+    }
+  }, entries)
+}
+
+let compare_counts = (a, b) -> {
+  match !int_compare(a.count, b.count) {
+    Gt(_) -> { Lt({}) }
+    Lt(_) -> { Gt({}) }
+    Eq(_) -> { !int_compare(b.rank, a.rank) }
+  }
+}
+
+let nth = !fix((nth, items, n) -> {
+  match !list_pop(items) {
+    Error(_) -> { 0 }
+    Ok({head, tail}) -> {
+      match !int_compare(n, 0) {
+        Eq(_) -> { head }
+        Gt(_) -> { nth(tail, !int_subtract(n, 1)) }
+        Lt(_) -> { 0 }
+      }
+    }
+  }
+})
+
+let nth_record = !fix((nth_record, items, n) -> {
+  match !list_pop(items) {
+    Error(_) -> { {rank: 0, count: 0} }
+    Ok({head, tail}) -> {
+      match !int_compare(n, 0) {
+        Eq(_) -> { head }
+        Gt(_) -> { nth_record(tail, !int_subtract(n, 1)) }
+        Lt(_) -> { {rank: 0, count: 0} }
+      }
+    }
+  }
+})
+
+let is_flush = (cards) -> {
+  match !list_pop(cards) {
+    Error(_) -> { False({}) }
+    Ok({head: first, tail}) -> {
+      !list_fold(tail, True({}), (crd, acc) -> {
+        match acc {
+          True(_) -> {
+            match !equal(crd.suit, first.suit) {
+              True(_) -> { True({}) }
+              False(_) -> { False({}) }
+            }
+          }
+          False(_) -> { False({}) }
+        }
+      })
+    }
+  }
+}
+
+let high_straight = (ranks, distinct) -> {
+  match !int_compare(distinct, 5) {
+    Eq(_) -> {
+      let first = nth(ranks, 0)
+      let fifth = nth(ranks, 4)
+      match !int_compare(!int_subtract(first, fifth), 4) {
+        Eq(_) -> { Ok(first) }
+        Lt(_) -> { Error({}) }
+        Gt(_) -> { Error({}) }
+      }
+    }
+    Lt(_) -> { Error({}) }
+    Gt(_) -> { Error({}) }
+  }
+}
+
+let evaluate_hand = (cards) -> {
+  let ranks_unsorted = list.map(cards, (c) -> { c.rank })
+  let ranks = sort(ranks_unsorted, (a, b) -> { !int_compare(b, a) })
+  let entries = positive_counts(count_records(ranks))
+  let cnts = sort(entries, compare_counts)
+  let distinct = list.length(cnts)
+  let first_record = nth_record(cnts, 0)
+  let second_record = nth_record(cnts, 1)
+  let first_count = first_record.count
+  let second_count = second_record.count
+  let flush = is_flush(cards)
+  let straight = high_straight(ranks, distinct)
+  let cat = match flush {
+    True(_) -> {
+      match straight {
+        Ok(_) -> { 8 }
+        Error(_) -> { 5 }
+      }
+    }
+    False(_) -> {
+      match straight {
+        Ok(_) -> { 4 }
+        Error(_) -> {
+          match !equal(first_count, 4) {
+            True(_) -> { 7 }
+            False(_) -> {
+              match !equal(first_count, 3) {
+                True(_) -> {
+                  match !equal(distinct, 2) {
+                    True(_) -> { 6 }
+                    False(_) -> { 3 }
+                  }
+                }
+                False(_) -> {
+                  match !equal(first_count, 2) {
+                    True(_) -> {
+                      match !equal(second_count, 2) {
+                        True(_) -> { 2 }
+                        False(_) -> { 1 }
+                      }
+                    }
+                    False(_) -> { 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  let tie = match straight {
+    Ok(h) -> {
+      match !equal(cat, 4) {
+        True(_) -> { [h] }
+        False(_) -> {
+          match !equal(cat, 8) {
+            True(_) -> { [h] }
+            False(_) -> { list.map(cnts, (r) -> { r.rank }) }
+          }
+        }
+      }
+    }
+    Error(_) -> { list.map(cnts, (r) -> { r.rank }) }
+  }
+  {category: cat, tiebreak: tie}
+}
+
+let compare_int_lists = !fix((cmp, xs, ys) -> {
+  match !list_pop(xs) {
+    Error(_) -> {
+      match !list_pop(ys) {
+        Error(_) -> { Eq({}) }
+        Ok(_) -> { Lt({}) }
+      }
+    }
+    Ok({head: x, tail: xr}) -> {
+      match !list_pop(ys) {
+        Error(_) -> { Gt({}) }
+        Ok({head: y, tail: yr}) -> {
+          match !int_compare(x, y) {
+            Lt(_) -> { Lt({}) }
+            Eq(_) -> { cmp(xr, yr) }
+            Gt(_) -> { Gt({}) }
+          }
+        }
+      }
+    }
+  }
+})
+
+let compare_hands = (a, b) -> {
+  match !int_compare(a.category, b.category) {
+    Gt(_) -> { Gt({}) }
+    Lt(_) -> { Lt({}) }
+    Eq(_) -> { compare_int_lists(a.tiebreak, b.tiebreak) }
+  }
+}
+
+let parse_hand = (text) -> {
+  let parts = split(text, " ")
+  let nonempty = list.filter((part) -> {
+    match !int_compare(!string_length(part), 0) {
+      Gt(_) -> { True({}) }
+      Eq(_) -> { False({}) }
+      Lt(_) -> { False({}) }
+    }
+  }, parts)
+  list.map(nonempty, parse_card)
+}
+
+let winner = (line) -> {
+  match !string_split_once(line, " | ") {
+    Error(_) -> { 0 }
+    Ok({pre, post}) -> {
+      let h1 = evaluate_hand(parse_hand(pre))
+      let h2 = evaluate_hand(parse_hand(post))
+      match compare_hands(h1, h2) {
+        Gt(_) -> { 1 }
+        Lt(_) -> { 2 }
+        Eq(_) -> { 0 }
+      }
+    }
+  }
+}
+
+let read = (path) -> {
+  match perform ReadFile({path: path, offset: 0, limit: 10000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let text = read("hands.txt")
+let raw_lines = split(text, "\n")
+let clean_lines = list.map(raw_lines, (line) -> { !string_replace(line, "\r", "") })
+let lines = list.filter((line) -> {
+  match !string_split_once(line, " | ") {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}, clean_lines)
+list.map(lines, winner)

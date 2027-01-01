@@ -1,0 +1,46 @@
+let initial = {state: Closed({}), ignored: 0}
+let events = [
+  EvOpen({}),
+  EvLock({}),
+  EvClose({}),
+  EvLock({}),
+  EvOpen({}),
+  EvUnlock({}),
+  EvOpen({}),
+  EvClose({}),
+  EvOpen({})
+]
+let step = (event, acc) -> {
+  let {state, ignored} = acc
+  match event {
+    EvOpen(_) -> {
+      match state {
+        Closed(_) -> { {state: Open({}), ignored: ignored} }
+        Open(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+        Locked(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+      }
+    }
+    EvClose(_) -> {
+      match state {
+        Open(_) -> { {state: Closed({}), ignored: ignored} }
+        Closed(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+        Locked(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+      }
+    }
+    EvLock(_) -> {
+      match state {
+        Closed(_) -> { {state: Locked({}), ignored: ignored} }
+        Open(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+        Locked(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+      }
+    }
+    EvUnlock(_) -> {
+      match state {
+        Locked(_) -> { {state: Closed({}), ignored: ignored} }
+        Closed(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+        Open(_) -> { {state: state, ignored: !int_add(ignored, 1)} }
+      }
+    }
+  }
+}
+!list_fold(events, initial, step)

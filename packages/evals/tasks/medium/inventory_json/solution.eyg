@@ -1,0 +1,216 @@
+let {list} = @standard
+
+let default_item = {sku: "", stock: 0, price: 0, fragile: 0, discontinued: 0}
+
+let apply_token = (head, item, field) -> {
+  match head.term {
+    True(_) -> {
+      match !equal(field, "discontinued") {
+        True(_) -> { {item: {discontinued: 1, ..item}, field: field} }
+        False(_) -> { {item: item, field: field} }
+      }
+    }
+    False(_) -> {
+      match !equal(field, "discontinued") {
+        True(_) -> { {item: {discontinued: 0, ..item}, field: field} }
+        False(_) -> { {item: item, field: field} }
+      }
+    }
+    Null(_) -> { {item: item, field: field} }
+    Integer(n) -> {
+      match !equal(field, "stock") {
+        True(_) -> { {item: {stock: n, ..item}, field: field} }
+        False(_) -> {
+          match !equal(field, "price") {
+            True(_) -> { {item: {price: n, ..item}, field: field} }
+            False(_) -> { {item: item, field: field} }
+          }
+        }
+      }
+    }
+    Number(_) -> { {item: item, field: field} }
+    String(s) -> {
+      match !equal(field, "sku") {
+        True(_) -> { {item: {sku: s, ..item}, field: field} }
+        False(_) -> {
+          match !equal(field, "tags") {
+            True(_) -> {
+              match !equal(s, "fragile") {
+                True(_) -> { {item: {fragile: 1, ..item}, field: field} }
+                False(_) -> { {item: item, field: field} }
+              }
+            }
+            False(_) -> { {item: item, field: field} }
+          }
+        }
+      }
+    }
+    Array(_) -> { {item: item, field: field} }
+    Object(_) -> { {item: item, field: field} }
+    Field(name) -> { {item: item, field: name} }
+  }
+}
+
+let is_sibling_object = (head, depth) -> {
+  match head.term {
+    Object(_) -> {
+      match !int_compare(head.depth, depth) {
+        Eq(_) -> { True({}) }
+        Lt(_) -> { False({}) }
+        Gt(_) -> { False({}) }
+      }
+    }
+    True(_) -> { False({}) }
+    False(_) -> { False({}) }
+    Null(_) -> { False({}) }
+    Integer(_) -> { False({}) }
+    Number(_) -> { False({}) }
+    String(_) -> { False({}) }
+    Array(_) -> { False({}) }
+    Field(_) -> { False({}) }
+  }
+}
+
+let parse_item = (tokens, depth) -> {
+  let rest0 = match !list_pop(tokens) {
+    Ok({head, tail}) -> { tail }
+    Error(_) -> { [] }
+  }
+  let step = !fix((step, ts, item, field) -> {
+    match !list_pop(ts) {
+      Error(_) -> { {item: item, rest: []} }
+      Ok({head, tail}) -> {
+        match is_sibling_object(head, depth) {
+          True(_) -> { {item: item, rest: ts} }
+          False(_) -> {
+            match !int_compare(head.depth, depth) {
+              Lt(_) -> { {item: item, rest: ts} }
+              Eq(_) -> {
+                let applied = apply_token(head, item, field)
+                step(tail, applied.item, applied.field)
+              }
+              Gt(_) -> {
+                let applied = apply_token(head, item, field)
+                step(tail, applied.item, applied.field)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  step(rest0, default_item, "")
+}
+
+let parse_items = (tokens, depth, acc) -> {
+  let rest0 = match !list_pop(tokens) {
+    Ok({head, tail}) -> { tail }
+    Error(_) -> { [] }
+  }
+  let step = !fix((step, ts, acc2) -> {
+    match !list_pop(ts) {
+      Error(_) -> { {items: acc2, rest: []} }
+      Ok({head, tail}) -> {
+        match !int_compare(head.depth, depth) {
+          Lt(_) -> { {items: acc2, rest: ts} }
+          Eq(_) -> { {items: acc2, rest: ts} }
+          Gt(_) -> {
+            match head.term {
+              Object(_) -> {
+                let parsed = parse_item(ts, head.depth)
+                step(parsed.rest, list.append(acc2, [parsed.item]))
+              }
+              True(_) -> { step(tail, acc2) }
+              False(_) -> { step(tail, acc2) }
+              Null(_) -> { step(tail, acc2) }
+              Integer(_) -> { step(tail, acc2) }
+              Number(_) -> { step(tail, acc2) }
+              String(_) -> { step(tail, acc2) }
+              Array(_) -> { step(tail, acc2) }
+              Field(_) -> { step(tail, acc2) }
+            }
+          }
+        }
+      }
+    }
+  })
+  step(rest0, acc)
+}
+
+let find_items = !fix((find_items, tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match head.term {
+        Field(name) -> {
+          match !equal(name, "items") {
+            True(_) -> {
+              match !list_pop(tail) {
+                Error(_) -> { [] }
+                Ok({head: value_token, tail: after}) -> {
+                  match value_token.term {
+                    Array(_) -> {
+                      let parsed = parse_items(tail, value_token.depth, [])
+                      parsed.items
+                    }
+                    True(_) -> { find_items(tail) }
+                    False(_) -> { find_items(tail) }
+                    Null(_) -> { find_items(tail) }
+                    Integer(_) -> { find_items(tail) }
+                    Number(_) -> { find_items(tail) }
+                    String(_) -> { find_items(tail) }
+                    Object(_) -> { find_items(tail) }
+                    Field(_) -> { find_items(tail) }
+                  }
+                }
+              }
+            }
+            False(_) -> { find_items(tail) }
+          }
+        }
+        True(_) -> { find_items(tail) }
+        False(_) -> { find_items(tail) }
+        Null(_) -> { find_items(tail) }
+        Integer(_) -> { find_items(tail) }
+        Number(_) -> { find_items(tail) }
+        String(_) -> { find_items(tail) }
+        Array(_) -> { find_items(tail) }
+        Object(_) -> { find_items(tail) }
+      }
+    }
+  }
+})
+
+let summarize = (items) -> {
+  list.fold(items, {value: 0, low: [], fragile: 0}, (item, state) -> {
+    let base = match !equal(item.discontinued, 0) {
+      True(_) -> {
+        let low2 = match !int_compare(item.stock, 10) {
+          Lt(_) -> { list.append(state.low, [item.sku]) }
+          Eq(_) -> { state.low }
+          Gt(_) -> { state.low }
+        }
+        {value: !int_add(state.value, !int_multiply(item.stock, item.price)), low: low2}
+      }
+      False(_) -> { {value: state.value, low: state.low} }
+    }
+    let fragile2 = match !equal(item.fragile, 1) {
+      True(_) -> { !int_add(state.fragile, 1) }
+      False(_) -> { state.fragile }
+    }
+    {value: base.value, low: base.low, fragile: fragile2}
+  })
+}
+
+match perform ReadFile({path: "inventory.json", offset: 0, limit: 1000000}) {
+  Ok(bytes) -> {
+    match perform DecodeJSON(bytes) {
+      Ok(tokens) -> {
+        let items = find_items(tokens)
+        summarize(items)
+      }
+      Error(_) -> { {value: 0, low: [], fragile: 0} }
+    }
+  }
+  Error(_) -> { {value: 0, low: [], fragile: 0} }
+}

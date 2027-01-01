@@ -1,0 +1,128 @@
+let {list, string} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let char_to_cell = (c) -> {
+  match !equal(c, "#") {
+    True(_) -> { 1 }
+    False(_) -> { 0 }
+  }
+}
+
+let rows_text = [
+  ".......",
+  "..#....",
+  "...#...",
+  ".###...",
+  ".......",
+  "......."
+]
+
+let initial = list.map(rows_text, (row) -> { list.map(split(row, ""), char_to_cell) })
+
+let height = list.length(initial)
+let width = match !list_pop(initial) {
+  Ok({head, tail}) -> { list.length(head) }
+  Error(_) -> { 0 }
+}
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+    Eq(_) -> { [last] }
+    Gt(_) -> { [] }
+  }
+})
+
+let xs = range(0, !int_subtract(width, 1))
+let ys = range(0, !int_subtract(height, 1))
+
+let nth = !fix((nth, items, i) -> {
+  match !int_compare(i, 0) {
+    Lt(_) -> { 0 }
+    Eq(_) -> {
+      match !list_pop(items) {
+        Ok({head, tail}) -> { head }
+        Error(_) -> { 0 }
+      }
+    }
+    Gt(_) -> {
+      match !list_pop(items) {
+        Ok({head, tail}) -> { nth(tail, !int_subtract(i, 1)) }
+        Error(_) -> { 0 }
+      }
+    }
+  }
+})
+
+let cell = !fix((cell, grid, x, y) -> {
+  match !int_compare(y, 0) {
+    Lt(_) -> { 0 }
+    Eq(_) -> {
+      match !list_pop(grid) {
+        Ok({head, tail}) -> { nth(head, x) }
+        Error(_) -> { 0 }
+      }
+    }
+    Gt(_) -> {
+      match !list_pop(grid) {
+        Ok({head, tail}) -> { cell(tail, x, !int_subtract(y, 1)) }
+        Error(_) -> { 0 }
+      }
+    }
+  }
+})
+
+let offsets = [
+  {dx: -1, dy: -1},
+  {dx: 0, dy: -1},
+  {dx: 1, dy: -1},
+  {dx: -1, dy: 0},
+  {dx: 1, dy: 0},
+  {dx: -1, dy: 1},
+  {dx: 0, dy: 1},
+  {dx: 1, dy: 1}
+]
+
+let neighbours = (grid, x, y) -> {
+  !list_fold(offsets, 0, (o, total) -> {
+    !int_add(total, cell(grid, !int_add(x, o.dx), !int_add(y, o.dy)))
+  })
+}
+
+let next_cell = (grid, x, y) -> {
+  let n = neighbours(grid, x, y)
+  let alive = cell(grid, x, y)
+  match !int_compare(n, 3) {
+    Eq(_) -> { 1 }
+    Gt(_) -> { 0 }
+    Lt(_) -> {
+      match !equal(n, 2) {
+        True(_) -> { alive }
+        False(_) -> { 0 }
+      }
+    }
+  }
+}
+
+let generation = (grid) -> {
+  list.map(ys, (y) -> {
+    list.map(xs, (x) -> { next_cell(grid, x, y) })
+  })
+}
+
+let final_grid = !list_fold([0, 1, 2, 3], initial, (_, grid) -> { generation(grid) })
+
+let row_to_string = (row) -> {
+  string.concat(list.map(row, (v) -> {
+    match !equal(v, 1) {
+      True(_) -> { "#" }
+      False(_) -> { "." }
+    }
+  }))
+}
+
+list.map(final_grid, row_to_string)

@@ -1,0 +1,67 @@
+let {list} = @standard
+
+let score_game = !fix((score_game, rolls, frame) -> {
+  match !int_compare(frame, 10) {
+    Gt(_) -> { 0 }
+    Eq(_) -> {
+      !list_fold(rolls, 0, (pin, sum) -> { !int_add(pin, sum) })
+    }
+    Lt(_) -> {
+      match !list_pop(rolls) {
+        Error(_) -> { 0 }
+        Ok({head: first, tail: after_first}) -> {
+          match !equal(first, 10) {
+            True(_) -> {
+              match !list_pop(after_first) {
+                Error(_) -> { 10 }
+                Ok({head: second, tail: after_second}) -> {
+                  match !list_pop(after_second) {
+                    Error(_) -> { !int_add(10, second) }
+                    Ok({head: third, tail: after_third}) -> {
+                      !int_add(
+                        !int_add(10, !int_add(second, third)),
+                        score_game(after_first, !int_add(frame, 1))
+                      )
+                    }
+                  }
+                }
+              }
+            }
+            False(_) -> {
+              match !list_pop(after_first) {
+                Error(_) -> { first }
+                Ok({head: second, tail: after_second}) -> {
+                  let frame_sum = !int_add(first, second)
+                  match !equal(frame_sum, 10) {
+                    True(_) -> {
+                      match !list_pop(after_second) {
+                        Error(_) -> { 10 }
+                        Ok({head: third, tail: after_third}) -> {
+                          !int_add(
+                            !int_add(10, third),
+                            score_game(after_second, !int_add(frame, 1))
+                          )
+                        }
+                      }
+                    }
+                    False(_) -> {
+                      !int_add(frame_sum, score_game(after_second, !int_add(frame, 1)))
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let games = [
+  [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10],
+  [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0],
+  [10, 7, 3, 9, 0, 10, 0, 8, 8, 2, 0, 6, 10, 10, 10, 8, 1]
+]
+
+list.map(games, (game) -> { score_game(game, 1) })

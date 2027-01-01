@@ -1,0 +1,155 @@
+let {list} = @standard
+
+let is_digit = (c) -> {
+  let b = !string_to_binary(c)
+  match !binary_compare(b, !string_to_binary("0")) {
+    Lt(_) -> { False({}) }
+    Eq(_) -> { True({}) }
+    Gt(_) -> {
+      match !binary_compare(b, !string_to_binary("9")) {
+        Gt(_) -> { False({}) }
+        | (_) -> { True({}) }
+      }
+    }
+  }
+}
+
+let read_digits = !fix((read_digits, chars, acc) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {token: acc, rest: []} }
+    Ok({head, tail}) -> {
+      match is_digit(head) {
+        True(_) -> { read_digits(tail, !string_append(acc, head)) }
+        False(_) -> { {token: acc, rest: [head, ..tail]} }
+      }
+    }
+  }
+})
+
+let tokenize = !fix((tokenize, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match !equal(head, " ") {
+        True(_) -> { tokenize(tail) }
+        False(_) -> {
+          match is_digit(head) {
+            True(_) -> {
+              let {token, rest} = read_digits(chars, "")
+              [token, ..tokenize(rest)]
+            }
+            False(_) -> { [head, ..tokenize(tail)] }
+          }
+        }
+      }
+    }
+  }
+})
+
+let divide = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+
+let parse = !fix((parse, mode, tokens, acc) -> {
+  match mode {
+    Expr(_) -> {
+      let first = parse(Term({}), tokens, 0)
+      parse(ExprTail({}), first.rest, first.value)
+    }
+    Term(_) -> {
+      let first = parse(Factor({}), tokens, 0)
+      parse(TermTail({}), first.rest, first.value)
+    }
+    Factor(_) -> {
+      match !list_pop(tokens) {
+        Error(_) -> { {value: 0, rest: []} }
+        Ok({head, tail}) -> {
+          match !equal(head, "(") {
+            True(_) -> {
+              let inner = parse(Expr({}), tail, 0)
+              match !list_pop(inner.rest) {
+                Ok({head: close, tail: rest2}) -> {
+                  match !equal(close, ")") {
+                    True(_) -> { {value: inner.value, rest: rest2} }
+                    False(_) -> { {value: inner.value, rest: rest2} }
+                  }
+                }
+                Error(_) -> { {value: inner.value, rest: []} }
+              }
+            }
+            False(_) -> {
+              match !int_parse(head) {
+                Ok(n) -> { {value: n, rest: tail} }
+                Error(_) -> { {value: 0, rest: tail} }
+              }
+            }
+          }
+        }
+      }
+    }
+    ExprTail(_) -> {
+      match !list_pop(tokens) {
+        Error(_) -> { {value: acc, rest: []} }
+        Ok({head, tail}) -> {
+          match !equal(head, "+") {
+            True(_) -> {
+              let next = parse(Term({}), tail, 0)
+              parse(ExprTail({}), next.rest, !int_add(acc, next.value))
+            }
+            False(_) -> {
+              match !equal(head, "-") {
+                True(_) -> {
+                  let next = parse(Term({}), tail, 0)
+                  parse(ExprTail({}), next.rest, !int_subtract(acc, next.value))
+                }
+                False(_) -> { {value: acc, rest: tokens} }
+              }
+            }
+          }
+        }
+      }
+    }
+    TermTail(_) -> {
+      match !list_pop(tokens) {
+        Error(_) -> { {value: acc, rest: []} }
+        Ok({head, tail}) -> {
+          match !equal(head, "*") {
+            True(_) -> {
+              let next = parse(Factor({}), tail, 0)
+              parse(TermTail({}), next.rest, !int_multiply(acc, next.value))
+            }
+            False(_) -> {
+              match !equal(head, "/") {
+                True(_) -> {
+                  let next = parse(Factor({}), tail, 0)
+                  parse(TermTail({}), next.rest, divide(acc, next.value))
+                }
+                False(_) -> { {value: acc, rest: tokens} }
+              }
+            }
+          }
+        }
+      }
+    }
+    | (_) -> { {value: 0, rest: []} }
+  }
+})
+
+let characters = (text) -> {
+  let {head, tail} = !string_split(text, "")
+  [head, ..tail]
+}
+
+let evaluate = (text) -> {
+  let chars = characters(text)
+  let tokens = tokenize(chars)
+  let parsed = parse(Expr({}), tokens, 0)
+  parsed.value
+}
+
+let expressions = ["2 + 3 * 4", "(2 + 3) * 4", "100 - 20 - 5 * (6 - 2)", "2 * (3 + 4) - 18 / (1 + 2) / 2", "((7))"]
+
+list.map(expressions, evaluate)

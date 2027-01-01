@@ -1,0 +1,48 @@
+let {list, string} = @standard
+
+let to_digits = !fix((to_digits, n) -> {
+  match !int_compare(n, 0) {
+    Eq(_) -> { [] }
+    Gt(_) -> {
+      let q = match !int_divide(n, 10) {
+        Ok(q) -> { q }
+        Error(_) -> { 0 }
+      }
+      let d = !int_subtract(n, !int_multiply(q, 10))
+      let rest = to_digits(q)
+      [d, ..rest]
+    }
+    Lt(_) -> { [] }
+  }
+})
+
+let multiply_small = (digits, m) -> {
+  let {rev, carry} = list.fold(digits, {rev: [], carry: 0}, (d, {rev, carry}) -> {
+    let total = !int_add(!int_multiply(d, m), carry)
+    let quotient = match !int_divide(total, 10) {
+      Ok(q) -> { q }
+      Error(_) -> { 0 }
+    }
+    let digit = !int_subtract(total, !int_multiply(quotient, 10))
+    {rev: [digit, ..rev], carry: quotient}
+  })
+  list.append(list.reverse(rev), to_digits(carry))
+}
+
+let factorial = (limit) -> {
+  let loop = !fix((loop, n, acc) -> {
+    match !int_compare(n, limit) {
+      Lt(_) -> { loop(!int_add(n, 1), multiply_small(acc, n)) }
+      Eq(_) -> { multiply_small(acc, n) }
+      Gt(_) -> { acc }
+    }
+  })
+  loop(2, [1])
+}
+
+let digits_to_string = (digits) -> {
+  let msd = list.reverse(digits)
+  string.concat(list.map(msd, (d) -> { !int_to_string(d) }))
+}
+
+digits_to_string(factorial(25))

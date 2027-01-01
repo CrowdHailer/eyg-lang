@@ -1,0 +1,287 @@
+let {list} = @standard
+
+let old_ip = "203.0.113.10"
+
+let headers = [
+  {key: "Authorization", value: "Bearer dnsimple_a_evaltoken"},
+  {key: "Accept", value: "application/json"},
+  {key: "Content-Type", value: "application/json"}
+]
+
+let update_body = !string_to_binary("{\"content\":\"198.51.100.7\",\"ttl\":300}")
+
+let find_field_int = !fix((find_field_int, tokens, field, default) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { default }
+    Ok({head: token, tail}) -> {
+      match token.term {
+        Field(name) -> {
+          match !equal(name, field) {
+            True(_) -> {
+              match !list_pop(tail) {
+                Error(_) -> { default }
+                Ok({head: next, tail: rest}) -> {
+                  match next.term {
+                    Integer(value) -> { value }
+                    Number(_) -> { find_field_int(tail, field, default) }
+                    True(_) -> { find_field_int(tail, field, default) }
+                    False(_) -> { find_field_int(tail, field, default) }
+                    Null(_) -> { find_field_int(tail, field, default) }
+                    String(_) -> { find_field_int(tail, field, default) }
+                    Array(_) -> { find_field_int(tail, field, default) }
+                    Object(_) -> { find_field_int(tail, field, default) }
+                    Field(_) -> { find_field_int(tail, field, default) }
+                  }
+                }
+              }
+            }
+            False(_) -> { find_field_int(tail, field, default) }
+          }
+        }
+        True(_) -> { find_field_int(tail, field, default) }
+        False(_) -> { find_field_int(tail, field, default) }
+        Null(_) -> { find_field_int(tail, field, default) }
+        Integer(_) -> { find_field_int(tail, field, default) }
+        Number(_) -> { find_field_int(tail, field, default) }
+        String(_) -> { find_field_int(tail, field, default) }
+        Array(_) -> { find_field_int(tail, field, default) }
+        Object(_) -> { find_field_int(tail, field, default) }
+      }
+    }
+  }
+})
+
+let collect_field_string = !fix((collect_field_string, tokens, field) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { [] }
+    Ok({head: token, tail}) -> {
+      match token.term {
+        Field(name) -> {
+          match !equal(name, field) {
+            True(_) -> {
+              match !list_pop(tail) {
+                Error(_) -> { [] }
+                Ok({head: next, tail: rest}) -> {
+                  match next.term {
+                    String(value) -> { [value, ..collect_field_string(rest, field)] }
+                    Number(_) -> { collect_field_string(tail, field) }
+                    True(_) -> { collect_field_string(tail, field) }
+                    False(_) -> { collect_field_string(tail, field) }
+                    Null(_) -> { collect_field_string(tail, field) }
+                    Integer(_) -> { collect_field_string(tail, field) }
+                    Array(_) -> { collect_field_string(tail, field) }
+                    Object(_) -> { collect_field_string(tail, field) }
+                    Field(_) -> { collect_field_string(tail, field) }
+                  }
+                }
+              }
+            }
+            False(_) -> { collect_field_string(tail, field) }
+          }
+        }
+        True(_) -> { collect_field_string(tail, field) }
+        False(_) -> { collect_field_string(tail, field) }
+        Null(_) -> { collect_field_string(tail, field) }
+        Integer(_) -> { collect_field_string(tail, field) }
+        Number(_) -> { collect_field_string(tail, field) }
+        String(_) -> { collect_field_string(tail, field) }
+        Array(_) -> { collect_field_string(tail, field) }
+        Object(_) -> { collect_field_string(tail, field) }
+      }
+    }
+  }
+})
+
+let collect_field_int = !fix((collect_field_int, tokens, field) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { [] }
+    Ok({head: token, tail}) -> {
+      match token.term {
+        Field(name) -> {
+          match !equal(name, field) {
+            True(_) -> {
+              match !list_pop(tail) {
+                Error(_) -> { [] }
+                Ok({head: next, tail: rest}) -> {
+                  match next.term {
+                    Integer(value) -> { [value, ..collect_field_int(rest, field)] }
+                    Number(_) -> { collect_field_int(tail, field) }
+                    True(_) -> { collect_field_int(tail, field) }
+                    False(_) -> { collect_field_int(tail, field) }
+                    Null(_) -> { collect_field_int(tail, field) }
+                    String(_) -> { collect_field_int(tail, field) }
+                    Array(_) -> { collect_field_int(tail, field) }
+                    Object(_) -> { collect_field_int(tail, field) }
+                    Field(_) -> { collect_field_int(tail, field) }
+                  }
+                }
+              }
+            }
+            False(_) -> { collect_field_int(tail, field) }
+          }
+        }
+        True(_) -> { collect_field_int(tail, field) }
+        False(_) -> { collect_field_int(tail, field) }
+        Null(_) -> { collect_field_int(tail, field) }
+        Integer(_) -> { collect_field_int(tail, field) }
+        Number(_) -> { collect_field_int(tail, field) }
+        String(_) -> { collect_field_int(tail, field) }
+        Array(_) -> { collect_field_int(tail, field) }
+        Object(_) -> { collect_field_int(tail, field) }
+      }
+    }
+  }
+})
+
+let decode_tokens = (body) -> {
+  match perform DecodeJSON(body) {
+    Ok(tokens) -> { tokens }
+    Error(_) -> { [] }
+  }
+}
+
+let page_query = (page) -> {
+  !string_append("page=", !string_append(!int_to_string(page), "&per_page=100"))
+}
+
+let zones_path = (account) -> {
+  !string_append(!string_append("/v2/", !int_to_string(account)), "/zones")
+}
+
+let records_path = (account, zone) -> {
+  let base = !string_append("/v2/", !int_to_string(account))
+  !string_append(!string_append(base, "/zones/"), !string_append(zone, "/records"))
+}
+
+let get_body_no_query = (path) -> {
+  match perform Fetch({
+    method: GET({}),
+    scheme: HTTPS({}),
+    host: "api.dnsimple.com",
+    port: None({}),
+    path,
+    query: None({}),
+    headers,
+    body: !string_to_binary("")
+  }) {
+    Ok(response) -> { response.body }
+    Error(_) -> { !string_to_binary("") }
+  }
+}
+
+let get_body_with_query = (path, query) -> {
+  match perform Fetch({
+    method: GET({}),
+    scheme: HTTPS({}),
+    host: "api.dnsimple.com",
+    port: None({}),
+    path,
+    query: Some(query),
+    headers,
+    body: !string_to_binary("")
+  }) {
+    Ok(response) -> { response.body }
+    Error(_) -> { !string_to_binary("") }
+  }
+}
+
+let patch_record = (account, zone, id) -> {
+  let base = !string_append("/v2/", !int_to_string(account))
+  let zone_path = !string_append(!string_append(base, "/zones/"), zone)
+  let path = !string_append(!string_append(zone_path, "/records/"), !int_to_string(id))
+  match perform Fetch({
+    method: PATCH({}),
+    scheme: HTTPS({}),
+    host: "api.dnsimple.com",
+    port: None({}),
+    path,
+    query: None({}),
+    headers,
+    body: update_body
+  }) {
+    Ok(response) -> {
+      match !equal(response.status, 200) {
+        True(_) -> { 1 }
+        False(_) -> { 0 }
+      }
+    }
+    Error(_) -> { 0 }
+  }
+}
+
+let update_ids = !fix((update_ids, account, zone, ids) -> {
+  match !list_pop(ids) {
+    Error(_) -> { 0 }
+    Ok({head: id, tail}) -> {
+      !int_add(patch_record(account, zone, id), update_ids(account, zone, tail))
+    }
+  }
+})
+
+let matching_ids = !fix((matching_ids, ids, contents, types) -> {
+  match !list_pop(ids) {
+    Error(_) -> { [] }
+    Ok({head: id, tail: ids_tail}) -> {
+      match !list_pop(contents) {
+        Error(_) -> { [] }
+        Ok({head: content, tail: contents_tail}) -> {
+          match !list_pop(types) {
+            Error(_) -> { [] }
+            Ok({head: record_type, tail: types_tail}) -> {
+              let rest = matching_ids(ids_tail, contents_tail, types_tail)
+              match !equal(record_type, "A") {
+                True(_) -> {
+                  match !equal(content, old_ip) {
+                    True(_) -> { [id, ..rest] }
+                    False(_) -> { rest }
+                  }
+                }
+                False(_) -> { rest }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let collect_zones = !fix((collect_zones, account, page) -> {
+  let body = get_body_with_query(zones_path(account), page_query(page))
+  let tokens = decode_tokens(body)
+  let total = find_field_int(tokens, "total_pages", page)
+  let names = collect_field_string(tokens, "name")
+  match !int_compare(page, total) {
+    Lt(_) -> { list.append(names, collect_zones(account, !int_add(page, 1))) }
+    Eq(_) -> { names }
+    Gt(_) -> { names }
+  }
+})
+
+let process_zone = (account, zone) -> {
+  let process_page = !fix((process_page, page) -> {
+    let body = get_body_with_query(records_path(account, zone), page_query(page))
+    let tokens = decode_tokens(body)
+    let total = find_field_int(tokens, "total_pages", page)
+    let ids = collect_field_int(tokens, "id")
+    let contents = collect_field_string(tokens, "content")
+    let types = collect_field_string(tokens, "type")
+    let matches = matching_ids(ids, contents, types)
+    let changed = update_ids(account, zone, matches)
+    match !int_compare(page, total) {
+      Lt(_) -> { !int_add(changed, process_page(!int_add(page, 1))) }
+      Eq(_) -> { changed }
+      Gt(_) -> { changed }
+    }
+  })
+  process_page(1)
+}
+
+let who_body = get_body_no_query("/v2/whoami")
+let who_tokens = decode_tokens(who_body)
+let account = find_field_int(who_tokens, "id", 0)
+let zones = collect_zones(account, 1)
+let changed = list.fold(zones, 0, (zone, count) -> {
+  !int_add(count, process_zone(account, zone))
+})
+changed
