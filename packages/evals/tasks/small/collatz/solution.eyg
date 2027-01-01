@@ -1,0 +1,33 @@
+let next = (n) -> {
+  match !int_divide(n, 2) {
+    Ok(half) -> {
+      match !equal(!int_multiply(half, 2), n) {
+        True(_) -> { half }
+        False(_) -> { !int_add(!int_multiply(3, n), 1) }
+      }
+    }
+    Error(_) -> { 1 }
+  }
+}
+
+let collatz_length = !fix((collatz_length, n) -> {
+  match !int_compare(n, 1) {
+    Eq(_) -> { 1 }
+    | (_) -> { !int_add(1, collatz_length(next(n))) }
+  }
+})
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    | (_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+!list_fold(range(1, 199), {start: 1, length: 0}, (n, best) -> {
+  let len = collatz_length(n)
+  match !int_compare(len, best.length) {
+    Gt(_) -> { {start: n, length: len} }
+    | (_) -> { best }
+  }
+})

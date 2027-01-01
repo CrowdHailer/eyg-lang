@@ -1,0 +1,10 @@
+let {list, string} = @standard
+let text = "the qUICK brown foX jumps"
+let capitalize = (word) -> {
+  let lower = !string_lowercase(word)
+  let parts = !string_split(lower, "")
+  !string_append(!string_uppercase(parts.head), string.concat(parts.tail))
+}
+let parts = !string_split(text, " ")
+let capitalized = [capitalize(parts.head), ..list.map(parts.tail, (word) -> { capitalize(word) })]
+string.join(capitalized, " ")

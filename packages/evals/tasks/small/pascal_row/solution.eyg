@@ -1,0 +1,23 @@
+let {list} = @standard
+
+let next_row = (prev) -> {
+  match !list_pop(prev) {
+    Error(_) -> { [1] }
+    Ok({head, tail}) -> {
+      let state = !list_fold(tail, {last: head, sums: []}, (x, s) -> {
+        {last: x, sums: list.append(s.sums, [!int_add(s.last, x)])}
+      })
+      let joined = list.append(state.sums, [1])
+      [1, ..joined]
+    }
+  }
+}
+
+let pascal = !fix((pascal, n) -> {
+  match !equal(n, 0) {
+    True(_) -> { [1] }
+    False(_) -> { next_row(pascal(!int_subtract(n, 1))) }
+  }
+})
+
+pascal(12)

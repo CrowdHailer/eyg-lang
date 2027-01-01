@@ -1,0 +1,13 @@
+let max = (a, b) -> {
+  match !int_compare(a, b) {
+    Gt(_) -> { a }
+    | (_) -> { b }
+  }
+}
+let list_vals = [-2, 1, -3, 4, -1, 2, 1, -5, 4, 3, -9, 6]
+let result_state = !list_fold(list_vals, {cur: 0, best: 0}, (item, state) -> {
+  let new_cur = max(item, !int_add(state.cur, item))
+  let new_best = max(state.best, new_cur)
+  {cur: new_cur, best: new_best}
+})
+result_state.best

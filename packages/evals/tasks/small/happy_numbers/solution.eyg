@@ -1,0 +1,45 @@
+let {list} = @standard
+
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let square = (x) -> { !int_multiply(x, x) }
+
+let digit_square_sum = !fix((digit_square_sum, n) -> {
+  match !int_compare(n, 10) {
+    Lt(_) -> { square(n) }
+    | (_) -> {
+      let digit = modulo(n, 10)
+      let rest = match !int_divide(n, 10) {
+        Ok(q) -> { q }
+        Error(_) -> { 0 }
+      }
+      !int_add(square(digit), digit_square_sum(rest))
+    }
+  }
+})
+
+let is_happy = !fix((is_happy, n) -> {
+  match !int_compare(n, 1) {
+    Eq(_) -> { True({}) }
+    | (_) -> {
+      match !int_compare(n, 4) {
+        Eq(_) -> { False({}) }
+        | (_) -> { is_happy(digit_square_sum(n)) }
+      }
+    }
+  }
+})
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    | (_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+list.length(list.filter(is_happy, range(1, 100)))

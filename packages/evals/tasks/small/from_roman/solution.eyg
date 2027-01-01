@@ -1,0 +1,51 @@
+let byte_value = (b) -> {
+  match !equal(b, 73) {
+    True(_) -> { 1 }
+    | (_) -> {
+      match !equal(b, 86) {
+        True(_) -> { 5 }
+        | (_) -> {
+          match !equal(b, 88) {
+            True(_) -> { 10 }
+            | (_) -> {
+              match !equal(b, 76) {
+                True(_) -> { 50 }
+                | (_) -> {
+                  match !equal(b, 67) {
+                    True(_) -> { 100 }
+                    | (_) -> {
+                      match !equal(b, 68) {
+                        True(_) -> { 500 }
+                        | (_) -> {
+                          match !equal(b, 77) {
+                            True(_) -> { 1000 }
+                            | (_) -> { 0 }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let roman_to_int = (text) -> {
+  let bytes = !string_to_binary(text)
+  let final = !binary_fold(bytes, {total: 0, previous: 0}, (byte, state) -> {
+    let value = byte_value(byte)
+    let total = match !int_compare(state.previous, value) {
+      Lt(_) -> { !int_add(state.total, !int_subtract(value, !int_multiply(state.previous, 2))) }
+      | (_) -> { !int_add(state.total, value) }
+    }
+    {total: total, previous: value}
+  })
+  final.total
+}
+
+[roman_to_int("MCMXCIV"), roman_to_int("XLII"), roman_to_int("CDXLIV"), roman_to_int("MMXXVI")]

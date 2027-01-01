@@ -1,0 +1,52 @@
+let {list} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let characters = (text) -> { split(text, "") }
+
+let digit = (c) -> {
+  match !int_parse(c) {
+    Ok(d) -> { d }
+    Error(_) -> { 0 }
+  }
+}
+
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let luhn = (text) -> {
+  let digits = list.map(characters(text), (c) -> { digit(c) })
+  let reversed = list.reverse(digits)
+  let result = !list_fold(reversed, {sum: 0, index: 0}, (d, state) -> {
+    let doubled = match !equal(modulo(state.index, 2), 1) {
+      True(_) -> {
+        let x = !int_multiply(d, 2)
+        match !int_compare(x, 9) {
+          Gt(_) -> { !int_subtract(x, 9) }
+          Eq(_) -> { x }
+          Lt(_) -> { x }
+        }
+      }
+      False(_) -> { d }
+    }
+    {
+      sum: !int_add(state.sum, doubled),
+      index: !int_add(state.index, 1)
+    }
+  })
+  !equal(modulo(result.sum, 10), 0)
+}
+
+[
+  luhn("4539148803436467"),
+  luhn("8273123273520569"),
+  luhn("79927398713"),
+  luhn("0")
+]

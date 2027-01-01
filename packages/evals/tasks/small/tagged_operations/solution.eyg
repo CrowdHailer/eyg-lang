@@ -1,0 +1,9 @@
+let operations = [Add(5), Multiply(3), Negate({}), Subtract(4), Multiply(!int_subtract(0, 2))]
+!list_fold(operations, 7, (operation, state) -> {
+  match operation {
+    Add(n) -> { !int_add(state, n) }
+    Multiply(n) -> { !int_multiply(state, n) }
+    Negate(_) -> { !int_subtract(0, state) }
+    Subtract(n) -> { !int_subtract(state, n) }
+  }
+})

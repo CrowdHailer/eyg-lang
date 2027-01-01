@@ -1,0 +1,81 @@
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let characters = (text) -> { split(text, "") }
+
+let reverse = (items) -> {
+  !list_fold(items, [], (item, acc) -> { [item, ..acc] })
+}
+
+let char_from_code = (n) -> {
+  match !string_from_binary(!binary_from_integers([n])) {
+    Ok(text) -> { text }
+    Error(_) -> { "" }
+  }
+}
+
+let quote = char_from_code(34)
+let raw = "7,QSmith, JohnQ,Qthe QQbigQQ oneQ,,end"
+let line = !string_replace(raw, "Q", quote)
+
+let parse_csv = (line, quote) -> {
+  let process = !fix((process, chars, field, fields, in_quotes) -> {
+    match !list_pop(chars) {
+      Error(_) -> {
+        reverse([field, ..fields])
+      }
+      Ok(pair) -> {
+        let {head, tail} = pair
+        match !equal(head, quote) {
+          True(_) -> {
+            match !equal(in_quotes, 1) {
+              True(_) -> {
+                match !list_pop(tail) {
+                  Error(_) -> {
+                    process([], field, fields, 0)
+                  }
+                  Ok(next_pair) -> {
+                    let {head: next, tail: rest} = next_pair
+                    match !equal(next, quote) {
+                      True(_) -> {
+                        process(rest, !string_append(field, quote), fields, 1)
+                      }
+                      False(_) -> {
+                        process(tail, field, fields, 0)
+                      }
+                    }
+                  }
+                }
+              }
+              False(_) -> {
+                process(tail, field, fields, 1)
+              }
+            }
+          }
+          False(_) -> {
+            match !equal(head, ",") {
+              True(_) -> {
+                match !equal(in_quotes, 1) {
+                  True(_) -> {
+                    process(tail, !string_append(field, ","), fields, 1)
+                  }
+                  False(_) -> {
+                    process(tail, "", [field, ..fields], 0)
+                  }
+                }
+              }
+              False(_) -> {
+                process(tail, !string_append(field, head), fields, in_quotes)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  process(characters(line), "", [], 0)
+}
+
+parse_csv(line, quote)

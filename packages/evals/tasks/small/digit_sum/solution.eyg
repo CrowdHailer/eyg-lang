@@ -1,0 +1,16 @@
+let power = !fix((self, n) -> {
+  match !equal(n, 0) {
+    True(_) -> { 1 }
+    False(_) -> { !int_multiply(2, self(!int_subtract(n, 1))) }
+  }
+})
+let text = !int_to_string(power(50))
+let {head, tail} = !string_split(text, "")
+let chars = [head, ..tail]
+let digit_sum = !list_fold(chars, 0, (char, acc) -> {
+  match !int_parse(char) {
+    Ok(digit) -> { !int_add(acc, digit) }
+    Error(_) -> { acc }
+  }
+})
+digit_sum

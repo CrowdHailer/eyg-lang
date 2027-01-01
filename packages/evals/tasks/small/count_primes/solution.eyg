@@ -1,0 +1,39 @@
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let is_prime = (n) -> {
+  let test = !fix((test, divisor) -> {
+    match !int_compare(divisor, n) {
+      Lt(_) -> {
+        match !equal(modulo(n, divisor), 0) {
+          True(_) -> { False({}) }
+          False(_) -> { test(!int_add(divisor, 1)) }
+        }
+      }
+      Eq(_) -> { True({}) }
+      Gt(_) -> { True({}) }
+    }
+  })
+  test(2)
+}
+
+let count = !list_fold(range(2, 499), 0, (n, total) -> {
+  match is_prime(n) {
+    True(_) -> { !int_add(total, 1) }
+    False(_) -> { total }
+  }
+})
+
+count

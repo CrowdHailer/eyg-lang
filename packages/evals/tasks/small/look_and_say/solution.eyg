@@ -1,0 +1,28 @@
+let next_term = (s) -> {
+  let {head, tail} = !string_split(s, "")
+  let state0 = {prev: head, count: 1, acc: ""}
+  let accum = !list_fold(tail, state0, (d, st) -> {
+    match !equal(d, st.prev) {
+      True(_) -> { {prev: st.prev, count: !int_add(st.count, 1), acc: st.acc} }
+      False(_) -> {
+        let part = !string_append(!int_to_string(st.count), st.prev)
+        {prev: d, count: 1, acc: !string_append(st.acc, part)}
+      }
+    }
+  })
+  let part = !string_append(!int_to_string(accum.count), accum.prev)
+  !string_append(accum.acc, part)
+}
+
+let generate = !fix((generate, k, s) -> {
+  match !int_compare(k, 1) {
+    Eq(_) -> { s }
+    Gt(_) -> {
+      let next = next_term(s)
+      generate(!int_subtract(k, 1), next)
+    }
+    Lt(_) -> { s }
+  }
+})
+
+generate(8, "1")

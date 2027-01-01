@@ -1,0 +1,27 @@
+let {list} = @standard
+let transpose = !fix((transpose, rows) -> {
+  match !list_pop(rows) {
+    Error(_) -> { [] }
+    Ok({head: first_row, tail: remaining}) -> {
+      match !list_pop(first_row) {
+        Error(_) -> { [] }
+        Ok(_) -> {
+          let heads = list.map(rows, (row) -> {
+            match !list_pop(row) {
+              Ok({head, tail}) -> { head }
+              Error(_) -> { 0 }
+            }
+          })
+          let tails = list.map(rows, (row) -> {
+            match !list_pop(row) {
+              Ok({head, tail}) -> { tail }
+              Error(_) -> { [] }
+            }
+          })
+          [heads, ..transpose(tails)]
+        }
+      }
+    }
+  }
+})
+transpose([[1, 2, 3], [4, 5, 6]])

@@ -1,0 +1,40 @@
+let {list} = @standard
+
+let text = "The cat sat on the mat. The dog, seeing the cat, sat by the door!"
+let lower = !string_lowercase(text)
+let cleaned = !string_replace(!string_replace(!string_replace(lower, ".", " "), ",", " "), "!", " ")
+
+let {head, tail} = !string_split(cleaned, " ")
+let words0 = [head, ..tail]
+
+let non_empty = (w) -> {
+  match !equal(w, "") {
+    True(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+
+let words = list.filter(non_empty, words0)
+
+let add_word = !fix((add_word, counts, word) -> {
+  match !list_pop(counts) {
+    Error(_) -> { [{word: word, count: 1}] }
+    Ok({head, tail}) -> {
+      match !equal(head.word, word) {
+        True(_) -> { [{word: word, count: !int_add(head.count, 1)}, ..tail] }
+        | (_) -> { [head, ..add_word(tail, word)] }
+      }
+    }
+  }
+})
+
+let counts = !list_fold(words, [], (word, counts) -> { add_word(counts, word) })
+
+let best = !list_fold(counts, {word: "", count: 0}, (entry, best) -> {
+  match !int_compare(entry.count, best.count) {
+    Gt(_) -> { entry }
+    | (_) -> { best }
+  }
+})
+
+{word: best.word, count: best.count}

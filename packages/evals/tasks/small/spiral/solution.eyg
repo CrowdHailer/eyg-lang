@@ -1,0 +1,66 @@
+let {list} = @standard
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let position = (r, c) -> {
+  let p = {row: r, col: c}
+  p
+}
+
+let spiral = !fix((spiral, rows, cols, top, left) -> {
+  match !int_compare(rows, 0) {
+    Gt(_) -> {
+      match !int_compare(cols, 0) {
+        Gt(_) -> {
+          let right = !int_subtract(!int_add(left, cols), 1)
+          let bottom = !int_subtract(!int_add(top, rows), 1)
+          let top_positions = list.map(range(left, right), (c) -> { position(top, c) })
+          let right_positions = match !int_compare(rows, 1) {
+            Gt(_) -> { list.map(range(!int_add(top, 1), bottom), (r) -> { position(r, right) }) }
+            Eq(_) -> { [] }
+            Lt(_) -> { [] }
+          }
+          let bottom_positions = match !int_compare(rows, 1) {
+            Gt(_) -> {
+              match !int_compare(cols, 1) {
+                Gt(_) -> { list.map(list.reverse(range(left, !int_subtract(right, 1))), (c) -> { position(bottom, c) }) }
+                Eq(_) -> { [] }
+                Lt(_) -> { [] }
+              }
+            }
+            Eq(_) -> { [] }
+            Lt(_) -> { [] }
+          }
+          let left_positions = match !int_compare(rows, 2) {
+            Gt(_) -> {
+              match !int_compare(cols, 1) {
+                Gt(_) -> { list.map(list.reverse(range(!int_add(top, 1), !int_subtract(bottom, 1))), (r) -> { position(r, left) }) }
+                Eq(_) -> { [] }
+                Lt(_) -> { [] }
+              }
+            }
+            Eq(_) -> { [] }
+            Lt(_) -> { [] }
+          }
+          let border = list.append(list.append(list.append(top_positions, right_positions), bottom_positions), left_positions)
+          list.append(border, spiral(!int_subtract(rows, 2), !int_subtract(cols, 2), !int_add(top, 1), !int_add(left, 1)))
+        }
+        Eq(_) -> { [] }
+        Lt(_) -> { [] }
+      }
+    }
+    Eq(_) -> { [] }
+    Lt(_) -> { [] }
+  }
+})
+
+let positions = spiral(4, 4, 0, 0)
+list.map(positions, (pos) -> {
+  !int_add(!int_add(!int_multiply(pos.row, 4), pos.col), 1)
+})

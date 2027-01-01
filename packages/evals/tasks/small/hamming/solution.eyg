@@ -1,0 +1,22 @@
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+let hamming = !fix((hamming, left, right) -> {
+  match !list_pop(left) {
+    Error(_) -> { 0 }
+    Ok({head: lh, tail: lt}) -> {
+      match !list_pop(right) {
+        Error(_) -> { 0 }
+        Ok({head: rh, tail: rt}) -> {
+          match !equal(lh, rh) {
+            True(_) -> { hamming(lt, rt) }
+            False(_) -> { !int_add(1, hamming(lt, rt)) }
+          }
+        }
+      }
+    }
+  }
+})
+hamming(characters("GAGCCTACTAACGGGAT"), characters("CATCGTAATGACGGCCT"))

@@ -1,0 +1,23 @@
+let {list} = @standard
+let remainder = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+let gcd = !fix((gcd, a, b) -> {
+  match !equal(b, 0) {
+    True(_) -> { a }
+    False(_) -> { gcd(b, remainder(a, b)) }
+  }
+})
+let divide = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+let lcm = (a, b) -> {
+  !int_multiply(divide(a, gcd(a, b)), b)
+}
+list.fold([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], 1, (n, acc) -> { lcm(acc, n) })

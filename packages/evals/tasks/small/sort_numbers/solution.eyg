@@ -1,0 +1,17 @@
+let insert = !fix((insert, sorted, item) -> {
+  match !list_pop(sorted) {
+    Error(_) -> { [item] }
+    Ok({head, tail}) -> {
+      match !int_compare(item, head) {
+        Lt(_) -> { [item, ..sorted] }
+        | (_) -> { [head, ..insert(tail, item)] }
+      }
+    }
+  }
+})
+
+let sort = (items) -> {
+  !list_fold(items, [], (item, sorted) -> { insert(sorted, item) })
+}
+
+sort([42, -7, 19, 0, 88, -7, 3, 56, -31, 12, 99, 1, 64, -2, 27])

@@ -1,0 +1,16 @@
+let {list, string} = @standard
+let people = [
+  {name: "Ada", age: 36},
+  {name: "Ben", age: 17},
+  {name: "Cleo", age: 18},
+  {name: "Dev", age: 9},
+  {name: "Eve", age: 64}
+]
+let over18 = list.filter((person) -> {
+  match !int_compare(person.age, 18) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}, people)
+let names_upper = list.map(over18, (person) -> { !string_uppercase(person.name) })
+string.join(names_upper, ", ")

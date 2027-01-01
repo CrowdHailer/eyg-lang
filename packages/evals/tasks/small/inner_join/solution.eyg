@@ -1,0 +1,24 @@
+let {list} = @standard
+
+let users = [
+  {id:1, name:"Ada"},
+  {id:2, name:"Ben"},
+  {id:3, name:"Cleo"}
+]
+
+let orders = [
+  {user_id:3, amount:250},
+  {user_id:1, amount:40},
+  {user_id:3, amount:15},
+  {user_id:1, amount:60}
+]
+
+let totals = list.map(users, (user) -> {
+  let user_orders = list.filter((order) -> { !equal(order.user_id, user.id) }, orders)
+  let total = list.fold(user_orders, 0, (order, acc) -> {
+    !int_add(order.amount, acc)
+  })
+  {name: user.name, total: total}
+})
+
+totals

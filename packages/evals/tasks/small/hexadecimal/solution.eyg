@@ -1,0 +1,30 @@
+let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+let nth = !fix((nth, items, index) -> {
+  match !list_pop(items) {
+    Error(_) -> { "0" }
+    Ok({head, tail}) -> {
+      match !int_compare(index, 0) {
+        Eq(_) -> { head }
+        Gt(_) -> { nth(tail, !int_subtract(index, 1)) }
+        Lt(_) -> { "0" }
+      }
+    }
+  }
+})
+
+let to_hex = !fix((to_hex, n) -> {
+  match !int_compare(n, 16) {
+    Lt(_) -> { nth(digits, n) }
+    | (_) -> {
+      let q = match !int_divide(n, 16) {
+        Ok(value) -> { value }
+        Error(_) -> { 0 }
+      }
+      let r = !int_subtract(n, !int_multiply(q, 16))
+      !string_append(to_hex(q), nth(digits, r))
+    }
+  }
+})
+
+[to_hex(48879), to_hex(255), to_hex(4096), to_hex(0)]

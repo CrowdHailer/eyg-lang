@@ -1,0 +1,48 @@
+let input = "Hello, World! xyz"
+let empty_bin = !binary_from_integers([])
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    | (_) -> { 0 }
+  }
+}
+let shift_byte = (byte) -> {
+  match !int_compare(byte, 65) {
+    Lt(_) -> { byte }
+    | (_) -> {
+      match !int_compare(byte, 90) {
+        Gt(_) -> {
+          match !int_compare(byte, 97) {
+            Lt(_) -> { byte }
+            | (_) -> {
+              match !int_compare(byte, 122) {
+                Gt(_) -> { byte }
+                | (_) -> {
+                  let offset = !int_subtract(byte, 97)
+                  let shifted = !int_add(offset, 7)
+                  let wrapped = modulo(shifted, 26)
+                  !int_add(wrapped, 97)
+                }
+              }
+            }
+          }
+        }
+        | (_) -> {
+          let offset = !int_subtract(byte, 65)
+          let shifted = !int_add(offset, 7)
+          let wrapped = modulo(shifted, 26)
+          !int_add(wrapped, 65)
+        }
+      }
+    }
+  }
+}
+let processed = !binary_fold(!string_to_binary(input), {result: empty_bin}, (byte, acc) -> {
+  let new_byte = shift_byte(byte)
+  let new_bin = !binary_concat(acc.result, !binary_from_integers([new_byte]))
+  {result: new_bin}
+})
+match !string_from_binary(processed.result) {
+  Ok(text) -> { text }
+  Error(_) -> { "" }
+}

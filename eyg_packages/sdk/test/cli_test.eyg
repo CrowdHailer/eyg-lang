@@ -31,6 +31,22 @@ let replies = (arguments, reply) -> {
     let _ = assert.equal(Error("error: no x"), returned)
     {}
   }},
+  {name: "sdk limit stops a program that does not end", test: (_) -> {
+    let command = cli.limit(cli.command("/work"), 20)
+    let replies = (exit) -> {
+      expect.exec((got) -> {
+        let arguments = ["20", "eyg", "eval", "-c", "x"]
+        let _ = assert.equal({program: "timeout", directory: "/work", arguments, environment: []}, got)
+        Ok({exit, output: "x
+"})
+      })
+    }
+    let stopped = expect.run((_) -> { cli.evaluate(command, "x") }, [replies(124)])
+    let _ = assert.equal(Error("the program did not end within the time limit"), stopped)
+    let returned = expect.run((_) -> { cli.evaluate(command, "x") }, [replies(0)])
+    let _ = assert.equal(Ok("x"), returned)
+    {}
+  }},
   {name: "sdk run with a policy", test: (_) -> {
     let returned = expect.run((_) -> { cli.run_with_policy(cli.command("/work"), "p.eyg", "x") }, [
       replies(["run", "--policy", "p.eyg", "-c", "x"], Error("not found"))

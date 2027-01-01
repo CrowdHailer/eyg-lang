@@ -1,0 +1,12 @@
+let parse_all = !fix((parse_all, strings, sum) -> {
+  match !list_pop(strings) {
+    Error(_) -> { Ok(sum) }
+    Ok({head, tail}) -> {
+      match !int_parse(head) {
+        Ok(n) -> { parse_all(tail, !int_add(sum, n)) }
+        Error(_) -> { Error(head) }
+      }
+    }
+  }
+})
+parse_all(["12", "40", "x7", "9", "?"], 0)

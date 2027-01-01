@@ -1,0 +1,7 @@
+let fib = !fix((go, n, a, b) -> {
+  match !int_compare(n, 0) {
+    Eq(_) -> { a }
+    | (_) -> { go(!int_subtract(n, 1), b, !int_add(a, b)) }
+  }
+})
+fib(70, 0, 1)

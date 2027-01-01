@@ -1,0 +1,16 @@
+let {list} = @standard
+let numbers = [5, 12, 12, 9, 3, 11, 12, 11]
+let update = (n, state) -> {
+  match !int_compare(n, state.max) {
+    Gt(_) -> { {max: n, second: state.max} }
+    Eq(_) -> { state }
+    Lt(_) -> {
+      match !int_compare(n, state.second) {
+        Gt(_) -> { {max: state.max, second: n} }
+        | (_) -> { state }
+      }
+    }
+  }
+}
+let final = list.fold(numbers, {max: 0, second: 0}, update)
+final.second

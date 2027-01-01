@@ -1,0 +1,18 @@
+// compute popcount for each number
+let {list} = @standard
+let popcount = !fix((pc, n) -> {
+  match !int_compare(n, 0) {
+    Eq(_) -> { 0 }
+    | (_) -> {
+      match !int_divide(n, 2) {
+        Ok(q) -> {
+          let rem = !int_subtract(n, !int_multiply(q, 2))
+          !int_add(rem, pc(q))
+        }
+        Error(_) -> { 0 }
+      }
+    }
+  }
+})
+let numbers = [0, 1, 255, 1023, 1000000]
+list.map(numbers, popcount)

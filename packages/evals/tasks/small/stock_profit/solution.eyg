@@ -1,0 +1,16 @@
+let {list} = @standard
+let prices = [9, 11, 8, 5, 7, 10, 3, 6, 9, 4, 8]
+let init = {min: 1000000, profit: 0}
+let result = list.fold(prices, init, (price, acc) -> {
+  let candidate = !int_subtract(price, acc.min)
+  let maxp = match !int_compare(candidate, acc.profit) {
+    Gt(_) -> { candidate }
+    | (_) -> { acc.profit }
+  }
+  let newmin = match !int_compare(price, acc.min) {
+    Lt(_) -> { price }
+    | (_) -> { acc.min }
+  }
+  {min: newmin, profit: maxp}
+})
+result.profit

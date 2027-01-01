@@ -1,0 +1,18 @@
+let mod = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let pow_mod = !fix((pow_mod, base, exponent, modulus) -> {
+  match !int_compare(exponent, 0) {
+    Eq(_) -> { 1 }
+    | (_) -> {
+      let smaller = pow_mod(base, !int_subtract(exponent, 1), modulus)
+      mod(!int_multiply(base, smaller), modulus)
+    }
+  }
+})
+
+pow_mod(7, 222, 1000003)

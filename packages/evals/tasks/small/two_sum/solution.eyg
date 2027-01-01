@@ -1,0 +1,58 @@
+let {list} = @standard
+
+let numbers = [11, 15, 2, 7, 30, 21, 4]
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let item_at = !fix((item_at, items, index) -> {
+  match !list_pop(items) {
+    Error(_) -> { 0 }
+    Ok({head, tail}) -> {
+      match !equal(index, 0) {
+        True(_) -> { head }
+        False(_) -> { item_at(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let indexes = range(0, !int_subtract(list.length(numbers), 1))
+
+let indexed = list.map(indexes, (i) -> {
+  {position: i, number: item_at(numbers, i)}
+})
+
+let find_with_first = !fix((find_with_first, first, rest) -> {
+  match !list_pop(rest) {
+    Error(_) -> { NotFound({}) }
+    Ok({head, tail}) -> {
+      match !equal(!int_add(first.number, head.number), 25) {
+        True(_) -> { Found({first: first.position, second: head.position}) }
+        False(_) -> { find_with_first(first, tail) }
+      }
+    }
+  }
+})
+
+let find_pair = !fix((find_pair, items) -> {
+  match !list_pop(items) {
+    Error(_) -> { NotFound({}) }
+    Ok({head, tail}) -> {
+      match find_with_first(head, tail) {
+        Found(pair) -> { Found(pair) }
+        NotFound(_) -> { find_pair(tail) }
+      }
+    }
+  }
+})
+
+match find_pair(indexed) {
+  Found(pair) -> { {first: pair.first, second: pair.second} }
+  NotFound(_) -> { {first: 0, second: 0} }
+}

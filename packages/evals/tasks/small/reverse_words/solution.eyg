@@ -1,0 +1,9 @@
+let {list, string} = @standard
+let reverse_word = (word) -> {
+  let split = !string_split(word, "")
+  string.concat(list.reverse([split.head, ..split.tail]))
+}
+let split = !string_split("stressed desserts live on", " ")
+let words = [split.head, ..split.tail]
+let reversed_words = list.map(words, reverse_word)
+string.join(reversed_words, " ")

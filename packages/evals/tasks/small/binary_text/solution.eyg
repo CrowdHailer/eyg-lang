@@ -1,0 +1,28 @@
+let {list} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let binary_to_int = (bits) -> {
+  let digits = split(bits, "")
+  !list_fold(digits, 0, (digit, acc) -> {
+    match !int_parse(digit) {
+      Ok(bit) -> { !int_add(!int_multiply(acc, 2), bit) }
+      Error(_) -> { acc }
+    }
+  })
+}
+
+let decode = (bits) -> {
+  let n = binary_to_int(bits)
+  match !string_from_binary(!binary_from_integers([n])) {
+    Ok(text) -> { text }
+    Error(_) -> { "" }
+  }
+}
+
+let encoded = "01000101 01011001 01000111 00100001"
+let groups = split(encoded, " ")
+list.fold(groups, "", (bits, acc) -> { !string_append(acc, decode(bits)) })

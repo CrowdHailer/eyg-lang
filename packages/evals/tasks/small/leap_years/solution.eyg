@@ -1,0 +1,25 @@
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    Error(_) -> { 0 }
+  }
+}
+let is_leap = (year) -> {
+  match !equal(modulo(year, 100), 0) {
+    True(_) -> { !equal(modulo(year, 400), 0) }
+    False(_) -> { !equal(modulo(year, 4), 0) }
+  }
+}
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+!list_fold(range(1890, 2110), 0, (year, count) -> {
+  match is_leap(year) {
+    True(_) -> { !int_add(count, 1) }
+    False(_) -> { count }
+  }
+})

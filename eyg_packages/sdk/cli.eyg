@@ -8,7 +8,14 @@ let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbb
 // The imports and files of a program are relative to the directory.
 // It has to be absolute, `Exec` resolves others from the directory of this file.
 // Use the reply of `perform CWD({})` for the directory that the tool was started in.
-let command = (directory) -> { {program: "eyg", directory, environment: []} }
+let command = (directory) -> { {program: "eyg", arguments: [], directory, environment: []} }
+
+// Stop programs that take longer, use this for code that is not trusted to end.
+// It needs the `timeout` command, this is part of coreutils.
+let limit = (command, seconds) -> {
+  let arguments = [!int_to_string(seconds), command.program, ..command.arguments]
+  {program: "timeout", arguments, ..command}
+}
 
 let drop_newline = (text) -> {
   let {head, tail} = !string_split(text, "\n")
@@ -23,13 +30,19 @@ let drop_newline = (text) -> {
   }
 }
 
-let execute = ({program, directory, environment}, arguments) -> {
-  match perform Exec({program, arguments, directory, environment}) {
+let execute = ({program, arguments: first, directory, environment}, arguments) -> {
+  match perform Exec({program, arguments: list.append(first, arguments), directory, environment}) {
     Ok({exit, output}) -> {
       let output = drop_newline(output)
       match !equal(exit, 0) {
         True(_) -> { Ok(output) }
-        False(_) -> { Error(output) }
+        False(_) -> {
+          // The exit code of `timeout` when it stopped the command.
+          match !equal({program, exit}, {program: "timeout", exit: 124}) {
+            True(_) -> { Error("the program did not end within the time limit") }
+            False(_) -> { Error(output) }
+          }
+        }
       }
     }
     Error(reason) -> { Error(reason) }
@@ -50,4 +63,4 @@ let run_with_policy = (command, policy, code) -> {
   execute(command, ["run", "--policy", policy, "-c", code])
 }
 
-{command, check, evaluate, run, run_with_policy}
+{command, limit, check, evaluate, run, run_with_policy}

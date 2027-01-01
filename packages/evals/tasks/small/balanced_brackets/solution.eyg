@@ -1,0 +1,85 @@
+let is_open = (c) -> {
+  match !equal(c, "(") {
+    True(_) -> { True({}) }
+    False(_) -> {
+      match !equal(c, "[") {
+        True(_) -> { True({}) }
+        False(_) -> {
+          match !equal(c, "{") {
+            True(_) -> { True({}) }
+            False(_) -> { False({}) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let matches = (open, close) -> {
+  match !equal(open, "(") {
+    True(_) -> { !equal(close, ")") }
+    False(_) -> {
+      match !equal(open, "[") {
+        True(_) -> { !equal(close, "]") }
+        False(_) -> {
+          match !equal(open, "{") {
+            True(_) -> { !equal(close, "}") }
+            False(_) -> { False({}) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let characters = (text) -> { split(text, "") }
+
+let process = !fix((process, chars, stack) -> {
+  let stack_empty = (stack) -> {
+    match !list_pop(stack) {
+      Error(_) -> { True({}) }
+      Ok({head, tail}) -> { False({}) }
+    }
+  }
+  let close_step = (close, stack, rest) -> {
+    match !list_pop(stack) {
+      Error(_) -> { False({}) }
+      Ok({head, tail}) -> {
+        match matches(head, close) {
+          True(_) -> { process(rest, tail) }
+          False(_) -> { False({}) }
+        }
+      }
+    }
+  }
+  match !list_pop(chars) {
+    Error(_) -> { stack_empty(stack) }
+    Ok({head, tail}) -> {
+      match is_open(head) {
+        True(_) -> { process(tail, [head, ..stack]) }
+        False(_) -> { close_step(head, stack, tail) }
+      }
+    }
+  }
+})
+
+let balanced = (text) -> {
+  match !equal(!string_length(text), 0) {
+    True(_) -> { True({}) }
+    False(_) -> { process(characters(text), []) }
+  }
+}
+
+let check_many = !fix((check_many, texts) -> {
+  match !list_pop(texts) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> { [balanced(head), ..check_many(tail)] }
+  }
+})
+
+check_many(["([]{})", "([)]", "((", "", "}{", "{[()()]}"])

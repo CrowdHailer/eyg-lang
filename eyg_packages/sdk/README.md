@@ -18,7 +18,7 @@ cli.evaluate(cli.command("/work"), same)
 - `source` writes programs around other code and tells if a program computes its value.
 - `cli` checks, evaluates and runs code, each returns `Ok(output)` or `Error(output)`.
   Code runs in the directory given to `cli.command`, use `perform CWD({})` for the current one.
-  Use `cli.run_with_policy` with the path of `sealed.eyg` for code that is not trusted.
+  Use `cli.limit(command, seconds)` for code that may not end and `cli.run_with_policy` with the path of `sealed.eyg` for code that is not trusted.
 - `llm` gets completions from Ollama with the `run` tool of the coding agent.
 - `agent.work(config, prompt, execute)` is a coding agent, `execute` decides how its code runs.
 

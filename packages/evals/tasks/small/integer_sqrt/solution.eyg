@@ -1,0 +1,20 @@
+let n = 90000000012345
+let sqrt_floor = !fix((search, lo, hi) -> {
+  let diff = !int_subtract(hi, lo)
+  match !int_compare(diff, 1) {
+    Eq(_) -> { lo }
+    | (_) -> {
+      match !int_divide(diff, 2) {
+        Ok(half) -> {
+          let mid = !int_add(lo, half)
+          match !int_compare(!int_multiply(mid, mid), n) {
+            Gt(_) -> { search(lo, mid) }
+            | (_) -> { search(mid, hi) }
+          }
+        }
+        Error(_) -> { lo }
+      }
+    }
+  }
+})
+sqrt_floor(0, 10000000)

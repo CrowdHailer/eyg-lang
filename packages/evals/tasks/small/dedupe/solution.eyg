@@ -1,0 +1,8 @@
+let {list} = @standard
+let input = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9]
+list.fold(input, [], (item, seen) -> {
+  match list.contains(seen, item) {
+    True(_) -> { seen }
+    False(_) -> { list.append(seen, [item]) }
+  }
+})

@@ -1,0 +1,55 @@
+let {list} = @standard
+
+let get_at = !fix((get_at, items, index) -> {
+  match !list_pop(items) {
+    Error(_) -> { 0 }
+    Ok({head, tail}) -> {
+      match !equal(index, 0) {
+        True(_) -> { head }
+        False(_) -> { get_at(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let transpose = (matrix) -> {
+  match !list_pop(matrix) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      let width = list.length(head)
+      let indices = range(0, !int_subtract(width, 1))
+      list.map(indices, (index) -> {
+        list.map(matrix, (row) -> { get_at(row, index) })
+      })
+    }
+  }
+}
+
+let dot = (row, column) -> {
+  let final = list.fold(row, {sum: 0, rest: column}, (a, state) -> {
+    match !list_pop(state.rest) {
+      Error(_) -> { state }
+      Ok({head, tail}) -> {
+        {sum: !int_add(state.sum, !int_multiply(a, head)), rest: tail}
+      }
+    }
+  })
+  final.sum
+}
+
+let multiply = (a, b) -> {
+  let columns = transpose(b)
+  list.map(a, (row) -> {
+    list.map(columns, (column) -> { dot(row, column) })
+  })
+}
+
+multiply([[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10], [11, 12]])

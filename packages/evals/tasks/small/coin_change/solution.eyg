@@ -1,0 +1,19 @@
+let coins = [1, 2, 5, 10, 20, 50]
+let ways = !fix((self, pair) -> {
+  let {amount, coins} = pair
+  match !int_compare(amount, 0) {
+    Eq(_) -> { 1 }
+    Lt(_) -> { 0 }
+    Gt(_) -> {
+      match !list_pop(coins) {
+        Error(_) -> { 0 }
+        Ok({head, tail}) -> {
+          let with = self({amount: !int_subtract(amount, head), coins: coins})
+          let without = self({amount: amount, coins: tail})
+          !int_add(with, without)
+        }
+      }
+    }
+  }
+})
+ways({amount: 50, coins: coins})

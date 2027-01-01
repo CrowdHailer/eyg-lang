@@ -104,10 +104,12 @@ let ask = (config, system, prompt) -> {
 
 // Grade each task and print a line for it, the status is the number that did not pass.
 let report = (names, program) -> {
-  let command = cli.command(expect(match perform CWD({}) {
+  let directory = expect(match perform CWD({}) {
     Ok(directory) -> { Ok(directory) }
     Error(_) -> { Error("no current directory") }
-  }))
+  })
+  // There is no count of steps as in the other architectures, so this depends on the computer.
+  let command = cli.limit(cli.command(directory), 60)
   !list_fold(names, 0, (name, failed) -> {
     let outcome = match program(name) {
       Ok(code) -> { grade(command, name, code) }

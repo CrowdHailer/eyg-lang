@@ -1,0 +1,47 @@
+let {list, string} = @standard
+
+let words = ["listen", "silent", "rat", "tar", "enlist", "art", "dog"]
+
+let compare_text = (a, b) -> {
+  !binary_compare(!string_to_binary(a), !string_to_binary(b))
+}
+
+let insert_char = !fix((insert, sorted, ch) -> {
+  match !list_pop(sorted) {
+    Error(_) -> { [ch] }
+    Ok({head, tail}) -> {
+      match compare_text(ch, head) {
+        Gt(_) -> { [head, ..insert(tail, ch)] }
+        | (_) -> { [ch, ..sorted] }
+      }
+    }
+  }
+})
+
+let sort_chars = (chars) -> {
+  !list_fold(chars, [], (ch, sorted) -> { insert_char(sorted, ch) })
+}
+
+let key_of = (word) -> {
+  let split = !string_split(word, "")
+  let chars = [split.head, ..split.tail]
+  string.concat(sort_chars(chars))
+}
+
+let add_word = !fix((add_word, groups, key, word) -> {
+  match !list_pop(groups) {
+    Error(_) -> { [{key, words: [word]}] }
+    Ok({head, tail}) -> {
+      match !equal(head.key, key) {
+        True(_) -> { [{key: head.key, words: list.append(head.words, [word])}, ..tail] }
+        False(_) -> { [head, ..add_word(tail, key, word)] }
+      }
+    }
+  }
+})
+
+let groups = !list_fold(words, [], (word, groups) -> {
+  add_word(groups, key_of(word), word)
+})
+
+list.map(groups, (group) -> { group.words })

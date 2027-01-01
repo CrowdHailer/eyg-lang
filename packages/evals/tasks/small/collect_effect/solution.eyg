@@ -1,0 +1,18 @@
+let work = (_) -> {
+  let _ = perform Note("start")
+  let total = !list_fold([1, 2, 3], 0, (item, total) -> {
+    let _ = perform Note(!string_append("item ", !int_to_string(item)))
+    !int_add(total, item)
+  })
+  let _ = perform Note("end")
+  total
+}
+
+let note_handler = (note, resume) -> {
+  let result = resume({})
+  {lines: [note, ..result.lines], value: result.value}
+}
+
+handle Note(note_handler, (_) -> {
+  {lines: [], value: work({})}
+})

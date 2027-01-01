@@ -1,0 +1,38 @@
+let {list, string} = @standard
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    Eq(_) -> { [first] }
+    Lt(_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let fizzbuzz = (n) -> {
+  let by3 = !equal(modulo(n, 3), 0)
+  let by5 = !equal(modulo(n, 5), 0)
+  match by3 {
+    True(_) -> {
+      match by5 {
+        True(_) -> { "FizzBuzz" }
+        False(_) -> { "Fizz" }
+      }
+    }
+    False(_) -> {
+      match by5 {
+        True(_) -> { "Buzz" }
+        False(_) -> { !int_to_string(n) }
+      }
+    }
+  }
+}
+
+let items = list.map(range(1, 20), fizzbuzz)
+string.join(items, " ")

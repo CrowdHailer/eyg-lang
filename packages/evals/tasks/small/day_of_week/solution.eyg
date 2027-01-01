@@ -1,0 +1,43 @@
+let divide = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+let modulo = (a, b) -> {
+  !int_subtract(a, !int_multiply(divide(a, b), b))
+}
+let names = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+let nth = !fix((nth, items, index) -> {
+  match !list_pop(items) {
+    Ok({head, tail}) -> {
+      match !equal(index, 0) {
+        True(_) -> { head }
+        False(_) -> { nth(tail, !int_subtract(index, 1)) }
+      }
+    }
+    Error(_) -> { "" }
+  }
+})
+let day_name = (h) -> {
+  nth(names, h)
+}
+let weekday = (year, month, day) -> {
+  let adjusted = match !int_compare(month, 3) {
+    Lt(_) -> { {year: !int_subtract(year, 1), month: !int_add(month, 12)} }
+    Eq(_) -> { {year: year, month: month} }
+    Gt(_) -> { {year: year, month: month} }
+  }
+  let y = adjusted.year
+  let m = adjusted.month
+  let k = modulo(y, 100)
+  let j = divide(y, 100)
+  let a = !int_add(day, divide(!int_multiply(13, !int_add(m, 1)), 5))
+  let b = !int_add(a, k)
+  let c = !int_add(b, divide(k, 4))
+  let d = !int_add(c, divide(j, 4))
+  let e = !int_add(d, !int_multiply(5, j))
+  let h = modulo(e, 7)
+  day_name(h)
+}
+[weekday(2000, 1, 1), weekday(1969, 7, 20), weekday(2024, 2, 29)]

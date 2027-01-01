@@ -1,0 +1,33 @@
+let romans = [
+  {value: 1000, symbol: "M"},
+  {value: 900, symbol: "CM"},
+  {value: 500, symbol: "D"},
+  {value: 400, symbol: "CD"},
+  {value: 100, symbol: "C"},
+  {value: 90, symbol: "XC"},
+  {value: 50, symbol: "L"},
+  {value: 40, symbol: "XL"},
+  {value: 10, symbol: "X"},
+  {value: 9, symbol: "IX"},
+  {value: 5, symbol: "V"},
+  {value: 4, symbol: "IV"},
+  {value: 1, symbol: "I"}
+]
+
+let to_roman = (n) -> {
+  let convert = !fix((convert, remaining, symbols, acc) -> {
+    match !list_pop(symbols) {
+      Error(_) -> { acc }
+      Ok({head, tail}) -> {
+        let {value, symbol} = head
+        match !int_compare(remaining, value) {
+          Lt(_) -> { convert(remaining, tail, acc) }
+          | (_) -> { convert(!int_subtract(remaining, value), symbols, !string_append(acc, symbol)) }
+        }
+      }
+    }
+  })
+  convert(n, romans, "")
+}
+
+[to_roman(1994), to_roman(3549), to_roman(444), to_roman(8)]

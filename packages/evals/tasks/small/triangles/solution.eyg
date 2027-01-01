@@ -1,0 +1,25 @@
+let solve = !fix((solve, a, b, count) -> {
+  match !int_compare(a, 119) {
+    Gt(_) -> { count }
+    | (_) -> {
+      match !int_compare(b, 119) {
+        Gt(_) -> { solve(!int_add(a, 1), !int_add(a, 1), count) }
+        | (_) -> {
+          let c = !int_subtract(!int_subtract(120, a), b)
+          match !int_compare(c, b) {
+            Lt(_) -> { solve(!int_add(a, 1), !int_add(a, 1), count) }
+            | (_) -> {
+              let lhs = !int_add(!int_multiply(a, a), !int_multiply(b, b))
+              let rhs = !int_multiply(c, c)
+              match !int_compare(lhs, rhs) {
+                Eq(_) -> { solve(a, !int_add(b, 1), !int_add(count, 1)) }
+                | (_) -> { solve(a, !int_add(b, 1), count) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+solve(1, 1, 0)

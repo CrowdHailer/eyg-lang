@@ -1,0 +1,30 @@
+let {list} = @standard
+
+let range = !fix((range, first, last) -> {
+  match !int_compare(first, last) {
+    Gt(_) -> { [] }
+    | (_) -> { [first, ..range(!int_add(first, 1), last)] }
+  }
+})
+
+let modulo = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(quotient) -> { !int_subtract(a, !int_multiply(quotient, b)) }
+    Error(_) -> { 0 }
+  }
+}
+
+let divisor_sum = (n) -> {
+  !list_fold(range(1, !int_subtract(n, 1)), 0, (item, state) -> {
+    match !equal(modulo(n, item), 0) {
+      True(_) -> { !int_add(state, item) }
+      False(_) -> { state }
+    }
+  })
+}
+
+let is_perfect = (n) -> {
+  !equal(divisor_sum(n), n)
+}
+
+list.filter(is_perfect, range(2, 499))

@@ -1,0 +1,15 @@
+let work = (_) -> {
+  let a = perform Fresh({})
+  let b = perform Fresh({})
+  let c = perform Fresh({})
+  [a, b, c]
+}
+let run = handle Fresh((_, resume) -> {
+  let next = (count) -> { resume(count)(!int_add(count, 1)) }
+  next
+}, (_) -> {
+  let ids = work({})
+  let finish = (next) -> { {ids, next} }
+  finish
+})
+run(100)

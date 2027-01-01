@@ -1,0 +1,8 @@
+let go = !fix((self, n, acc) -> {
+  match !int_compare(n, 100) {
+    Gt(_) -> { acc }
+    Eq(_) -> { !int_add(acc, !int_multiply(n, n)) }
+    Lt(_) -> { self(!int_add(n, 2), !int_add(acc, !int_multiply(n, n))) }
+  }
+})
+go(2, 0)
