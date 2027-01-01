@@ -307,22 +307,39 @@ pub fn generalise(type_: binding.Mono, level: Int, bindings) {
 }
 
 fn close(type_, level, bindings) {
+  do_close(type_, set.new(), level, bindings)
+}
+
+// `outer` holds the variables of the arguments, and of the lifts and replies of
+// effects, on the way to this arrow. An effect tail found there belongs to a
+// function that is supplied from outside, so this arrow has to keep it.
+fn do_close(type_, outer, level, bindings) {
   case binding.resolve(type_, bindings) {
     t.Fun(arg, eff, ret) -> {
-      let eff = close_eff(arg, eff, ret, level, bindings)
-      t.Fun(arg, eff, close(ret, level, bindings))
+      let outer = outer |> set.union(ftv(arg)) |> set.union(ftv_payload(eff))
+      let eff = close_eff(outer, eff, ret, level, bindings)
+      t.Fun(arg, eff, do_close(ret, outer, level, bindings))
     }
     _ -> type_
   }
 }
 
-fn close_eff(arg, eff, ret, level, bindings) {
+// The variables in the lifts and replies of an effect row, without its tail.
+fn ftv_payload(eff) {
+  case eff {
+    t.EffectExtend(_, #(lift, reply), tail) ->
+      set.union(ftv(lift), set.union(ftv(reply), ftv_payload(tail)))
+    _ -> set.new()
+  }
+}
+
+fn close_eff(outer, eff, ret, level, bindings) {
   let #(last, mapped) = eff_tail(eff)
   case last {
     Ok(i) -> {
       //  can only close if would also generalise
       let assert Ok(binding.Unbound(l)) = dict.get(bindings, i)
-      case !set.contains(set.union(ftv(arg), ftv(ret)), i) && l > level {
+      case !set.contains(set.union(outer, ftv(ret)), i) && l > level {
         True -> mapped
         False -> eff
       }
