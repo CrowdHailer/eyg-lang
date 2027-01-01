@@ -2,9 +2,10 @@
 // Run evals with EYG alone, from packages/evals:
 //
 //   ./eyg/entry.eyg check small/fizzbuzz api/short_ttl
+//   ./eyg/entry.eyg grade small/fizzbuzz ./answer.eyg
 //   ./eyg/entry.eyg ask gpt-oss:20b prompts/reference.md small/fizzbuzz
 //
-// `check` grades `solution.eyg`, `ask` grades a program from a model.
+// `check` grades `solution.eyg`, `grade` any file and `ask` a program from a model.
 // How a task is graded depends on the files it has.
 
 let {cli, llm} = import "../../../eyg_packages/sdk/index.eyg"
@@ -128,35 +129,43 @@ let report = (names, program) -> {
 {
   script: (arguments) -> {
     let usage = (_) -> {
-      let _ = print("usage: entry.eyg check <task>... | ask <model> <prompt> <task>...")
+      let _ = print("usage: entry.eyg check <task>... | grade <task> <file> | ask <model> <prompt> <task>...")
       1
     }
     let task = (name, file) -> { read(from_here(task_path(name, file))) }
-    match !list_pop(arguments) {
-      Error(_) -> { usage({}) }
-      Ok({head: command, tail}) -> {
-        match !equal(command, "check") {
-          True(_) -> { report(tail, (name) -> { task(name, "solution.eyg") }) }
-          False(_) -> {
-            match !list_pop(tail) {
-              Error(_) -> { usage({}) }
-              Ok({head: model, tail}) -> {
-                match !list_pop(tail) {
-                  Error(_) -> { usage({}) }
-                  Ok({head: system, tail: names}) -> {
-                    let system = expect(read(from_here(system)))
-                    let config = match perform Env("OLLAMA_API_KEY") {
-                      Some(key) -> { llm.cloud(key, model) }
-                      None(_) -> { llm.local(model) }
-                    }
-                    report(names, (name) -> { ask(config, system, expect(task(name, "prompt.md"))) })
-                  }
-                }
-              }
-            }
-          }
-        }
+    // The first argument with the rest, or the usage.
+    let take = (arguments, then) -> {
+      match !list_pop(arguments) {
+        Ok({head, tail}) -> { then(head, tail) }
+        Error(_) -> { usage({}) }
       }
     }
+    take(arguments, (command, arguments) -> {
+      let is = (name, then, otherwise) -> {
+        match !equal(command, name) {
+          True(_) -> { then(arguments) }
+          False(_) -> { otherwise({}) }
+        }
+      }
+      let check = (names) -> { report(names, (name) -> { task(name, "solution.eyg") }) }
+      let grade = (arguments) -> {
+        take(arguments, (name, arguments) -> {
+          take(arguments, (path, _) -> { report([name], (_) -> { read(from_here(path)) }) })
+        })
+      }
+      let ask = (arguments) -> {
+        take(arguments, (model, arguments) -> {
+          take(arguments, (system, names) -> {
+            let system = expect(read(from_here(system)))
+            let config = match perform Env("OLLAMA_API_KEY") {
+              Some(key) -> { llm.cloud(key, model) }
+              None(_) -> { llm.local(model) }
+            }
+            report(names, (name) -> { ask(config, system, expect(task(name, "prompt.md"))) })
+          })
+        })
+      }
+      is("check", check, (_) -> { is("grade", grade, (_) -> { is("ask", ask, usage) }) })
+    })
   }
 }
