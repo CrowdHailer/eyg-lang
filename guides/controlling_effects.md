@@ -71,7 +71,9 @@ A human user can adopt a role that doesn't have production access for their dail
 Run `eyg tui` or `eyg chat` and select a role using `/role`. The structural shell
 and agent share that role. Switching screens or providers keeps the policy in effect.
 
-The single-shot commands `eyg script` and `eyg run` currently run as `user`. They will support an explicit `--role` later.
+Pass `--role <name>` immediately after `eyg run`, `eyg script` or `eyg shell` to
+select a policy. The default is `user`. The policy applies to shell configuration
+and subsequent commands.
 The `eyg eval` command is pure regardless.
 
 ### Policies vs handlers

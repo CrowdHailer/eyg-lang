@@ -27,6 +27,16 @@ Rules of thumb:
 
 All accept the source as a file argument, as inline source `-c <code>` or from `-` / `--stdin`.
 
+`run`, `script` and `shell` accept `--role <name>` before the program or shell
+configuration to use the same [effect policy](#agent-roles) as the TUI. The default
+is unrestricted `user`. Arguments after the script go to the script.
+
+```sh
+eyg run --role reader report.eyg
+eyg script --role reader entry.eyg first second
+eyg shell --role reader
+```
+
 ### Run a script
 
 The `script` command will execute the a `script` function.

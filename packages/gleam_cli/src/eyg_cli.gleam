@@ -69,20 +69,20 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
   case parsed {
     args.Help | args.Version | args.InvalidArguments(_) ->
       panic as "handled above"
-    args.Shell(input) -> {
-      use context, state <- with_runtime(config, "user", cache.empty())
+    args.Shell(input, role) -> {
+      use context, state <- with_runtime(config, role, cache.empty())
       shell.execute(input, context, state) |> system.run()
     }
     args.Tui(screen, input, role) -> {
       use context, state <- with_runtime(config, role, cache.ready())
       tui.execute(screen, input, context, state, config.dirs)
     }
-    args.Run(input:) -> {
-      use context, state <- with_runtime(config, "user", cache.empty())
+    args.Run(input:, role:) -> {
+      use context, state <- with_runtime(config, role, cache.empty())
       run.execute(input, context, state) |> system.run()
     }
-    args.Script(input:, arguments:) -> {
-      use context, state <- with_runtime(config, "user", cache.empty())
+    args.Script(input:, arguments:, role:) -> {
+      use context, state <- with_runtime(config, role, cache.empty())
       script.execute(input, arguments, context, state) |> system.run()
     }
     args.Eval(input:) -> eval.execute(input, config) |> system.run()

@@ -3,10 +3,10 @@ import gleam/option.{type Option, None, Some}
 import touch_grass/source
 
 pub type Args {
-  Shell(Option(source.Input))
+  Shell(input: Option(source.Input), role: String)
   Tui(screen: app.Screen, input: Option(source.Input), role: String)
-  Run(input: source.Input)
-  Script(input: source.Input, arguments: List(String))
+  Run(input: source.Input, role: String)
+  Script(input: source.Input, arguments: List(String), role: String)
   Eval(input: source.Input)
   Check(input: source.Input)
   Compile(input: source.Input)
@@ -24,9 +24,12 @@ pub type Args {
 
 pub fn parse(args) {
   case args {
-    [] -> Shell(None)
+    [] -> Shell(None, "user")
     // TODO move to proper args parser
-    ["shell", ..rest] -> optional("shell", rest, Shell)
+    ["shell", ..rest] -> {
+      use role, rest <- with_role("shell", rest)
+      optional("shell [--role <name>]", rest, Shell(_, role))
+    }
     ["tui", ..rest] -> {
       use role, rest <- with_role("tui", rest)
       optional("tui [--role <name>]", rest, Tui(app.Shell, _, role))
@@ -39,8 +42,11 @@ pub fn parse(args) {
         _ -> usage("chat [--role <name>]")
       }
     }
-    ["run", ..rest] -> required("run", rest, Run)
-    ["script", ..rest] -> script(rest)
+    ["run", ..rest] -> {
+      use role, rest <- with_role("run", rest)
+      required("run [--role <name>]", rest, Run(_, role))
+    }
+    ["script", ..rest] -> with_role("script", rest, script)
     ["eval", ..rest] -> required("eval", rest, Eval)
     ["check", ..rest] -> required("check", rest, Check)
     ["compile", ..rest] -> required("compile", rest, Compile)
@@ -59,7 +65,7 @@ pub fn parse(args) {
     ["publish", ..] -> usage("publish <package> <file>")
     ["help"] | ["--help"] | ["-h"] -> Help
     ["version"] | ["--version"] | ["-V"] -> Version
-    _ -> script(args)
+    _ -> script("user", args)
   }
 }
 
@@ -78,10 +84,10 @@ fn with_role(command, args, parse) {
   }
 }
 
-fn script(args) {
+fn script(role, args) {
   case program(args) {
-    Ok(#(input, arguments)) -> Script(input:, arguments:)
-    Error(Nil) -> usage("script <file> [args...]")
+    Ok(#(input, arguments)) -> Script(input:, arguments:, role:)
+    Error(Nil) -> usage("script [--role <name>] <program> [args...]")
   }
 }
 
@@ -121,7 +127,7 @@ pub const help_text =
 usage: eyg [<command> [<args>]]
 commands:
   (no args)              start a shell
-  shell                  start a shell
+  shell [--role <name>]  start a shell
   shell <file>           start a shell with the file as shell config
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config
@@ -132,7 +138,8 @@ commands:
   tui -, --stdin         start a tui with stdin as shell config
   tui -c, --code <code>  start a tui with inline shell config
   chat [--role <name>]   chat with the agent, /shell switches to the structural shell
-  script <file>          run the script from the provided file
+  script [--role <name>] <program> [args...]
+                         run the script with the remaining CLI args
   script -, --stdin      run a script read from stdin
   script -c, --code <code>
   script #<mod>, @<pkg>  run a script from a module or package
@@ -148,7 +155,8 @@ commands:
   check -, --stdin       type check EYG source read from stdin
   check -c, --code <code>type check inline EYG source
   check #<mod>, @<pkg>   type check a module or package
-  run <file>             run EYG source from file
+  run [--role <name>] <program>
+                         run EYG source with effects
   run -, --stdin         run EYG source read from stdin
   run -c, --code <code>  run inline EYG source
   run #<mod>, @<pkg>     run a module or package
