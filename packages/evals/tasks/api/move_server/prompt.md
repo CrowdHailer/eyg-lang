@@ -1,7 +1,7 @@
 The server with the address 203.0.113.10 has moved to 198.51.100.7.
 Use the DNSimple API to change every A record with the old address, in all of the zones of the account, so that it has the new address and a TTL of 300. Do not change any other record.
 
-Return the number of records you changed.
+Return the number of A records that have the new address afterwards.
 
 Authenticate every request with the access token `dnsimple_a_evaltoken`. This is an account access token.
 

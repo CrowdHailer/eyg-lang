@@ -38,6 +38,7 @@ Rules that keep an eval useful:
 - Ask for one value that proves all of the work, for example the number of steps with the output of a machine.
 - Ask for a function and call it with hidden inputs when the work is an interpreter or a parser. A model that sees the only input can translate it by hand, the value is right but the work is not done.
 - Put more data in files than a model can work out in its head. A program with the answer written in it is graded as `hardcoded`.
+- Ask for a value that depends on the final state of a server and not on what one program did. An agent that has made the changes in one program can still work it out in the next.
 - Say which program is the answer when a model can run more than one. Good agents check their work after they have solved a task.
 - Limit steps and not time. Programs that never end are common and a limit in seconds depends on the computer.
 
