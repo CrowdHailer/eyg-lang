@@ -121,3 +121,8 @@ pub fn narrow_width_forces_breaks_test() {
     "very narrow width forces a list to break",
   )
 }
+
+pub fn resume_does_not_print_the_rest_of_the_program_test() {
+  assert "Partial(Resume)"
+    == simple_debug.inspect(v.Partial(v.Resume("context"), []))
+}

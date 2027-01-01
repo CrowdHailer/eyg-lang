@@ -181,3 +181,21 @@ pub fn record_values_compare_by_structure_test() {
   assert v.Record(dict.from_list([#("a", v.String("x")), #("b", v.Integer(1))]))
     == value
 }
+
+pub fn a_trace_with_a_continuation_is_short_test() {
+  let code =
+    "let run = (notes) -> {
+  handle Note((note, resume) -> {
+    resume({})([note, ..notes])
+  }, (_) -> {
+    let _ = perform Note(\"a\")
+    {notes}
+  })
+}
+run([])"
+  let #(result, _) =
+    in(sdk.evaluate(session(), program(code)), sandbox.sandbox())
+  let assert #(Error(sdk.Failure(sdk.Runtime, message)), _) = result
+  assert string.contains(message, "(resume)")
+  assert string.length(message) < 1000
+}

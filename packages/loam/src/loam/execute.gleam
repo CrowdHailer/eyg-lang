@@ -414,6 +414,8 @@ fn render_frame(frame: Frame, is_focus: Bool, cwd: String) -> List(String) {
     False -> "  in "
   }
   let suffix = case arg {
+    // Printing the rest of a program can take all of the memory.
+    Some(v.Partial(v.Resume(_), _)) -> " (resume)"
     Some(value) -> " (" <> simple_debug.inspect(value) <> ")"
     None -> ""
   }

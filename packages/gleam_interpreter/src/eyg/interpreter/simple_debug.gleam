@@ -155,7 +155,11 @@ fn list_doc(items: List(v.Value(_, _)), depth: Int) -> Document {
 }
 
 fn partial_doc(func, args: List(v.Value(_, _)), depth: Int) -> Document {
-  let head = doc.from_string(string.inspect(func))
+  let head = case func {
+    // The context is the rest of the program and every value it can use.
+    v.Resume(_) -> doc.from_string("Resume")
+    _ -> doc.from_string(string.inspect(func))
+  }
   case func, args {
     // TODO render the remaining switch branches, remove string.inspect
     // choice of `.field` of `(x) -> { x.field }` for partials without parser representation

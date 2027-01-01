@@ -140,9 +140,13 @@ This is the complete list of builtins, there are no others.
 
 # Library
 
+Start every program with this line, then all of these are there:
+
 ```
 let {list, string, boolean, result, keylist} = @standard
+```
 
+```
 The list comes first:
 list.map(items, f)  list.flat_map(items, f)  list.fold(items, state, (item, state) -> { state })
 list.append(a, b)  list.contains(items, item)  list.reverse(items)  list.length(items)  list.flatten(lists)
@@ -158,7 +162,7 @@ boolean.and(a, b)  boolean.or(a, b)  result.unwrap(default, result)
 There is nothing to negate, sort, count, take a remainder or split text to a list. Copy what you need:
 
 ```eyg
-let {list} = @standard
+let {list, string, boolean, result, keylist} = @standard
 
 let equal = (a, b) -> { !equal(a, b) }
 let not = (condition) -> {
@@ -315,5 +319,5 @@ Check that
 - every builtin is in the list above
 - every comparison uses `equal`, `True(_)` is the branch for values that are equal
 - no line starts with `(`
-- `list` and the others are taken from `@standard` before they are used
+- the program starts with `let {list, string, boolean, result, keylist} = @standard`
 - recursion does not work out the same thing twice, pass results along in a parameter or a fold"
