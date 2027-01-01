@@ -51,7 +51,7 @@ fn reply(message) {
 
 pub fn the_host_answers_each_step_test() {
   let assert agent.Complete(_, reply) = agent.start(config(), [], "add")
-  let assert agent.Execute("!int_add(1, 2)", reply) =
+  let assert agent.Execute("!int_add(1, 2)", _, reply) =
     reply(runs("!int_add(1, 2)"))
   let assert agent.Complete(_, reply) = reply("3")
   let assert agent.Stopped(messages, usage, None) = reply(says("It is 3"))
@@ -74,7 +74,7 @@ pub fn a_provider_failure_stops_the_agent_test() {
 pub fn completions_are_limited_test() {
   let config = agent.Config(..config(), max_completions: 1)
   let assert agent.Complete(_, reply) = agent.start(config, [], "add")
-  let assert agent.Execute(_, reply) = reply(runs("1"))
+  let assert agent.Execute(_, _, reply) = reply(runs("1"))
   let assert agent.Stopped(_, _, Some("Reached the limit of completions")) =
     reply("1")
 }

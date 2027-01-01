@@ -31,7 +31,8 @@ pub type Turn {
     request: Request(BitArray),
     reply: fn(Result(Response(BitArray), effect.FetchError)) -> Turn,
   )
-  Execute(code: String, reply: fn(String) -> Turn)
+  /// The usage is for everything so far, a host can stop here to keep to a budget.
+  Execute(code: String, usage: stream.Usage, reply: fn(String) -> Turn)
   /// Messages are in order, the error is why the agent did not finish.
   Stopped(messages: chat.History, usage: stream.Usage, error: Option(String))
 }
@@ -75,7 +76,7 @@ fn next(state: State, actions) -> Turn {
       })
     }
     [agent.ProcessToolCall(ref:, source:, ..), ..rest] ->
-      Execute(source, fn(result) {
+      Execute(source, state.usage, fn(result) {
         handle(state, agent.Processed(ref, result), rest)
       })
   }
@@ -128,7 +129,7 @@ pub fn run(
       use response <- system.then(complete(request))
       run(reply(response), complete, execute, acc)
     }
-    Execute(code:, reply:) -> {
+    Execute(code:, reply:, ..) -> {
       use #(text, acc) <- system.then(execute(code, acc))
       run(reply(text), complete, execute, acc)
     }

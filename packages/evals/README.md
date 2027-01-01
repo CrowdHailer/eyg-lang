@@ -15,6 +15,24 @@ gleam run -- check
 Completions are kept in `recordings`, so changing how a program is graded does not ask the model again.
 A run ends by saying how many requests it made, a prompt that has been used before is replayed. To compare two prompts give both to one run with `--samples 3`, one attempt for each task is not enough to choose between good prompts.
 
+## Score
+
+A task passes or fails, but good prompts pass nearly every task so the number of passes does not separate them. The score is what a solved task costs:
+
+| Column | Meaning |
+|---|---|
+| `loops` | programs the model wrote |
+| `output` | tokens the model wrote |
+| `tokens` | tokens written and read, the prompt and the conversation are read again in every loop |
+
+Each is everything that was spent, failures included, divided by the number of solved tasks. Giving up early does not look cheap and a slow success does not look good.
+Use `--how agentic` for loops. With `--how one-shot` the numbers are for a model that starts again after each failure without seeing the error.
+
+When there is more than one prompt the report also has each of them as a part of the cost of the first, for example `0.85 (0.75 to 0.97)`. Only tasks that both prompts did are used and each task has the same weight. There is no evidence of a difference when 1 is within the interval.
+The last part of the report says how many loops and tokens ended in each kind of error.
+
+An attempt that the provider did not finish is counted as `lost` and is not a part of the score.
+
 ## Tasks
 
 A task is a directory in `tasks/<tier>/<name>`.

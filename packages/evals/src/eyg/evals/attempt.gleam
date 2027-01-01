@@ -10,6 +10,7 @@ import eyg/sdk/agent
 import gleam/bit_array
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -25,11 +26,16 @@ pub type Attempt {
     verdict: Verdict,
     /// The program that was graded.
     code: String,
-    /// The verdict of the first program, the same as verdict for one shot.
-    first: Option(Verdict),
-    runs: Int,
+    /// Every program in order, one shot has at most one.
+    loops: List(Loop),
+    /// This includes completions without a program, such as the final message.
     usage: stream.Usage,
   )
+}
+
+/// A program the model wrote, as if it was the last one, and the tokens it took to write it.
+pub type Loop {
+  Loop(verdict: Verdict, usage: stream.Usage)
 }
 
 /// How to get a completion: from a provider or from a recording.
@@ -66,7 +72,7 @@ pub fn one_shot(
         Error(reason), _ -> unreadable(response, reason)
         Ok(#(_, usage)), agent.Execute(code:, ..) -> {
           let verdict = grade.program(ready, code)
-          Attempt(verdict:, code:, first: Some(verdict), runs: 1, usage:)
+          Attempt(verdict:, code:, loops: [Loop(verdict, usage)], usage:)
         }
         Ok(#(completion, usage)), _ ->
           no_program("replied: " <> completion.content, usage)
@@ -81,8 +87,9 @@ type Progress {
     /// The last program to return a value.
     latest: Option(Verdict),
     code: String,
-    first: Option(Verdict),
-    runs: Int,
+    /// The last is first.
+    loops: List(Loop),
+    usage: stream.Usage,
   )
 }
 
@@ -93,26 +100,45 @@ pub fn agentic(
   ready: Ready,
   complete: Complete,
 ) -> system.Effect(Attempt) {
-  let turn = agent.start(config, [], message(ready, until_done))
-  let progress = Progress(ready.workspace, None, "", None, 0)
-  use #(turn, progress) <- system.map(agent.run(
-    turn,
-    complete,
-    fn(code, progress) { system.Done(execute(ready, code, progress)) },
-    progress,
-  ))
-  let assert agent.Stopped(messages:, usage:, error:) = turn
-  let Progress(latest:, code:, first:, runs:, ..) = progress
-  case latest, error, first {
-    Some(verdict), _, _ -> Attempt(verdict:, code:, first:, runs:, usage:)
-    None, _, Some(verdict) -> Attempt(verdict:, code:, first:, runs:, usage:)
-    None, Some(reason), None -> unavailable(reason, usage)
-    None, None, None -> no_program("replied: " <> agent.answer(messages), usage)
+  agent.start(config, [], message(ready, until_done))
+  |> work(ready, complete, Progress(ready.workspace, None, "", [], stream.zero))
+}
+
+fn work(turn, ready, complete: Complete, progress: Progress) {
+  case turn {
+    agent.Complete(request:, reply:) -> {
+      use response <- system.then(complete(request))
+      case response {
+        // What the agent would have done next is not known, so there is no score.
+        Error(reason) ->
+          effect.describe_fetch_error(reason)
+          |> unavailable(progress.usage)
+          |> system.Done
+        Ok(response.Response(status:, ..) as response) if status != 200 ->
+          system.Done(unreadable(response, "HTTP " <> int.to_string(status)))
+        Ok(_) -> work(reply(response), ready, complete, progress)
+      }
+    }
+    agent.Execute(code:, usage:, reply:) -> {
+      let #(text, progress) = execute(ready, code, usage, progress)
+      work(reply(text), ready, complete, progress)
+    }
+    agent.Stopped(messages:, usage:, error:) -> {
+      let Progress(latest:, code:, loops:, ..) = progress
+      system.Done(case latest, loops, error {
+        Some(verdict), _, _ | None, [Loop(verdict:, ..), ..], _ ->
+          Attempt(verdict:, code:, loops: list.reverse(loops), usage:)
+        None, [], Some(reason) -> unavailable(reason, usage)
+        None, [], None ->
+          no_program("replied: " <> agent.answer(messages), usage)
+      })
+    }
   }
 }
 
-fn execute(ready: Ready, code, progress: Progress) {
-  let Progress(workspace: before, latest:, code: kept, first:, runs:) = progress
+fn execute(ready: Ready, code, usage: stream.Usage, progress: Progress) {
+  let Progress(workspace: before, latest:, code: kept, loops:, usage: spent) =
+    progress
   let #(result, after) = workspace.run(before, code)
   let verdict = grade.outcome(ready, after, code, result)
   let #(latest, kept) = case result {
@@ -120,9 +146,10 @@ fn execute(ready: Ready, code, progress: Progress) {
     Error(_) if latest == None -> #(None, code)
     Error(_) -> #(latest, kept)
   }
-  let first = option.or(first, Some(verdict))
-  let progress =
-    Progress(workspace: after, latest:, code: kept, first:, runs: runs + 1)
+  let took =
+    stream.Usage(usage.input - spent.input, usage.output - spent.output)
+  let loops = [Loop(verdict, took), ..loops]
+  let progress = Progress(workspace: after, latest:, code: kept, loops:, usage:)
   #(report(before, after, result), progress)
 }
 
@@ -161,9 +188,9 @@ fn unreadable(response: Response(BitArray), reason) {
 }
 
 fn unavailable(reason, usage) {
-  Attempt(grade.Unavailable(reason), "", None, 0, usage)
+  Attempt(grade.Unavailable(reason), "", [], usage)
 }
 
 fn no_program(reason, usage) {
-  Attempt(grade.NoProgram(reason), "", None, 0, usage)
+  Attempt(grade.NoProgram(reason), "", [], usage)
 }

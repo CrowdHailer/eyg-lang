@@ -209,7 +209,8 @@ fn run(options: Options) -> Promise(Result(String, String)) {
   use written <- promise.map(
     system.run(system.append_file_bits(out, <<text:utf8, "\n">>)),
   )
-  result.replace(written, report.table(rows))
+  let text = report.table(rows) <> "\n\n" <> report.comparison(rows)
+  result.replace(written, string.trim_end(text))
   |> result.replace_error("could not write " <> out)
 }
 
@@ -287,5 +288,12 @@ fn compare(files) {
     |> result.replace_error("a file is not a list of results"),
   )
   let rows = list.flatten(rows)
-  report.table(rows) <> "\n\n" <> report.failures(rows)
+  [
+    report.table(rows),
+    report.comparison(rows),
+    report.waste(rows),
+    report.failures(rows),
+  ]
+  |> list.filter(fn(part) { part != "" })
+  |> string.join("\n\n")
 }

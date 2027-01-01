@@ -6,7 +6,6 @@ import gleam/bit_array
 import gleam/http/request
 import gleam/http/response
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/string
 import loam/sandbox
 import loam/system
@@ -36,8 +35,7 @@ pub fn one_shot_grades_the_first_call_test() {
   assert attempt.Attempt(
       verdict: grade.Passed,
       code: "!int_add(1, 2)",
-      first: Some(grade.Passed),
-      runs: 1,
+      loops: [attempt.Loop(grade.Passed, stream.Usage(10, 2))],
       usage: stream.Usage(10, 2),
     )
     == attempt
@@ -72,13 +70,28 @@ pub fn agentic_grades_the_last_value_test() {
       helpers.runs("let"),
       helpers.says("It is 3"),
     ])
-  let attempt.Attempt(verdict:, code:, first:, runs:, ..) = attempt
-  assert #(grade.Passed, "!int_add(1, 2)", 4) == #(verdict, code, runs)
-  let assert Some(grade.Failed(_)) = first
+  let attempt.Attempt(verdict:, code:, loops:, usage:) = attempt
+  assert #(grade.Passed, "!int_add(1, 2)") == #(verdict, code)
+  let verdicts = list.map(loops, fn(loop) { grade.label(loop.verdict) })
+  assert ["syntax", "wrong", "passed", "syntax"] == verdicts
+  // The message at the end is a part of what was used but not a loop.
+  let each = stream.Usage(10, 2)
+  assert list.repeat(each, 4) == list.map(loops, fn(loop) { loop.usage })
+  assert 50 == usage.input
   let #(_, requests) = sandbox.network_state
   // The agent is told what its programs wrote and returned.
   let assert Ok(second) = list.first(list.drop(requests, 2))
   assert string.contains(body(second), "hello")
+}
+
+pub fn an_attempt_the_provider_did_not_finish_has_no_score_test() {
+  let work = attempt.agentic(helpers.config(), helpers.sum(), system.fetch)
+  let #(attempt, _) =
+    with_replies(work, [
+      helpers.runs("!int_add(1, 2)"),
+      Ok(response.Response(500, [], <<>>)),
+    ])
+  let assert grade.Unavailable(_) = attempt.verdict
 }
 
 pub fn agentic_keeps_changes_to_the_world_test() {
@@ -155,7 +168,7 @@ pub fn a_busy_provider_is_asked_again_test() {
   assert grade.Passed == attempt.verdict
   let #(attempt, _) = with_replies(work, [busy, busy])
   let assert grade.Unavailable(_) = attempt.verdict
-  assert None == attempt.first
+  assert [] == attempt.loops
 }
 
 pub fn a_provider_is_not_asked_again_when_the_allowance_is_used_test() {
