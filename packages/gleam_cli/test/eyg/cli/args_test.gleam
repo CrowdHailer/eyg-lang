@@ -1,5 +1,6 @@
 import eyg/cli/args
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/string
 import touch_grass/source
 
@@ -80,6 +81,17 @@ pub fn script_code_with_args_test() {
     == args.Script(source.Code("{}"), ["a", "-"])
 }
 
+pub fn initial_tui_and_chat_role_test() {
+  assert args.parse(["tui"]) == args.Tui(None, "user")
+  assert args.parse(["chat"]) == args.Chat("user")
+  assert args.parse(["chat", "--role", "reader"]) == args.Chat("reader")
+  assert args.parse(["tui", "--role", "reader"]) == args.Tui(None, "reader")
+  assert args.parse(["tui", "--role", "reader", "entry.eyg"])
+    == args.Tui(Some(source.File("entry.eyg")), "reader")
+  assert args.parse(["tui", "--role", "reader", "-c", "{}"])
+    == args.Tui(Some(source.Code("{}")), "reader")
+}
+
 pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
   use arguments <- list.each([
     ["run"],
@@ -87,6 +99,11 @@ pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
     ["shell", "a.eyg", "b.eyg"],
     ["script"],
     ["chat", "a.eyg"],
+    ["chat", "--role"],
+    ["chat", "--role", "reader", "a.eyg"],
+    ["tui", "--role"],
+    ["tui", "--role", "-c", "{}"],
+    ["tui", "--role", "reader", "--role", "user"],
     ["fetch"],
     ["publish", "a"],
   ])

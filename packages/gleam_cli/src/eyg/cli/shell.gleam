@@ -3,8 +3,12 @@ import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/isomorphic as t
 import eyg/cli/internal/config
+import eyg/cli/internal/roles
 import eyg/hub/cache
+import eyg/interpreter/block
 import eyg/interpreter/break
+import eyg/interpreter/evaluation
+import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import eyg/ir/tree
 import eyg/parser
@@ -17,23 +21,34 @@ import loam/execute
 import loam/ir
 import loam/source as source_io
 import loam/system
+import touch_grass/policy
 import touch_grass/source
 
 pub fn execute(input, config: config.Config) {
   let state = execute.State(config.client.origin, cache.empty())
-  use initial <- system.then(read_input(input, state))
+  use initial <- system.then(read_input(input, state, None))
   use #(scope, state) <- system.try(initial)
   use Nil <- system.then(system.stdout("type /help for shell commands"))
   loop("", scope, [], state)
 }
 
-pub fn read_input(input, state) {
+pub fn read_input(input, state, role: option.Option(roles.Role)) {
   case input {
     Some(input) -> {
       use loaded <- system.then(source_io.load(input))
       use #(source, cwd) <- system.try(loaded)
       let source = ir.apply(ir.apply(ir.select("shell"), source), ir.unit())
-      use #(result, state) <- system.map(execute.block(source, [], state))
+      // TODO create a runtime.Role that is an option of a role
+      // runtime policy and be an option of a policy
+      let run = case role {
+        None -> execute.block(source, [], state)
+        Some(role) ->
+          block.execute(source, [])
+          |> evaluation.await
+          |> policy.apply_policy(role.policy, cwd)
+          |> execute.loop(state, expression.resume)
+      }
+      use #(result, state) <- system.map(run)
       case result {
         Ok(#(_, scope)) -> Ok(#(scope, state))
         Error(#(break.UnhandledEffect("Break", _), _, env, _)) ->

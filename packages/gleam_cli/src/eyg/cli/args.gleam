@@ -3,8 +3,8 @@ import touch_grass/source
 
 pub type Args {
   Shell(Option(source.Input))
-  Tui(Option(source.Input))
-  Chat
+  Tui(input: Option(source.Input), role: String)
+  Chat(role: String)
   Run(input: source.Input)
   Script(input: source.Input, arguments: List(String))
   Eval(input: source.Input)
@@ -27,9 +27,18 @@ pub fn parse(args) {
     [] -> Shell(None)
     // TODO move to proper args parser
     ["shell", ..rest] -> optional("shell", rest, Shell)
-    ["tui", ..rest] -> optional("tui", rest, Tui)
+    ["tui", ..rest] -> {
+      use role, rest <- with_role("tui", rest)
+      optional("tui [--role <name>]", rest, Tui(_, role))
+    }
     // TODO should chat have the same options as TUI?
-    ["chat"] -> Chat
+    ["chat", ..rest] -> {
+      use role, rest <- with_role("chat", rest)
+      case rest {
+        [] -> Chat(role)
+        _ -> usage("chat [--role <name>]")
+      }
+    }
     ["run", ..rest] -> required("run", rest, Run)
     ["script", ..rest] -> script(rest)
     ["eval", ..rest] -> required("eval", rest, Eval)
@@ -46,7 +55,6 @@ pub fn parse(args) {
       usage(
         "signatory initial <name> | eyg signatory list | eyg signatory show <name>",
       )
-    ["chat", ..] -> usage("chat")
     ["fetch", ..] -> usage("fetch <cid>")
     ["publish", ..] -> usage("publish <package> <file>")
     ["help"] | ["--help"] | ["-h"] -> Help
@@ -57,6 +65,17 @@ pub fn parse(args) {
 
 fn usage(command) {
   InvalidArguments("usage: eyg " <> command)
+}
+
+fn with_role(command, args, parse) {
+  case args {
+    ["--role"]
+    | ["--role", "", ..]
+    | ["--role", "-" <> _, ..]
+    | ["--role", _, "--role", ..] -> usage(command <> " [--role <name>]")
+    ["--role", name, ..rest] -> parse(name, rest)
+    _ -> parse("user", args)
+  }
 }
 
 fn script(args) {
@@ -107,12 +126,12 @@ commands:
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config
   shell -c, --code <code>start a shell with inline shell config
-  tui                    start the structural shell, /chat switches to the agent
+  tui [--role <name>]    start the structural shell, /chat switches to the agent
   tui <file>             start a tui with the file as shell config
   tui #<mod>, @<pkg>     start a tui with a module or package as shell config
   tui -, --stdin         start a tui with stdin as shell config
   tui -c, --code <code>  start a tui with inline shell config
-  chat                   chat with the agent, /shell switches to the structural shell
+  chat [--role <name>]   chat with the agent, /shell switches to the structural shell
   script <file>          run the script from the provided file
   script -, --stdin      run a script read from stdin
   script -c, --code <code>

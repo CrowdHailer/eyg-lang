@@ -68,8 +68,8 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
     args.Help | args.Version | args.InvalidArguments(_) ->
       panic as "handled above"
     args.Shell(input) -> shell.execute(input, config) |> system.run()
-    args.Tui(input) -> tui.execute(app.Shell, input, config)
-    args.Chat -> tui.execute(app.Chat, None, config)
+    args.Tui(input, role) -> tui.execute(app.Shell, input, role, config)
+    args.Chat(role) -> tui.execute(app.Chat, None, role, config)
     args.Run(input:) -> run.execute(input, config) |> system.run()
     args.Script(input:, arguments:) ->
       script.execute(input, arguments, config) |> system.run()

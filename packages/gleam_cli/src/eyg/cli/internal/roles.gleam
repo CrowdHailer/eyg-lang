@@ -65,6 +65,7 @@ pub fn load(
 
 // Imports are relative to the role file. Both checking and evaluation are pure:
 // the working directory is not an input to the definition of a role.
+// TODO this should return the state
 fn evaluate(file, directory, name, state) {
   use code <- system.try(fs.read_utf8(file))
   use node <- system.try(source.parse(code, source.Host(file)))

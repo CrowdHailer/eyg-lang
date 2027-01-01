@@ -1,10 +1,13 @@
 import eyg/analysis/type_/isomorphic as t
+import eyg/cli/helpers
+import eyg/cli/internal/roles
 import eyg/cli/shell
 import eyg/cli/tui/app
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
-import gleam/option.{Some}
+import gleam/list
+import gleam/option.{None, Some}
 import loam/sandbox
 import loam/system
 import morph/buffer
@@ -24,7 +27,7 @@ pub fn shell_break_with_a_recursive_closure_in_scope_test() {
       {shell: (_) -> { let deps = 5 perform Break({}) }}",
     )
   let assert #(sandbox.Returned(Ok(#(scope, execution))), _) =
-    shell.read_input(Some(input), h.execute_state())
+    shell.read_input(Some(input), h.execute_state(), None)
     |> sandbox.run(sandbox.sandbox())
   let assert #(state, []) =
     h.init(scope, execution) |> h.paste("let result = test(deps) deps")
@@ -34,6 +37,24 @@ pub fn shell_break_with_a_recursive_closure_in_scope_test() {
   assert history.Success(Some(value.Integer(5))) == outcome
   let assert #(state, []) = h.paste(state, "result")
   assert Ok(t.List(t.Integer)) == buffer.target_type(state.shell.buffer)
+}
+
+pub fn initial_role_applies_before_shell_config_captures_scope_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let state = h.execute_state()
+  let assert #(sandbox.Returned(Ok(role)), _) =
+    roles.load(roles.directory(dirs), "reader", state) |> sandbox.run(sandbox)
+  let input =
+    source.Code(
+      "let secret = perform Env(\"SECRET\")
+       {shell: (_) -> { let input = perform StandardIn({}) perform Break({}) }}",
+    )
+  let assert #(sandbox.Returned(Ok(#(scope, _))), _) =
+    shell.read_input(Some(input), state, role)
+    |> sandbox.run(sandbox.with_env(sandbox, "SECRET", "private"))
+  assert list.key_find(scope, "secret") == Ok(value.none())
+  assert list.key_find(scope, "input")
+    == Ok(value.error(value.String("standard_in denied by policy")))
 }
 
 pub fn exit_in_program_stops_run_test() {

@@ -3,6 +3,7 @@ import etui/buffer
 import etui/geometry
 import etui/input
 import eyg/cli/internal/config
+import eyg/cli/internal/roles
 import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/agent
@@ -29,11 +30,15 @@ import touch_grass/source
 pub fn execute(
   initial_screen: app.Screen,
   input: Option(source.Input),
+  role_name: String,
   config: config.Config,
 ) -> promise.Promise(Result(Int, String)) {
   let state = execute.State(config.client.origin, cache.ready())
+  use role <- promise.try_await(
+    system.run(roles.load(roles.directory(config.dirs), role_name, state)),
+  )
   use #(scope, state) <- promise.try_await(
-    system.run(shell.read_input(input, state)),
+    system.run(shell.read_input(input, state, role)),
   )
 
   let assert Ok(global_process) = process.get()
@@ -52,7 +57,7 @@ pub fn execute(
   let initial =
     app.init(
       initial_screen,
-      runtime.Context(cwd, None),
+      runtime.Context(cwd, role),
       app.prepare(preferences),
       scope,
       state,

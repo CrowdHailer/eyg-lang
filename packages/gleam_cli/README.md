@@ -63,7 +63,14 @@ Lines beginning with `/` are shell commands rather than EYG source:
 ### TUI
 
 `eyg tui` opens the structural shell. `eyg chat` opens the agent.
-**The shell and agent start as `user` with your full operating system permissions.**
+**By default, the shell and agent start as `user` with your full operating system permissions.**
+Pass `--role <name>` to start both screens with a role from `/role`. The policy
+also applies to the optional shell configuration, which follows the flag.
+
+```sh
+eyg tui --role reader entry.eyg
+eyg chat --role reader
+```
 
 Esc stops the agent and Ctrl+R asks again for a reply that failed.
 
