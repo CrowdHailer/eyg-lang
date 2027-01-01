@@ -63,7 +63,7 @@ Lines beginning with `/` are shell commands rather than EYG source:
 ### TUI
 
 `eyg tui` opens the structural shell. `eyg chat` opens the agent.
-**The agent starts as `user` with your full operating system permissions.**
+**The shell and agent start as `user` with your full operating system permissions.**
 
 Esc stops the agent and Ctrl+R asks again for a reply that failed.
 
@@ -77,7 +77,7 @@ Press `/` for commands.
 | `/provider` | list provider files and start a fresh conversation with the selected provider |
 | `/model` | discover models or enter an exact model ID, keeping history |
 | `/check` | check access to the model list without a completion |
-| `/role` | choose an agent role or return to unrestricted `user`, keeping history |
+| `/role` | choose a role |
 | `/clear` | cancel the turn, forget chat messages and reset usage |
 | `/quit`    | leave the TUI, the same as Ctrl+Q |
 
@@ -90,6 +90,10 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 #### Agent roles
 
 `/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
+You can choose a role in the structural shell without configuring a chat provider.
+Both screens show the active role. Changing it preserves the draft, bindings and
+history. Functions you defined earlier use the active policy when called.
+
 To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [role](../overlay/README.md#configuration).
 Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
 

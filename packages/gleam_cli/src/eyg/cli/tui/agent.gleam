@@ -28,11 +28,9 @@ import overlay/llm/provider
 import overlay/llm/stream
 import overlay/llm/tool
 import overlay/terminal
-import touch_grass/policy
 
 pub type Agent {
   Agent(
-    runtime_context: runtime.Context,
     chat: chat.Chat,
     provider_name: String,
     settings: settings.Settings,
@@ -84,7 +82,6 @@ pub type Message {
 const tick = 100
 
 pub fn new(
-  runtime_context: runtime.Context,
   eyg_state: execute.State,
   settings: settings.Settings,
   provider_name: String,
@@ -96,7 +93,6 @@ pub fn new(
       tool_result_limit: settings.limit(settings, "outputChars", 16_000),
     )
   Agent(
-    runtime_context:,
     chat:,
     provider_name:,
     settings:,
@@ -135,13 +131,14 @@ pub fn scroll_by(agent: Agent, lines: Int, limit: Int) -> Agent {
 pub fn key(
   agent: Agent,
   key: String,
+  context: runtime.Context,
 ) -> #(Agent, List(system.Effect(Message))) {
   let Agent(chat:, counter:, draft:, ..) = agent
   case key {
     // A message sent while the agent is working steers it.
-    "enter" -> send(agent, chat.prompt)
+    "enter" -> send(agent, chat.prompt, context)
     // A follow up is sent when the agent would otherwise stop.
-    "tab" -> send(agent, chat.follow_up)
+    "tab" -> send(agent, chat.follow_up, context)
     "esc" ->
       case chat.status {
         chat.Ready -> #(agent, [])
@@ -149,7 +146,7 @@ pub fn key(
       }
     "ctrl+r" -> {
       let #(chat, counter, actions) = chat.retry(chat, counter)
-      queue(Agent(..agent, chat:, counter:), actions)
+      queue(Agent(..agent, chat:, counter:), actions, context)
     }
     "end" if agent.scroll > 0 -> #(Agent(..agent, scroll: 0), [])
     _ ->
@@ -160,7 +157,7 @@ pub fn key(
   }
 }
 
-fn send(agent: Agent, submit) {
+fn send(agent: Agent, submit, context) {
   let Agent(chat:, counter:, draft:, ..) = agent
   let agent = case chat.status {
     chat.Running(..) -> agent
@@ -176,7 +173,7 @@ fn send(agent: Agent, submit) {
         scroll: 0,
         notice: None,
       )
-      |> queue(actions)
+      |> queue(actions, context)
     Error(Nil) -> #(agent, [])
   }
 }
@@ -188,6 +185,7 @@ pub fn paste(agent: Agent, text: String) -> Agent {
 pub fn update(
   agent: Agent,
   message: Message,
+  context: runtime.Context,
 ) -> #(Agent, List(system.Effect(Message))) {
   let Agent(chat:, counter:, performing:, ticks:, streamed:, ..) = agent
   case message {
@@ -203,7 +201,7 @@ pub fn update(
       let streamed = option.map(streamed, stream.push(_, chunk))
       case streamed {
         Some(partial) if partial.error != "" ->
-          update(agent, Thought(ref, Error(partial.error)))
+          update(agent, Thought(ref, Error(partial.error)), context)
         _ -> #(Agent(..agent, streamed:, idle: Some(0)), [read(ref, rest)])
       }
     }
@@ -213,7 +211,7 @@ pub fn update(
         |> option.to_result("Missing response")
         |> result.try(stream.finish)
       {
-        Error(reason) -> update(agent, Thought(ref, Error(reason)))
+        Error(reason) -> update(agent, Thought(ref, Error(reason)), context)
         Ok(final) -> {
           let context_tokens = case agent.compacting {
             None -> final.usage.input + final.usage.output
@@ -222,13 +220,14 @@ pub fn update(
           update(
             Agent(..agent, context_tokens:),
             Thought(ref, Ok(final.completion)),
+            context,
           )
         }
       }
     }
     Streaming(ref:, body: Error(reason))
     | Streamed(ref:, chunk: Error(reason)) ->
-      update(agent, Thought(ref, Error(reason)))
+      update(agent, Thought(ref, Error(reason)), context)
     // The action was stopped.
     Streaming(..) | Streamed(..) -> #(agent, [])
     Tick(ref:) ->
@@ -237,7 +236,7 @@ pub fn update(
           let idle = option.map(agent.idle, fn(ms) { ms + tick })
           let max = settings.limit(agent.settings, "idleMs", 30_000)
           use <- gleam_bool.lazy_guard(option.unwrap(idle, 0) >= max, fn() {
-            update(agent, Thought(ref, Error("Provider timed out")))
+            update(agent, Thought(ref, Error("Provider timed out")), context)
           })
           case
             ticks >= settings.limit(agent.settings, "actionSeconds", 120) * 10
@@ -250,7 +249,9 @@ pub fn update(
       }
     Thought(ref:, result:) if performing == Some(ref) ->
       case agent.compacting {
-        None -> chat.from_llm(chat, #(ref, result), counter) |> replied(agent)
+        None ->
+          chat.from_llm(chat, #(ref, result), counter)
+          |> replied(agent, context)
         Some(Compaction(resume, count, pending)) -> {
           let agent = Agent(..agent, compacting: None)
           case result {
@@ -264,12 +265,12 @@ pub fn update(
                   summary: content,
                   context_tokens: 0,
                 )
-              send_chat(compacted, resume, pending)
+              send_chat(compacted, resume, pending, context)
             }
             _ -> {
               let reason = result.unwrap_error(result, "Invalid summary")
               chat.from_llm(chat, #(resume, Error(reason)), counter)
-              |> replied(agent)
+              |> replied(agent, context)
             }
           }
         }
@@ -298,45 +299,47 @@ pub fn update(
         Ok(_) -> []
       }
       chat.from_evaluation(chat, ref, text, counter)
-      |> replied(Agent(..agent, failures:, eyg_state:))
+      |> replied(Agent(..agent, failures:, eyg_state:), context)
     }
     // Ignore late replies and continuations after the agent was stopped.
     Thought(..) | Ran(..) -> #(agent, [])
   }
 }
 
-fn replied(return, agent: Agent) {
+fn replied(return, agent: Agent, context) {
   let #(chat, counter, actions) = return
   Agent(..agent, chat:, counter:, performing: None, streamed: None)
-  |> queue(actions)
+  |> queue(actions, context)
 }
 
 fn wait(ref) {
   system.wait(tick) |> system.map(fn(_) { Tick(ref) })
 }
 
-fn queue(agent: Agent, actions) {
+fn queue(agent: Agent, actions, context) {
   let log_keys = case actions {
     [agent.ProcessToolCall(..), ..] -> terminal.log_keys(agent.chat)
     [agent.CompleteAfter(..), ..] -> dict.new()
     [] -> agent.log_keys
   }
-  next(Agent(..agent, log_keys:, queue: list.append(agent.queue, actions)))
+  Agent(..agent, log_keys:, queue: list.append(agent.queue, actions))
+  |> next(context)
 }
 
-fn next(agent: Agent) -> #(Agent, List(system.Effect(Message))) {
+fn next(agent: Agent, context) -> #(Agent, List(system.Effect(Message))) {
   case agent {
     Agent(performing: None, failures: [a, b, c], ..) if a == b && b == c ->
       stop(agent, "Same error three times")
     Agent(performing: None, queue: [action, ..queue], ..) -> {
       let agent = Agent(..agent, output: 0, queue:)
       case action {
-        agent.CompleteAfter(ref:, thread:) -> prepare(agent, ref, thread)
+        agent.CompleteAfter(ref:, thread:) ->
+          prepare(agent, ref, thread, context)
         agent.ProcessToolCall(ref:, source:, ..) ->
           start(
             Agent(..agent, idle: None),
             ref,
-            code.run(agent.runtime_context, source, agent.eyg_state)
+            code.run(context, source, agent.eyg_state)
               |> system.map(Ran(ref, _)),
           )
       }
@@ -356,7 +359,7 @@ fn send_request(agent, ref, req) {
   start(Agent(..agent, idle: Some(0)), ref, complete(req, ref, True))
 }
 
-fn send_chat(agent: Agent, ref, recent) {
+fn send_chat(agent: Agent, ref, recent, context) {
   let messages = case agent.summary {
     "" -> recent
     text -> [
@@ -366,7 +369,7 @@ fn send_chat(agent: Agent, ref, recent) {
   }
   let messages =
     provider.replay_messages(messages, agent.settings.replay_thinking)
-  let prompt = system_prompt(agent.runtime_context, agent.eyg_state.origin)
+  let prompt = system_prompt(context, agent.eyg_state.origin)
   let req =
     provider.stream_completion_request(
       agent.chat.llm,
@@ -378,7 +381,7 @@ fn send_chat(agent: Agent, ref, recent) {
 }
 
 fn system_prompt(context: runtime.Context, origin) {
-  let effects = policy.interfaces(runtime.policy(context))
+  let effects = runtime.interfaces(context)
   agent.system_prompt(origin, effects)
   <> "\nActive role: "
   <> roles.name(context.role)
@@ -389,7 +392,7 @@ pub fn context_limit(agent: Agent) -> Int {
   settings.limit(agent.settings, "contextTokens", 500_000)
 }
 
-fn prepare(agent: Agent, ref, thread) {
+fn prepare(agent: Agent, ref, thread, context) {
   let recent = list.drop(thread, agent.omitted)
   let limit = context_limit(agent)
   // Keep the pending input together with the assistant that called its tools.
@@ -400,7 +403,7 @@ fn prepare(agent: Agent, ref, thread) {
   }
   use <- gleam_bool.lazy_guard(
     agent.context_tokens < limit || count <= agent.omitted,
-    fn() { send_chat(agent, ref, recent) },
+    fn() { send_chat(agent, ref, recent, context) },
   )
   let #(older, pending) = list.split(recent, count - agent.omitted)
   let transcript =
@@ -506,7 +509,6 @@ fn stop(agent: Agent, reason) {
 pub fn clear(current: Agent) {
   let fresh =
     new(
-      current.runtime_context,
       current.eyg_state,
       current.settings,
       current.provider_name,

@@ -31,15 +31,17 @@ pub fn render_app(
   screen: geometry.Rect,
   cache: agent.Cache,
 ) -> buffer.Buffer {
+  let role = app.runtime_context.role
   let buf = case app.screen {
     app.Chat -> {
       let current = case app.agent {
         app.Active(current) -> Ok(current)
         app.Waiting(reason:, ..) -> Error(reason)
       }
-      agent.render(buffer.buffer_new(screen), screen, current, cache)
+      agent.render(buffer.buffer_new(screen), screen, current, cache, role)
     }
-    app.Shell -> render(app.shell, screen)
+    app.Shell ->
+      render(app.shell, screen, [info.role_span(role), span.span_plain(" · ")])
   }
   case app.commands {
     Some(dialog) -> {
@@ -79,8 +81,15 @@ pub fn render_app(
   }
 }
 
-pub fn render(state: state.State, screen: geometry.Rect) {
-  let status_lines = info.status(state)
+pub fn render(state: state.State, screen: geometry.Rect, status_prefix) {
+  let status_lines =
+    info.status(state)
+    |> list.index_map(fn(line, index) {
+      case index {
+        0 -> span.Line(..line, spans: list.append(status_prefix, line.spans))
+        _ -> line
+      }
+    })
   let assert [code_area, status_line] =
     geometry.split_v(screen, [
       geometry.Fill,

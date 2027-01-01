@@ -7,11 +7,13 @@ import eyg/cli/internal/roles
 import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/connect
+import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import loam/execute
 import loam/os
 import loam/system
 import morph/terminal/combobox
@@ -21,6 +23,7 @@ import overlay/llm/provider
 pub type App {
   App(
     screen: Screen,
+    runtime_context: runtime.Context,
     agent: Agent,
     dirs: os.Directories,
     shell: state.State,
@@ -37,7 +40,11 @@ pub type Dialog {
 }
 
 pub type Agent {
-  Waiting(reason: String, start: fn(String, provider.Llm) -> agent.Agent)
+  Waiting(
+    reason: String,
+    eyg_state: execute.State,
+    preferences: settings.Settings,
+  )
   Active(agent.Agent)
 }
 
@@ -57,7 +64,7 @@ pub type Event {
 pub const commands = [
   #("chat", "chat with the agent"),
   #("shell", "write and run EYG"),
-  #("role", "switch agent role"),
+  #("role", "switch role for shell and chat"),
   #("model", "list or type a model"),
   #("provider", "switch provider and clear chat"),
   #("connect", "save a provider and start a new chat"),
@@ -68,16 +75,19 @@ pub const commands = [
 
 pub fn init(
   screen: Screen,
+  runtime_context: runtime.Context,
   agent: Agent,
-  shell: state.State,
+  scope: execute.Scope,
+  execution: execute.State,
   dirs: os.Directories,
 ) -> App {
   let app =
     App(
       screen:,
+      runtime_context:,
       agent:,
       dirs:,
-      shell:,
+      shell: state.init(scope, execution, runtime_context),
       commands: None,
       make_default: False,
       discovery: 0,
@@ -96,14 +106,16 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       if ref == app.discovery
     -> {
       let app = App(..app, commands: None)
-      case app.agent, result {
-        Active(current), Ok(role) -> {
-          let session = runtime.Context(..current.runtime_context, role:)
-          let updated = agent.Agent(..current, runtime_context: session)
-          notice(app, updated, "Active role: " <> roles.name(role))
+      case result {
+        Error(reason) -> role_error(app, reason)
+        Ok(role) -> {
+          let runtime_context = runtime.Context(..app.runtime_context, role:)
+          let agent = case app.agent {
+            Active(current) -> Active(agent.Agent(..current, notice: None))
+            waiting -> waiting
+          }
+          shell(App(..app, runtime_context:, agent:), state.ContextChanged)
         }
-        Active(current), Error(reason) -> notice(app, current, reason)
-        _, _ -> #(app, [])
       }
     }
     RoleLoaded(..), _, _ -> #(app, [])
@@ -141,7 +153,8 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     AgentTask(message), _, _ ->
       case app.agent {
         Active(chatting) -> {
-          let #(chatting, effects) = agent.update(chatting, message)
+          let #(chatting, effects) =
+            agent.update(chatting, message, app.runtime_context)
           #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
         }
         _ -> #(app, [])
@@ -290,10 +303,22 @@ fn picker(app: App, title, items) {
   )
 }
 
+fn role_error(app: App, reason) {
+  case app.screen {
+    Shell -> #(
+      App(..app, shell: state.State(..app.shell, message: Some(reason))),
+      [],
+    )
+    Chat -> #(provider_error(app, reason), [])
+  }
+}
+
 fn select(app: App, menu, value) {
   case app.agent, menu, value {
     Active(current), "Commands", "clear" ->
       notice(app, agent.clear(current), "Conversation cleared")
+    Active(current), "Commands", "role" if current.chat.status != chat.Ready ->
+      role_error(app, "Stop or discard the chat turn first")
     Active(current), _, _ if current.chat.status != chat.Ready ->
       notice(app, current, "Press Esc to stop or discard first")
     _, "Commands", "connect" -> {
@@ -306,21 +331,25 @@ fn select(app: App, menu, value) {
       select_provider(app, name),
       [],
     )
-    Active(current), "Commands", "role" -> {
+    _, "Commands", "role" -> {
       let directory = roles.directory(app.dirs)
       case roles.list(directory) {
-        Error(reason) -> notice(app, current, reason)
+        Error(reason) -> role_error(app, reason)
         Ok(names) -> {
           let items = list.map(names, fn(name) { #(name, "") })
           let items = [#("user", "unrestricted access"), ..items]
-          #(picker(app, "Agent role", items), [])
+          #(picker(app, "Role", items), [])
         }
       }
     }
-    Active(current), "Agent role", name if name != "" -> {
+    _, "Role", name if name != "" -> {
       let ref = app.discovery + 1
+      let execution = case app.agent {
+        Active(current) -> current.eyg_state
+        Waiting(eyg_state:, ..) -> eyg_state
+      }
       let task =
-        roles.load(roles.directory(app.dirs), name, current.eyg_state)
+        roles.load(roles.directory(app.dirs), name, execution)
         |> system.map(RoleLoaded(ref, _))
       #(picker(App(..app, discovery: ref), "Loading role", []), [task])
     }
@@ -372,7 +401,7 @@ fn select(app: App, menu, value) {
 fn chat(app: App, key) {
   case app.agent {
     Active(chatting) -> {
-      let #(chatting, effects) = agent.key(chatting, key)
+      let #(chatting, effects) = agent.key(chatting, key, app.runtime_context)
       #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
     }
     _ -> #(app, [])
@@ -380,7 +409,7 @@ fn chat(app: App, key) {
 }
 
 fn shell(app: App, event) {
-  let #(shell, effects) = state.update(app.shell, event)
+  let #(shell, effects) = state.update(app.shell, event, app.runtime_context)
   #(App(..app, shell:, quit: shell.quit), map(effects, ShellTask))
 }
 
@@ -388,11 +417,12 @@ fn map(effects, wrap) {
   list.map(effects, system.map(_, wrap))
 }
 
-pub fn prepare(cwd, state, preferences) {
-  use name, llm <- Waiting(
+pub fn prepare(state, preferences) {
+  Waiting(
     "Choose a provider with /provider or add one with /connect.",
+    state,
+    preferences,
   )
-  agent.new(runtime.Context(cwd, None), state, preferences, name, llm)
 }
 
 fn show_chat(app: App) {
@@ -429,8 +459,10 @@ fn provider_error(app: App, reason) {
 fn select_provider(app: App, name) {
   case providers.load(providers.directory(app.dirs), name), app.agent {
     Error(reason), _ -> provider_error(app, reason)
-    Ok(llm), Waiting(start:, ..) ->
-      App(..app, screen: Chat, agent: Active(start(name, llm)))
+    Ok(llm), Waiting(eyg_state:, preferences:, ..) -> {
+      let current = agent.new(eyg_state, preferences, name, llm)
+      App(..app, screen: Chat, agent: Active(current))
+    }
     Ok(llm), Active(current) -> {
       let fresh = agent.clear(current)
       let updated =

@@ -1,5 +1,4 @@
 import birdie
-import etui/backend
 import etui/buffer as terminal_buffer
 import etui/geometry
 import eyg/cli/tui/helpers as h
@@ -32,51 +31,48 @@ pub fn inserted_module_before_loading_test() {
       ]),
       releases: dict.from_list([#(#("demo", 1), cid)]),
     )
-  let state = state.init([], execute.State(..h.execute_state(), cache:))
-  let assert #(state, []) =
-    state.update(state, state.Input(backend.KeyPress("@")))
-  let assert #(state, []) =
-    state.update(state, state.Input(backend.KeyPress("tab")))
-  let #(state, effects) =
-    state.update(state, state.Input(backend.KeyPress("enter")))
+  let state = h.init([], execute.State(..h.execute_state(), cache:))
+  let assert #(state, []) = h.key(state, "@")
+  let assert #(state, []) = h.key(state, "tab")
+  let #(state, effects) = h.key(state, "enter")
   let assert [system.Fetch(_, _)] = effects
   assert state.Navigating == state.mode
   assert Error(cache.Requested)
     == cache.get_module(state.execute_state.cache, cid)
 
-  view.render(state, screen())
+  view.render(state, screen(), [])
   |> buffer_coloured_text
   |> birdie.snap("inserted_module_before_loading_test")
 }
 
 pub fn multiple_error_test() {
   let #(state, _) =
-    state.init([], h.execute_state())
+    h.init([], h.execute_state())
     |> h.with_code("let foo = todo let bar = unknown let baz = {}.foo")
-    |> state.update(state.Input(backend.KeyPress(" ")))
-  let buffer = view.render(state, screen())
+    |> h.key(" ")
+  let buffer = view.render(state, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("multiple_error_test")
 }
 
 pub fn in_progress_effects_test() {
   let #(state, _) =
-    state.init([], h.execute_state())
+    h.init([], h.execute_state())
     |> h.with_code("let x = perform Sleep(200) let x = perform Sleep(5000) 10")
     |> h.with_run(
       state.Handling(task_id: 1, label: "Sleep", lift: value.Integer(5000)),
       [#("Sleep", #(value.Integer(200), value.unit()))],
     )
-    |> state.update(state.Input(backend.KeyPress(" ")))
+    |> h.key(" ")
 
-  let buffer = view.render(state, screen())
+  let buffer = view.render(state, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("in_progress_effects_test")
 }
 
 pub fn standard_out_and_error_are_shown_when_running_test() {
   let #(state, _) =
-    state.init([], h.execute_state())
+    h.init([], h.execute_state())
     |> h.with_code(
       "let _ = perform StandardOut(\"Hello\")
 let x = perform StandardError(\"Bad\")
@@ -93,30 +89,30 @@ perform Sleep(200)",
         #("StandardOut", #(value.String("Hello"), value.unit())),
       ],
     )
-    |> state.update(state.Input(backend.KeyPress(" ")))
+    |> h.key(" ")
 
-  let buffer = view.render(state, screen())
+  let buffer = view.render(state, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("standard_out_and_error_are_shown_when_running_test")
 }
 
 pub fn shows_required_types_in_vacant_position_test() {
   let #(state, _) =
-    state.init([], h.execute_state())
+    h.init([], h.execute_state())
     |> h.with_code("!int_add(2, todo)")
-    |> state.update(state.Input(backend.KeyPress(" ")))
-  let buffer = view.render(state, screen())
+    |> h.key(" ")
+  let buffer = view.render(state, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("shows_required_types_in_vacant_position_test")
 }
 
 pub fn variable_selection_uses_resolved_types_test() {
   let #(state, _) =
-    state.init([], h.execute_state())
+    h.init([], h.execute_state())
     |> h.with_code("(x) -> { !int_add(x, todo) }")
-    |> state.update(state.Input(backend.KeyPress(" ")))
-  let #(state, _) = state.update(state, state.Input(backend.KeyPress("v")))
-  let buffer = view.render(state, screen())
+    |> h.key(" ")
+  let #(state, _) = h.key(state, "v")
+  let buffer = view.render(state, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("variable_selection_uses_resolved_types_test")
 }

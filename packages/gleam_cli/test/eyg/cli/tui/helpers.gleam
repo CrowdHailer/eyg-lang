@@ -2,6 +2,7 @@ import etui/backend
 import etui/buffer as etui_buffer
 import etui/geometry
 import etui/span
+import eyg/cli/runtime
 import eyg/cli/tui/state.{State}
 import eyg/cli/tui/view
 import eyg/cli/tui/view/info
@@ -13,6 +14,7 @@ import eyg/parser/parser
 import eyg/parser/token
 import gleam/int
 import gleam/list
+import gleam/option.{None}
 import gleam/pair
 import gleam/result
 import gleam/string
@@ -20,6 +22,16 @@ import loam/execute
 import loam/sandbox
 import morph/buffer
 import ogre/origin
+
+pub const user = runtime.Context("/project", None)
+
+pub fn init(scope, execution) {
+  state.init(scope, execution, user)
+}
+
+pub fn update(state, event) {
+  state.update(state, event, user)
+}
 
 pub fn with_code(state, code) {
   let assert Ok(source) = block_from_string(code)
@@ -30,7 +42,7 @@ pub fn with_source(state, source) {
   State(
     ..state,
     buffer: buffer.from_source(source)
-      |> buffer.check(state.context)
+      |> buffer.check(state.inference)
       |> cache.infer_sync(state.execute_state.cache),
   )
 }
@@ -61,11 +73,11 @@ pub fn block_from_string(src) {
 }
 
 pub fn key(state, key) {
-  state.update(state, state.Input(backend.KeyPress(key)))
+  update(state, state.Input(backend.KeyPress(key)))
 }
 
 pub fn paste(state, text) {
-  state.update(state, state.Input(backend.Paste(text)))
+  update(state, state.Input(backend.Paste(text)))
 }
 
 pub fn status_text(state) {
@@ -81,14 +93,14 @@ pub fn drain(state, effects, sandbox) {
     [effect, ..rest] -> {
       let assert #(sandbox.Returned(message), sandbox) =
         sandbox.run(effect, sandbox)
-      let #(state, effects) = state.update(state, state.Task(message))
+      let #(state, effects) = update(state, state.Task(message))
       drain(state, list.append(rest, effects), sandbox)
     }
   }
 }
 
 pub fn screen_text(state, width, height) {
-  view.render(state, geometry.rect_new(0, 0, width, height)) |> buffer_text
+  view.render(state, geometry.rect_new(0, 0, width, height), []) |> buffer_text
 }
 
 /// The characters on screen, one trimmed row per line.

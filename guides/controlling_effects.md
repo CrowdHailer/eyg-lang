@@ -68,7 +68,8 @@ Policies can be applied equally to shell sessions and agents chats.
 The guarantees in each case are the same.
 A human user can adopt a role that doesn't have production access for their daily work.
 
-Run `eyg chat` and select the agent's role using `/role`. Shell role selection is planned.
+Run `eyg tui` or `eyg chat` and select a role using `/role`. The structural shell
+and agent share that role. Switching screens or providers keeps the policy in effect.
 
 The single-shot commands `eyg script` and `eyg run` currently run as `user`. They will support an explicit `--role` later.
 The `eyg eval` command is pure regardless.

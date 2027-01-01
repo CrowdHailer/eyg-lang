@@ -5,8 +5,8 @@ import etui/geometry
 import etui/span
 import etui/style
 import etui/widgets/paragraph
-import eyg/cli/internal/roles
 import eyg/cli/tui/agent
+import eyg/cli/tui/view/info
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -15,7 +15,6 @@ import javascript/mutable_reference as reference
 import morph/terminal/textarea
 import overlay/chat
 import overlay/terminal
-import touch_grass/role
 
 type Layout {
   Layout(
@@ -32,6 +31,7 @@ fn layout(
   area: geometry.Rect,
   agent: Result(agent.Agent, String),
   cache: Cache,
+  unrestricted: Bool,
 ) -> Layout {
   let assert [content, footer] =
     geometry.split_v(area, [geometry.Fill, geometry.Length(2)])
@@ -45,7 +45,7 @@ fn layout(
         drafted
         |> list.drop(int.max(0, cursor + 1 - height))
         |> list.take(height)
-      #(cached(cache, agent, width), prompted(drafted))
+      #(cached(cache, agent, width, unrestricted), prompted(drafted))
     }
     Error(reason) -> #(unconfigured(reason, width), [])
   }
@@ -57,9 +57,10 @@ fn layout(
 pub fn scroll_limit(
   area: geometry.Rect,
   cache: Cache,
+  unrestricted: Bool,
   agent: agent.Agent,
 ) -> Int {
-  layout(area, Ok(agent), cache).max_scroll
+  layout(area, Ok(agent), cache, unrestricted).max_scroll
 }
 
 pub fn render(
@@ -67,9 +68,10 @@ pub fn render(
   area: geometry.Rect,
   agent: Result(agent.Agent, String),
   cache: Cache,
+  role,
 ) -> buffer.Buffer {
   let Layout(content, footer, log, drafted, room, max_scroll) =
-    layout(area, agent, cache)
+    layout(area, agent, cache, role == None)
   let width = content.size.width
   let #(scroll, hints) = case agent {
     Ok(agent) -> #(int.min(agent.scroll, max_scroll), hints(agent.chat))
@@ -102,7 +104,7 @@ pub fn render(
   |> paragraph.render_styled(log_area, shown)
   |> paragraph.render_styled(draft_area, drafted)
   |> paragraph.render_styled(footer, [
-    identity(agent),
+    identity(agent, role),
     dim(hints <> " · ctrl+q quit"),
   ])
 }
@@ -133,7 +135,7 @@ fn unconfigured(reason, width) {
 pub opaque type Cache {
   Cache(
     reference.MutableReference(
-      option.Option(#(Int, agent.Agent, List(span.Line))),
+      option.Option(#(Int, Bool, agent.Agent, List(span.Line))),
     ),
   )
 }
@@ -142,11 +144,12 @@ pub fn cache() {
   Cache(reference.new(None))
 }
 
-fn cached(cache: Cache, agent: agent.Agent, width) {
+fn cached(cache: Cache, agent: agent.Agent, width, unrestricted) {
   let Cache(ref) = cache
   case reference.get(ref) {
-    Some(#(w, old, lines))
+    Some(#(w, previous, old, lines))
       if w == width
+      && previous == unrestricted
       && old.chat == agent.chat
       && old.logs == agent.logs
       && old.notice == agent.notice
@@ -155,28 +158,28 @@ fn cached(cache: Cache, agent: agent.Agent, width) {
       && old.streamed == agent.streamed
     -> lines
     _ -> {
-      let lines = conversation(agent, width)
-      let _ = reference.set(ref, Some(#(width, agent, lines)))
+      let lines = conversation(agent, width, unrestricted)
+      let _ = reference.set(ref, Some(#(width, unrestricted, agent, lines)))
       lines
     }
   }
 }
 
-fn conversation(agent: agent.Agent, width) {
+fn conversation(agent: agent.Agent, width, unrestricted) {
   let chat = agent.chat
   let messages = chat.messages(chat)
   let welcome = case messages {
     [] -> [
       bold("EYG agent"),
-      case agent.runtime_context.role {
-        None ->
+      case unrestricted {
+        True ->
           span.line_new([
             span.span_styled(
               "The agent has your full access. Use /role to limit it.",
               yellow(),
             ),
           ])
-        Some(_) -> dim("Use /role to switch the agent's role.")
+        False -> dim("Use /role to switch the shell and chat role.")
       },
       dim("Press / for commands."),
     ]
@@ -280,26 +283,11 @@ fn million(n: Int) -> String {
   <> "M"
 }
 
-fn identity(agent: Result(agent.Agent, String)) {
+fn identity(agent: Result(agent.Agent, String), role) {
   case agent {
     Ok(current) -> {
-      let role = current.runtime_context.role
-      let colour = case role {
-        None -> yellow()
-        Some(role) -> {
-          let index = case role.colour {
-            role.Red -> 1
-            role.Green -> 2
-            role.Yellow -> 3
-            role.Blue -> 4
-            role.Magenta -> 5
-            role.Cyan -> 6
-          }
-          style.default_style() |> style.with_fg(style.Indexed(index))
-        }
-      }
       span.line_new([
-        span.span_styled(roles.name(role), colour),
+        info.role_span(role),
         span.span_styled(
           " · "
             <> current.provider_name
@@ -311,6 +299,7 @@ fn identity(agent: Result(agent.Agent, String)) {
         ),
       ])
     }
-    Error(_) -> dim("No provider")
+    Error(_) ->
+      span.line_new([info.role_span(role), span.span_plain(" · No provider")])
   }
 }

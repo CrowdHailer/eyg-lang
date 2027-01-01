@@ -3,11 +3,11 @@ import etui/buffer
 import etui/geometry
 import etui/input
 import eyg/cli/internal/config
+import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
 import eyg/cli/tui/settings
-import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
 import eyg/hub/cache
@@ -52,8 +52,10 @@ pub fn execute(
   let initial =
     app.init(
       initial_screen,
-      app.prepare(cwd, state, preferences),
-      state.init(scope, state),
+      runtime.Context(cwd, None),
+      app.prepare(state, preferences),
+      scope,
+      state,
       config.dirs,
     )
   let state = mutable_reference.new(initial)
@@ -141,7 +143,9 @@ pub fn execute(
     }
     let dispatch_input = fn(events) {
       let area = mutable_reference.get(screen_ref)
-      let limit = agent_view.scroll_limit(area, layout, _)
+      let unrestricted =
+        mutable_reference.get(state).runtime_context.role == None
+      let limit = agent_view.scroll_limit(area, layout, unrestricted, _)
       dispatch(list.map(events, app.Input(_, limit)))
     }
     let on_text = fn(chunk) {

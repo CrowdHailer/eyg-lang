@@ -3,6 +3,7 @@ import etui/style
 import eyg/analysis/type_/binding/debug
 import eyg/analysis/type_/binding/error
 import eyg/analysis/type_/isomorphic
+import eyg/cli/internal/roles
 import eyg/cli/tui/state
 import eyg/hub/cache
 import eyg/interpreter/simple_debug
@@ -13,6 +14,26 @@ import gleam/list
 import gleam/option.{None}
 import morph/buffer
 import morph/projection
+import touch_grass/role
+
+pub fn role_span(active: option.Option(roles.Role)) {
+  let colour = case active {
+    None -> role.Yellow
+    option.Some(role) -> role.colour
+  }
+  let index = case colour {
+    role.Red -> 1
+    role.Green -> 2
+    role.Yellow -> 3
+    role.Blue -> 4
+    role.Magenta -> 5
+    role.Cyan -> 6
+  }
+  span.span_styled(
+    roles.name(active),
+    style.default_style() |> style.with_fg(style.Indexed(index)),
+  )
+}
 
 fn focus_type(state: state.State) {
   case state.buffer.projection.0 {

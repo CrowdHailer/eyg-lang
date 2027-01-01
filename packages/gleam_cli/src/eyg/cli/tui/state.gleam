@@ -2,6 +2,7 @@ import etui/backend
 import etui/style
 import etui/widgets/input
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/cli/runtime
 import eyg/cli/tui/files
 import eyg/cli/tui/references
 import eyg/hub/cache
@@ -35,6 +36,7 @@ import multiformats/cid/v1
 import touch_grass/abort
 import touch_grass/harness/computer as harness
 import touch_grass/interface
+import touch_grass/policy
 import touch_grass/source
 import touch_grass/standard_in
 
@@ -45,7 +47,7 @@ pub type State {
     mode: Mode,
     buffer: Buffer,
     scope: istate.Scope(source.Location),
-    context: infer.Context,
+    inference: infer.Context,
     history: List(history.Entry(source.Location)),
     execute_state: execute.State,
     message: Option(String),
@@ -104,9 +106,15 @@ pub type InputKind {
 pub type Event {
   Input(backend.InputEvent)
   Task(Message)
+  ContextChanged
 }
 
 pub type Message {
+  GateDecided(
+    Int,
+    source.Location,
+    policy.Action(source.Location, harness.Effect),
+  )
   EffectHandled(task_id: Int, value: istate.Value(source.Location))
   CacheUpdated(cache.ActionCompleted)
   DirectoryListed(directory: String, entries: List(files.Entry))
@@ -153,11 +161,12 @@ fn parse_content_reference(value: String) {
 pub fn init(
   scope: istate.Scope(source.Location),
   execute_state: execute.State,
+  context: runtime.Context,
 ) -> State {
-  let context = repl_context(scope)
+  let inference = repl_context(scope, context)
   let buffer =
     buffer.empty()
-    |> buffer.check(context)
+    |> buffer.check(inference)
     |> cache.infer_sync(execute_state.cache)
 
   State(
@@ -165,7 +174,7 @@ pub fn init(
     mode: Navigating,
     buffer:,
     scope:,
-    context:,
+    inference:,
     history: [],
     execute_state:,
     message: None,
@@ -178,26 +187,33 @@ pub fn init(
 
 pub fn repl_context(
   scope: List(#(String, istate.Value(source.Location))),
+  context: runtime.Context,
 ) -> infer.Context {
   analysis.repl_context(scope, source.Location(source.Inline, source.Json))
-  |> infer.with_effects(effect_types())
+  |> infer.with_effects(effect_types(context))
 }
 
-fn effect_types() {
+// TODO remove the need for special handling of abort.
+fn effect_types(context) {
   [
     #(abort.label, #(abort.lift(), abort.lower())),
-    ..interface.types(computer.effects())
+    ..interface.types(runtime.interfaces(context))
   ]
 }
 
 pub fn update(
   state: State,
   event: Event,
+  context: runtime.Context,
 ) -> #(State, List(system.Effect(Message))) {
-  let #(next, effects) = transition(state, event)
+  let #(next, effects) = transition(state, event, context)
+  let next = case next.scope == state.scope && event != ContextChanged {
+    True -> next
+    False -> State(..next, inference: repl_context(next.scope, context))
+  }
   let retry = case event {
     Input(_) -> True
-    Task(_) -> False
+    Task(_) | ContextChanged -> False
   }
   let #(next, reads) = case next.buffer.analysis {
     Some(_) -> #(next, [])
@@ -207,13 +223,17 @@ pub fn update(
   #(State(..next, execute_state:), list.flatten([effects, loads, reads]))
 }
 
-fn transition(state: State, event: Event) {
+fn transition(state: State, event: Event, context) {
   // A message stays until the next input from the user.
   let state = case event {
     Input(_) -> State(..state, message: None)
-    Task(_) -> state
+    Task(_) | ContextChanged -> state
   }
   case state.mode, event {
+    _, ContextChanged -> #(
+      State(..state, buffer: buffer.invalidate(state.buffer), message: None),
+      [],
+    )
     _, Input(backend.KeyPress("ctrl+q")) -> #(State(..state, quit: True), [])
     _, Task(CacheUpdated(completed)) -> cache_updated(state, completed)
     _, Task(ImportRead(id, key, result)) ->
@@ -240,9 +260,13 @@ fn transition(state: State, event: Event) {
       |> finish_run(state.scope, occured, state)
     Running(..), Input(_) -> #(state, [])
     Running(Handling(task_id:, label:, lift:), env, k, occured),
+      Task(GateDecided(id, location, action))
+      if id == task_id
+    -> decided(action, label, lift, location, env, k, state, occured, context)
+    Running(Handling(task_id:, label:, lift:), env, k, occured),
       Task(EffectHandled(id, value))
       if id == task_id
-    -> after_perform(system.Done(value), label, lift, env, k, state, occured)
+    -> resume(value, label, lift, env, k, state, occured, context)
     PickImport(box, rebuild, listed, entries), Input(event) ->
       case combobox.update(event, box) {
         combobox.Cancelled -> #(State(..state, mode: Navigating), [])
@@ -275,7 +299,8 @@ fn transition(state: State, event: Event) {
       let box = combobox.Combobox(..box, items:)
       #(State(..state, mode: PickImport(box, rebuild, listed, entries)), [])
     }
-    Navigating, Input(backend.KeyPress(key:)) -> command_key_press(state, key)
+    Navigating, Input(backend.KeyPress(key:)) ->
+      command_key_press(state, key, context)
     History(selected:, code:, effects:), Input(backend.KeyPress(key:)) -> #(
       history_key_press(state, selected, code, effects, key),
       [],
@@ -285,7 +310,7 @@ fn transition(state: State, event: Event) {
       case combobox.update(event, box) {
         combobox.Cancelled -> #(State(..state, mode: Navigating), [])
         combobox.Selected(value) ->
-          submit_input(state, value, EnterText(rebuild))
+          submit_input(state, value, EnterText(rebuild), context)
         combobox.Updated(box) -> #(
           State(..state, mode: PickSingle(box, rebuild)),
           [],
@@ -312,7 +337,7 @@ fn transition(state: State, event: Event) {
           }
       }
     FreeInput(input:, kind:), Input(backend.KeyPress(key:)) ->
-      input_key_pressed(state, input, kind, key)
+      input_key_pressed(state, input, kind, key, context)
     FreeInput(input:, kind:), Input(backend.Paste(text:)) -> {
       let edited = field.paste(input_widget(kind), input, text)
       #(State(..state, mode: FreeInput(edited, kind)), [])
@@ -336,14 +361,15 @@ fn input_key_pressed(
   input: input.InputState,
   kind: InputKind,
   key: String,
+  context: runtime.Context,
 ) -> #(State, _) {
   case key, kind {
     "esc", ReplyStandardIn(env:, k:, occured:) -> {
-      let reply = system.Done(standard_in.encode(Error("Cancelled")))
-      after_perform(reply, "StandardIn", value.unit(), env, k, state, occured)
+      let reply = standard_in.encode(Error("Cancelled"))
+      resume(reply, "StandardIn", value.unit(), env, k, state, occured, context)
     }
     "esc", _ -> #(State(..state, mode: Navigating), [])
-    "enter", _ -> submit_input(state, input.value, kind)
+    "enter", _ -> submit_input(state, input.value, kind, context)
     _, _ -> {
       let edited = field.edit(input_widget(kind), input, key)
       #(State(..state, mode: FreeInput(edited, kind)), [])
@@ -355,6 +381,7 @@ fn submit_input(
   state: State,
   value: String,
   kind: InputKind,
+  context: runtime.Context,
 ) -> #(State, List(_)) {
   case kind {
     EnterText(rebuild) -> #(
@@ -379,9 +406,8 @@ fn submit_input(
       }
 
     ReplyStandardIn(env:, k:, occured:) -> {
-      let reply =
-        system.Done(standard_in.encode(Ok(bit_array.from_string(value))))
-      after_perform(reply, "StandardIn", value.unit(), env, k, state, occured)
+      let reply = standard_in.encode(Ok(bit_array.from_string(value)))
+      resume(reply, "StandardIn", value.unit(), env, k, state, occured, context)
     }
   }
 }
@@ -389,13 +415,14 @@ fn submit_input(
 fn command_key_press(
   state: State,
   key: String,
+  context: runtime.Context,
 ) -> #(State, List(system.Effect(Message))) {
   case key {
     "esc" -> #(state, [])
     "up" ->
       case state.history != [] && empty_draft(state) {
         True -> #(State(..state, mode: History(0, set.new(), set.new())), [])
-        False -> bound(state, key)
+        False -> bound(state, key, context)
       }
     "q" -> import_input(state)
     "y" -> #(fail(state, "Copy is not supported"), [])
@@ -403,14 +430,14 @@ fn command_key_press(
       fail(state, "Use your terminal's native paste shortcut to paste"),
       [],
     )
-    "enter" -> confirm(state)
-    _ -> bound(state, key)
+    "enter" -> confirm(state, context)
+    _ -> bound(state, key, context)
   }
 }
 
 // Keys that edit and navigate code the same way in every terminal interface.
-fn bound(state: State, key: String) {
-  case terminal.binding(key, effect_types(), packages(state)) {
+fn bound(state: State, key: String, context) {
+  case terminal.binding(key, effect_types(context), packages(state)) {
     Ok(terminal.Move(name, move)) -> navigate(state, name, move)
     Ok(terminal.Edit(operation)) -> edit(state, operation)
     Error(Nil) -> #(
@@ -487,16 +514,21 @@ fn edit(state: State, operation: m.Operation) -> #(State, List(_)) {
   #(state, [])
 }
 
-fn confirm(state: State) -> #(State, List(system.Effect(Message))) {
+fn confirm(state: State, context) -> #(State, List(system.Effect(Message))) {
   case state.buffer.analysis {
     None -> #(fail(state, "Program has not been checked"), [])
-    Some(analysis) -> confirm_checked(state, infer.missing_references(analysis))
+    Some(analysis) ->
+      confirm_checked(state, infer.missing_references(analysis), context)
   }
 }
 
-fn confirm_checked(state: State, missing) {
+fn confirm_checked(state: State, missing, context) {
   case missing {
-    [] -> run(state)
+    [] ->
+      case buffer.block_errors(state.buffer) {
+        [] -> run(state, context)
+        _ -> #(fail(state, "Resolve type errors before running"), [])
+      }
     _ -> {
       let message = case list.any(missing, reference_loading(state, _)) {
         True -> "References are still loading"
@@ -507,7 +539,7 @@ fn confirm_checked(state: State, missing) {
   }
 }
 
-fn run(state: State) -> #(State, List(system.Effect(Message))) {
+fn run(state: State, context) -> #(State, List(system.Effect(Message))) {
   let expression = projection.rebuild(state.buffer.projection)
   case expression {
     e.Vacant -> #(fail(state, "write a program"), [])
@@ -518,7 +550,7 @@ fn run(state: State) -> #(State, List(system.Effect(Message))) {
           source.Location(source.Inline, source.Json)
         })
 
-      loop(block.execute(source, state.scope), state, [])
+      loop(block.execute(source, state.scope), state, [], context)
     }
   }
 }
@@ -530,6 +562,7 @@ fn loop(
   ),
   state: State,
   occured: List(history.EffectRecord(source.Location)),
+  context: runtime.Context,
 ) -> #(State, List(system.Effect(Message))) {
   let return =
     references.static_loop(
@@ -550,13 +583,14 @@ fn loop(
           history.Exception(#(reason, location, env, k))
           |> finish_run(state.scope, occured, state)
       }
-    Error(#(break.UnhandledEffect(label, lift), location, env, k)) ->
-      case computer.cast(label, lift) {
-        Ok(effect) ->
-          perform(effect, location.origin, label, lift, env, k, state, occured)
-        Error(reason) ->
-          history.Exception(#(reason, location, env, k))
-          |> finish_run(state.scope, occured, state)
+    Error(#(break.UnhandledEffect(label, lift), meta, env, k)) ->
+      case runtime.decide(context, label, lift, meta, state.execute_state) {
+        system.Done(action) ->
+          decided(action, label, lift, meta, env, k, state, occured, context)
+        pending -> {
+          let task = system.map(pending, GateDecided(state.counter, meta, _))
+          suspend(task, label, lift, env, k, state, occured)
+        }
       }
     Error(debug) ->
       history.Exception(debug)
@@ -636,7 +670,7 @@ fn packages(state: State) {
 
 fn check_buffer(state: State, retry) {
   let #(buffer, tracked) =
-    buffer.check(state.buffer, state.context)
+    buffer.check(state.buffer, state.inference)
     |> references.check(
       state.execute_state.cache,
       state.imports,
@@ -694,11 +728,35 @@ fn cache_updated(state: State, completed) {
   }
 }
 
-fn perform(effect, origin, label, lift, env, k, state, occured) {
+fn decided(action, label, lift, meta, env, k, state: State, occured, context) {
+  case action {
+    policy.Perform(interface, input) ->
+      case interface.decode(input) {
+        Ok(effect) -> {
+          let source.Location(origin:, ..) = meta
+          perform(effect, origin, label, lift, env, k, state, occured, context)
+        }
+        Error(reason) ->
+          history.Exception(#(reason, meta, env, k))
+          |> finish_run(state.scope, occured, state)
+      }
+    policy.Resume(value) ->
+      loop(block.resume(value, env, k), state, occured, context)
+    policy.Failed(debug) ->
+      history.Exception(debug) |> finish_run(state.scope, occured, state)
+    policy.Unavailable ->
+      history.Exception(#(break.UnhandledEffect(label, lift), meta, env, k))
+      |> finish_run(state.scope, occured, state)
+  }
+}
+
+// Display approved output, but never log credentials added to a request by a gate.
+fn perform(effect, origin, label, lift, env, k, state, occured, context) {
   case effect {
-    harness.StandardOut(_) | harness.StandardError(_) ->
-      system.Done(value.unit())
-      |> after_perform(label, lift, env, k, state, occured)
+    harness.StandardOut(text) | harness.StandardError(text) -> {
+      let output = value.String(text)
+      resume(value.unit(), label, output, env, k, state, occured, context)
+    }
     harness.StandardIn -> {
       let mode = FreeInput(input.state_new(), ReplyStandardIn(env, k, occured))
       #(State(..state, mode:), [])
@@ -707,48 +765,44 @@ fn perform(effect, origin, label, lift, env, k, state, occured) {
       history.Aborted("Exited with status " <> int.to_string(status))
       |> finish_run(state.scope, occured, state)
     _ ->
-      computer.extrinsic(effect, origin)
-      |> after_perform(label, lift, env, k, state, occured)
+      case computer.extrinsic(effect, origin) {
+        system.Done(value) ->
+          resume(value, label, lift, env, k, state, occured, context)
+        pending -> {
+          let task = system.map(pending, EffectHandled(state.counter, _))
+          suspend(task, label, lift, env, k, state, occured)
+        }
+      }
   }
 }
 
-fn after_perform(reply, label, lift, env, k, state, occured) {
-  case reply {
-    system.Done(value) -> {
-      let occured = [#(label, #(lift, value)), ..occured]
-      loop(block.resume(value, env, k), state, occured)
-    }
-    effect -> {
-      let task_id = state.counter
-      let active = Handling(task_id:, label:, lift:)
-      #(
-        State(
-          ..state,
-          mode: Running(active, env, k, occured),
-          counter: task_id + 1,
-        ),
-        [system.map(effect, EffectHandled(task_id, _))],
-      )
-    }
-  }
+fn resume(value, label, lift, env, k, state, occured, context) {
+  let occured = [#(label, #(lift, value)), ..occured]
+  loop(block.resume(value, env, k), state, occured, context)
+}
+
+fn suspend(task, label, lift, env, k, state: State, occured) {
+  let active = Handling(state.counter, label, lift)
+  #(
+    State(
+      ..state,
+      mode: Running(active, env, k, occured),
+      counter: state.counter + 1,
+    ),
+    [task],
+  )
 }
 
 fn finish_run(outcome, scope, occured, state: State) {
   let entry = history.Entry(outcome:, effects: occured, buffer: state.buffer)
   let history = [entry, ..state.history]
   let buffer = buffer.empty()
-  // TODO incremental recalculation of scope type might be better
-  let context = case scope == state.scope {
-    True -> state.context
-    False -> repl_context(scope)
-  }
   #(
     State(
       ..state,
       mode: Navigating,
       history:,
       scope:,
-      context:,
       buffer:,
       imports: dict.new(),
     ),

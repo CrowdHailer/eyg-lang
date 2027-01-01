@@ -2,6 +2,7 @@ import etui/backend
 import etui/geometry
 import eyg/cli/helpers
 import eyg/cli/internal/providers
+import eyg/cli/internal/roles
 import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
@@ -12,6 +13,7 @@ import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
 import eyg/interpreter/evaluation
+import eyg/interpreter/value
 import gleam/bit_array
 import gleam/dict
 import gleam/http/request
@@ -23,6 +25,8 @@ import gleam/string
 import loam/platform/computer
 import loam/sandbox
 import loam/system
+import morph/buffer
+import morph/repl/history
 import morph/terminal/textarea
 import overlay/agent as overlay_agent
 import overlay/chat
@@ -69,18 +73,21 @@ fn with_limits(limits) {
     settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
   let llm =
     provider.Llm(provider.Mistral(mistral.Config("misty_secret")), "le-chonk")
-  let agent = agent.new(context, eyg_state, config, "work", llm)
+  let agent = agent.new(eyg_state, config, "work", llm)
   app.init(
     app.Chat,
+    context,
     app.Active(agent),
-    state.init([], h.execute_state()),
+    [],
+    h.execute_state(),
     helpers.config.dirs,
   )
 }
 
-fn input(app, event) {
+fn input(app: app.App, event) {
   let area = geometry.rect_new(0, 0, 80, 12)
-  let limit = agent_view.scroll_limit(area, agent_view.cache(), _)
+  let unrestricted = app.runtime_context.role == None
+  let limit = agent_view.scroll_limit(area, agent_view.cache(), unrestricted, _)
   app.update(app, app.Input(event, limit))
 }
 
@@ -179,10 +186,16 @@ pub fn quit_command_test() {
 }
 
 fn start_chat(dirs) {
+  start(app.Chat, dirs)
+}
+
+fn start(screen, dirs) {
   app.init(
-    app.Chat,
-    app.prepare("/", helpers.state(), settings.defaults()),
-    state.init([], h.execute_state()),
+    screen,
+    runtime.Context("/project", None),
+    app.prepare(helpers.state(), settings.defaults()),
+    [],
+    h.execute_state(),
     dirs,
   )
 }
@@ -211,13 +224,7 @@ pub fn model_default_is_opt_in_and_survives_reloading_the_provider_test() {
     }"
   let assert Ok(_) = simplifile.create_directory_all(directory)
   let assert Ok(_) = fs.write_exclusive(file, profile, 0o600)
-  let app =
-    app.init(
-      app.Chat,
-      app.prepare("/", helpers.state(), settings.defaults()),
-      state.init([], h.execute_state()),
-      dirs,
-    )
+  let app = start_chat(dirs)
 
   let #(app, _) = keys(app, ["/", "m", "enter", " ", "esc"])
   assert chatting(app).chat.llm.model == "old"
@@ -361,9 +368,114 @@ fn write_as_agent(app, sandbox) {
   let write =
     "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
   let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run(current.runtime_context, write, current.eyg_state)
+    code.run(app.runtime_context, write, current.eyg_state)
     |> sandbox.run(sandbox)
   result
+}
+
+pub fn role_applies_to_existing_shell_bindings_without_a_provider_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let app = start(app.Shell, dirs)
+  let define =
+    "let write = (path) -> { perform WriteFile({path, contents: !string_to_binary(\"data\")}) } {}"
+  let assert #(app, []) = input(app, backend.Paste(define))
+  let assert #(app, []) = keys(app, ["enter"])
+  let assert [_, ..] = app.shell.history
+  let call = "write(\"out\")"
+  let assert #(app, []) = input(app, backend.Paste(call))
+  let draft = buffer.source(app.shell.buffer)
+  let history = app.shell.history
+  let app = choose_role(app, "reader", sandbox)
+  assert app.screen == app.Shell
+  assert string.contains(screen_text(app, 80, 20), "reader ·")
+  assert app.shell.history == history
+  assert buffer.source(app.shell.buffer) == draft
+  let app = choose_role(app, "broken", sandbox)
+  assert app.screen == app.Shell
+  let assert Some(error) = app.shell.message
+  assert string.contains(error, "broken.eyg")
+  let assert #(app, []) = keys(app, ["enter"])
+  let assert [history.Entry(outcome:, effects: [], ..), ..] = app.shell.history
+  assert outcome
+    == history.Success(
+      Some(value.error(value.String("write_file denied by policy"))),
+    )
+
+  let app = choose_role(app, "user", sandbox)
+  let assert #(app, []) = input(app, backend.Paste(call))
+  let assert #(_, [system.WriteFileBits(path, _, _)]) = keys(app, ["enter"])
+  assert path == "/project/out"
+}
+
+pub fn shell_rechecks_the_draft_and_gates_effects_after_resuming_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let app = app.App(..new(), dirs:)
+  let assert #(app, []) = keys(app, ["/", "s", "h", "enter"])
+  let code = "let _ = perform Sleep(5) perform StandardIn({})"
+  let assert #(app, []) = input(app, backend.Paste(code))
+  let assert [_, ..] = buffer.block_errors(app.shell.buffer)
+  let assert #(app, []) = keys(app, ["enter"])
+  assert app.shell.history == []
+  let app = choose_role(app, "reader", sandbox)
+  assert buffer.block_errors(app.shell.buffer) == []
+  let assert #(app, [system.Wait(5, _) as wait]) = keys(app, ["enter"])
+  let assert #(sandbox.Returned(done), _) = sandbox.run(wait, sandbox)
+  let assert #(app, []) = app.update(app, done)
+  assert app.shell.mode == state.Navigating
+  let assert [history.Entry(outcome:, ..)] = app.shell.history
+  assert outcome
+    == history.Success(
+      Some(value.error(value.String("standard_in denied by policy"))),
+    )
+  let assert #(app, []) = keys(app, ["/", "c", "h", "enter"])
+  assert write_as_agent(app, sandbox)
+    == Ok("Error(\"write_file denied by policy\")")
+  let assert #(_, [system.FetchStream(request, _), _]) =
+    keys(app, ["?", "enter"])
+  let assert Ok(body) = bit_array.to_string(request.body)
+  assert string.contains(body, "Active role: reader")
+}
+
+pub fn shell_records_only_the_output_passed_by_the_role_test() {
+  let #(app, _) = keys(new(), ["/", "s", "h", "enter"])
+  let assert #(app, []) =
+    input(app, backend.Paste("perform StandardOut(\"hi\")"))
+  let assert #(app, []) = keys(app, ["enter"])
+  let assert [history.Entry(effects:, ..)] = app.shell.history
+  assert effects
+    == [#("StandardOut", #(value.String("checked: hi"), value.unit()))]
+}
+
+pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let directory = roles.directory(dirs)
+  let assert Ok(_) =
+    simplifile.write(
+      path.join(directory, "prefix.eyg"),
+      "let p = import \"./shared/policy.eyg\"
+       let standard_out = (text) -> {
+         Pass(!string_append(import \"./shared/prefix.eyg\", text))
+       }
+       {colour: Blue({}), policy: {standard_out, ..p.deny_all}}",
+    )
+  let sandbox =
+    sandbox.with_file(
+      sandbox,
+      path.join(directory, "shared/prefix.eyg"),
+      "\"ok: \"",
+    )
+  let app = choose_role(start(app.Shell, dirs), "prefix", sandbox)
+  let assert #(app, []) =
+    input(app, backend.Paste("perform StandardOut(\"hi\")"))
+  let assert #(app, [read]) = keys(app, ["enter"])
+  let assert #(sandbox.Returned(message), _) = sandbox.run(read, sandbox)
+  let assert #(cancelled, []) = keys(app, ["esc"])
+  let assert #(cancelled, []) = app.update(cancelled, message)
+  let assert [history.Entry(outcome: history.Aborted("Cancelled"), ..)] =
+    cancelled.shell.history
+  let assert #(app, []) = app.update(app, message)
+  let assert [history.Entry(effects:, ..)] = app.shell.history
+  assert effects == [#("StandardOut", #(value.String("ok: hi"), value.unit()))]
 }
 
 pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_test() {
@@ -376,14 +488,8 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
       path.join(directory, "local.json"),
       "{\"provider\":\"ollama\",\"origin\":\"http://localhost:11434\",\"model\":\"local\"}",
     )
-  let app =
-    app.init(
-      app.Chat,
-      app.prepare("/project", helpers.state(), settings.defaults()),
-      state.init([], h.execute_state()),
-      dirs,
-    )
-  assert chatting(app).runtime_context.role == None
+  let app = start_chat(dirs)
+  assert app.runtime_context.role == None
   assert string.contains(screen_text(app, 80, 20), "user · local")
   assert write_as_agent(app, sandbox) == Ok("Ok({})")
 
@@ -417,7 +523,7 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
   assert write_as_agent(app, sandbox)
     == Ok("Error(\"write_file denied by policy\")")
   let app = choose_role(app, "user", sandbox)
-  assert chatting(app).runtime_context.role == None
+  assert app.runtime_context.role == None
   assert write_as_agent(app, sandbox) == Ok("Ok({})")
   let assert #(_, [system.FetchStream(request, _), _]) =
     keys(app, ["?", "enter"])

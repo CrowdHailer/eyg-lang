@@ -19,7 +19,7 @@ fn project() {
 }
 
 pub fn completion_lists_directories_then_inserts_a_file_test() {
-  let initial = state.init([], h.execute_state())
+  let initial = h.init([], h.execute_state())
   let assert #(state, [listing]) = h.key(initial, "q")
   let #(state, sandbox) = h.drain(state, [listing], project())
   let assert state.PickImport(box:, ..) = state.mode
@@ -41,7 +41,7 @@ pub fn completion_lists_directories_then_inserts_a_file_test() {
 }
 
 pub fn hidden_entries_appear_when_a_dot_is_typed_test() {
-  let assert #(state, [listing]) = h.key(state.init([], h.execute_state()), "q")
+  let assert #(state, [listing]) = h.key(h.init([], h.execute_state()), "q")
   let #(state, _) = h.drain(state, [listing], project())
   let assert #(state, []) = h.paste(state, ".")
   let assert state.PickImport(box:, ..) = state.mode
@@ -58,7 +58,7 @@ pub fn directory_prefix_preserves_relative_and_absolute_paths_test() {
 }
 
 pub fn directories_are_rejected_and_cancel_preserves_the_draft_test() {
-  let initial = state.init([], h.execute_state()) |> h.with_code("42")
+  let initial = h.init([], h.execute_state()) |> h.with_code("42")
   let #(state, _) = h.key(initial, "q")
   let #(state, _) = h.paste(state, "lib/")
   let assert #(state, []) = h.key(state, "enter")
@@ -70,7 +70,7 @@ pub fn directories_are_rejected_and_cancel_preserves_the_draft_test() {
 }
 
 pub fn stale_directory_listings_do_not_replace_current_choices_test() {
-  let assert #(state, [root]) = h.key(state.init([], h.execute_state()), "q")
+  let assert #(state, [root]) = h.key(h.init([], h.execute_state()), "q")
   let assert #(state, [nested]) = h.paste(state, "lib/")
   let #(state, sandbox) = h.drain(state, [nested], project())
   let assert state.PickImport(box: before, ..) = state.mode
@@ -80,7 +80,7 @@ pub fn stale_directory_listings_do_not_replace_current_choices_test() {
 }
 
 pub fn a_path_can_be_inserted_without_available_suggestions_test() {
-  let assert #(state, [root]) = h.key(state.init([], h.execute_state()), "q")
+  let assert #(state, [root]) = h.key(h.init([], h.execute_state()), "q")
   let assert #(state, [nested]) = h.paste(state, "missing/file.eyg")
   let #(state, sandbox) = h.drain(state, [root, nested], project())
   let assert state.PickImport(box:, ..) = state.mode

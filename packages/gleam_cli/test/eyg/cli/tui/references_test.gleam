@@ -22,7 +22,7 @@ fn project() {
 }
 
 fn init() {
-  state.init([], h.execute_state())
+  h.init([], h.execute_state())
 }
 
 pub fn inserting_an_import_checks_and_queues_it_test() {
@@ -67,7 +67,7 @@ pub fn nested_imports_resolve_from_the_imported_file_test() {
     |> sandbox.with_file("/project/lib/main.eyg", "import \"answer.eyg\"")
   let assert #(state, [read]) = h.paste(init(), "import \"lib/main.eyg\"")
   let assert #(sandbox.Returned(message), serve) = sandbox.run(read, serve)
-  let assert #(state, [nested]) = state.update(state, state.Task(message))
+  let assert #(state, [nested]) = h.update(state, state.Task(message))
   assert "◌1 · loading lib/main.eyg" == h.status_text(state)
   let #(state, _) = h.drain(state, [nested], serve)
   assert "✔  · Integer" == h.status_text(state)
@@ -107,7 +107,7 @@ fn with_package(module) {
       packages: dict.from_list([#("demo", cache.Entry(1, cid, 1, 1, cid))]),
       releases: dict.from_list([#(#("demo", 1), cid)]),
     )
-  state.init([], execute.State(..execute, cache:))
+  h.init([], execute.State(..execute, cache:))
 }
 
 pub fn imports_and_releases_load_in_the_same_check_test() {
@@ -131,7 +131,7 @@ pub fn a_missing_package_does_not_pull_forever_test() {
   let assert #(state, [_pull]) = h.paste(init(), "@missing")
   assert "◌1 · loading @missing" == h.status_text(state)
   let assert #(state, []) =
-    state.update(
+    h.update(
       state,
       state.Task(state.CacheUpdated(cache.PullPackagesCompleted(Ok([])))),
     )
@@ -142,10 +142,10 @@ pub fn a_new_release_dependency_discovered_in_a_file_is_queued_test() {
   let serve = project() |> sandbox.with_file("/project/main.eyg", "@missing")
   let assert #(state, [read]) = h.paste(init(), "import \"main.eyg\"")
   let assert #(sandbox.Returned(message), _) = sandbox.run(read, serve)
-  let assert #(state, [_pull]) = state.update(state, state.Task(message))
+  let assert #(state, [_pull]) = h.update(state, state.Task(message))
   assert "◌1 · loading main.eyg" == h.status_text(state)
   let assert #(state, []) =
-    state.update(
+    h.update(
       state,
       state.Task(state.CacheUpdated(cache.PullPackagesCompleted(Ok([])))),
     )

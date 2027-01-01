@@ -1,5 +1,3 @@
-//// Configure the TUI agent and check the code it asks to run.
-
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/cli/check
 import eyg/cli/internal/roles
@@ -27,6 +25,30 @@ pub fn policy(context: Context) {
   case context.role {
     None -> policy.unrestricted(computer.effects())
     Some(role) -> role.policy
+  }
+}
+
+pub fn interfaces(context: Context) {
+  case context.role {
+    None -> computer.effects()
+    Some(role) -> policy.interfaces(role.policy)
+  }
+}
+
+/// For hosts that handle effects one at a time, such as the structural shell.
+pub fn decide(context: Context, label, input, location, state) {
+  policy.decide_host(policy(context), label, input, location, context.cwd)
+  |> resolve_gate(state)
+}
+
+// A gate can import helpers, but it cannot perform effects of its own.
+fn resolve_gate(step, state) {
+  case step {
+    evaluation.Done(action) -> system.Done(action)
+    evaluation.Conclude(debug, resume) -> {
+      use #(result, state) <- system.then(execute.pure_loop(Error(debug), state))
+      resolve_gate(resume(result), state)
+    }
   }
 }
 
