@@ -35,7 +35,6 @@ import morph/terminal/field
 import multiformats/cid/v1
 import touch_grass/abort
 import touch_grass/harness/computer as harness
-import touch_grass/interface
 import touch_grass/policy
 import touch_grass/source
 import touch_grass/standard_in
@@ -190,15 +189,7 @@ pub fn repl_context(
   context: runtime.Context,
 ) -> infer.Context {
   analysis.repl_context(scope, source.Location(source.Inline, source.Json))
-  |> infer.with_effects(effect_types(context))
-}
-
-// TODO remove the need for special handling of abort.
-fn effect_types(context) {
-  [
-    #(abort.label, #(abort.lift(), abort.lower())),
-    ..interface.types(runtime.interfaces(context))
-  ]
+  |> infer.with_effects(runtime.effect_types(context))
 }
 
 pub fn update(
@@ -447,8 +438,9 @@ fn bound(
   key: String,
   context: #(runtime.Context, execute.State),
 ) {
-  let #(runtime, execution) = context
-  case terminal.binding(key, effect_types(runtime), packages(execution.cache)) {
+  let #(context, execution) = context
+  let effects = runtime.effect_types(context)
+  case terminal.binding(key, effects, packages(execution.cache)) {
     Ok(terminal.Move(name, move)) -> navigate(state, name, move)
     Ok(terminal.Edit(operation)) -> edit(state, operation)
     Error(Nil) -> #(

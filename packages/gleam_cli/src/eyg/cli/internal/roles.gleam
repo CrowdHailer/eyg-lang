@@ -2,7 +2,6 @@
 
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/error
-import eyg/cli/check
 import eyg/cli/internal/config
 import eyg/hub/cache
 import eyg/interpreter/evaluation
@@ -12,6 +11,7 @@ import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import loam/check
 import loam/execute
 import loam/os
 import loam/system

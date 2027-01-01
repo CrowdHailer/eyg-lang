@@ -1,12 +1,13 @@
 import eyg/analysis/inference/levels_j/contextual as infer
-import eyg/cli/check
 import eyg/cli/internal/roles
 import eyg/interpreter/block
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import gleam/option.{type Option, None, Some}
+import loam/check
 import loam/execute
 import loam/system
+import touch_grass/abort
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
@@ -48,6 +49,14 @@ pub fn interfaces(context: Context) {
   }
 }
 
+// TODO remove the need for special handling of abort.
+pub fn effect_types(context) {
+  [
+    #(abort.label, #(abort.lift(), abort.lower())),
+    ..interface.types(interfaces(context))
+  ]
+}
+
 /// For hosts that handle effects one at a time, such as the structural shell.
 pub fn decide(context: Context, label, input, location, state) {
   let gate =
@@ -76,7 +85,7 @@ pub fn start_source(source, context: Context, eyg_state) {
 
 // TODO this should be removed when everything uses the same reference loading
 pub fn inference(context) {
-  infer.pure() |> infer.with_effects(interface.types(interfaces(context)))
+  infer.pure() |> infer.with_effects(effect_types(context))
 }
 
 // TODO remove when standard approach exists for starting

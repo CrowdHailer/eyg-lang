@@ -10,6 +10,7 @@ target = "javascript"
 [dependencies]
 gleam_stdlib = ">= 1.0.0 and < 2.0.0"
 envoy = ">= 1.2.0 and < 2.0.0"
+eyg_analysis = ">= 2.0.0 and < 4.0.0"
 eyg_hub = { path = "../gleam_hub" }
 eyg_interpreter = ">= 9.2.0 and < 10.0.0"
 eyg_ir = ">= 3.0.0 and < 4.0.0"

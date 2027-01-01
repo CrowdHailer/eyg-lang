@@ -1,4 +1,3 @@
-import eyg/cli/check
 import eyg/cli/internal/client
 import eyg/cli/internal/config
 import eyg/hub/cache
@@ -11,6 +10,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import loam/check
 import loam/source as source_io
 import loam/system
 import midas/continuation.{type Continuation as K, return, then}
