@@ -30,6 +30,7 @@ With more than one loop, from 136 attempts that were all made with the last row:
 | glm-5.4 | large, agent, api | 9/11 | 10.0 | 69000 | 421000 |
 | gpt-oss:120b | medium, large, agent, api | 14/37 | 12.5 | 25100 | 259000 |
 
+- The first instructions did not say that the last program has to be the answer. With this added the same 37 tasks took 0.77 (0.58 to 1.03) of the tokens, so one attempt for each of 37 tasks is not enough to show a difference of a quarter. Use `--samples 3`.
 - About 90% of the tokens are read and not written. One loop is 19000 tokens for deepseek-v4.1-flash in the first row, a line of 100 tokens in the prompt is 500 to 600 tokens for each task. A line pays for itself when it saves one loop in about 35 tasks.
 - Loops with a syntax or type error are 11% of the tokens of deepseek-v4.1-flash in the first row and 65% for gpt-oss:120b.
 - gpt-oss:120b spends 23% on `_ ->` or a literal as a branch and a third of these are followed by the same error. The error says "view the syntax guide", it has to say what to write instead. This is in `packages/gleam_parser/src/eyg/parser/debug.gleam`.
