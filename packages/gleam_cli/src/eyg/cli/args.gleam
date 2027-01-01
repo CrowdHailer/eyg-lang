@@ -2,11 +2,20 @@ import eyg/cli/tui/app
 import gleam/option.{type Option, None, Some}
 import touch_grass/source
 
+pub type RoleSource {
+  Named(String)
+  PolicyFile(String)
+}
+
+pub const user = Named("user")
+
+const role_flags = " [--role <name> | --policy <path>]"
+
 pub type Args {
-  Shell(input: Option(source.Input), role: String)
-  Tui(screen: app.Screen, input: Option(source.Input), role: String)
-  Run(input: source.Input, role: String)
-  Script(input: source.Input, arguments: List(String), role: String)
+  Shell(input: Option(source.Input), role: RoleSource)
+  Tui(screen: app.Screen, input: Option(source.Input), role: RoleSource)
+  Run(input: source.Input, role: RoleSource)
+  Script(input: source.Input, arguments: List(String), role: RoleSource)
   Eval(input: source.Input)
   Check(input: source.Input)
   Compile(input: source.Input)
@@ -24,27 +33,27 @@ pub type Args {
 
 pub fn parse(args) {
   case args {
-    [] -> Shell(None, "user")
+    [] -> Shell(None, user)
     // TODO move to proper args parser
     ["shell", ..rest] -> {
       use role, rest <- with_role("shell", rest)
-      optional("shell [--role <name>]", rest, Shell(_, role))
+      optional("shell" <> role_flags, rest, Shell(_, role))
     }
     ["tui", ..rest] -> {
       use role, rest <- with_role("tui", rest)
-      optional("tui [--role <name>]", rest, Tui(app.Shell, _, role))
+      optional("tui" <> role_flags, rest, Tui(app.Shell, _, role))
     }
     // TODO should chat have the same options as TUI?
     ["chat", ..rest] -> {
       use role, rest <- with_role("chat", rest)
       case rest {
         [] -> Tui(app.Chat, None, role)
-        _ -> usage("chat [--role <name>]")
+        _ -> usage("chat" <> role_flags)
       }
     }
     ["run", ..rest] -> {
       use role, rest <- with_role("run", rest)
-      required("run [--role <name>]", rest, Run(_, role))
+      required("run" <> role_flags, rest, Run(_, role))
     }
     ["script", ..rest] -> with_role("script", rest, script)
     ["eval", ..rest] -> required("eval", rest, Eval)
@@ -65,7 +74,7 @@ pub fn parse(args) {
     ["publish", ..] -> usage("publish <package> <file>")
     ["help"] | ["--help"] | ["-h"] -> Help
     ["version"] | ["--version"] | ["-V"] -> Version
-    _ -> script("user", args)
+    _ -> script(user, args)
   }
 }
 
@@ -75,19 +84,24 @@ fn usage(command) {
 
 fn with_role(command, args, parse) {
   case args {
-    ["--role"]
-    | ["--role", "", ..]
-    | ["--role", "-" <> _, ..]
-    | ["--role", _, "--role", ..] -> usage(command <> " [--role <name>]")
-    ["--role", name, ..rest] -> parse(name, rest)
-    _ -> parse("user", args)
+    ["--role", ..rest] -> role_argument(command, rest, Named, parse)
+    ["--policy", ..rest] -> role_argument(command, rest, PolicyFile, parse)
+    _ -> parse(user, args)
+  }
+}
+
+fn role_argument(command, args, wrap, parse) {
+  case args {
+    [] | ["", ..] | ["-" <> _, ..] | [_, "--role", ..] | [_, "--policy", ..] ->
+      usage(command <> role_flags)
+    [value, ..rest] -> parse(wrap(value), rest)
   }
 }
 
 fn script(role, args) {
   case program(args) {
     Ok(#(input, arguments)) -> Script(input:, arguments:, role:)
-    Error(Nil) -> usage("script [--role <name>] <program> [args...]")
+    Error(Nil) -> usage("script" <> role_flags <> " <program> [args...]")
   }
 }
 
@@ -127,18 +141,18 @@ pub const help_text =
 usage: eyg [<command> [<args>]]
 commands:
   (no args)              start a shell
-  shell [--role <name>]  start a shell
+  shell [options]        start a shell
   shell <file>           start a shell with the file as shell config
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
   shell -, --stdin       start a shell with stdin as shell config
   shell -c, --code <code>start a shell with inline shell config
-  tui [--role <name>]    start the structural shell, /chat switches to the agent
+  tui [options]          start the structural shell, /chat switches to the agent
   tui <file>             start a tui with the file as shell config
   tui #<mod>, @<pkg>     start a tui with a module or package as shell config
   tui -, --stdin         start a tui with stdin as shell config
   tui -c, --code <code>  start a tui with inline shell config
-  chat [--role <name>]   chat with the agent, /shell switches to the structural shell
-  script [--role <name>] <program> [args...]
+  chat [options]         chat with the agent, /shell switches to the structural shell
+  script [options] <program> [args...]
                          run the script with the remaining CLI args
   script -, --stdin      run a script read from stdin
   script -c, --code <code>
@@ -155,7 +169,7 @@ commands:
   check -, --stdin       type check EYG source read from stdin
   check -c, --code <code>type check inline EYG source
   check #<mod>, @<pkg>   type check a module or package
-  run [--role <name>] <program>
+  run [options] <program>
                          run EYG source with effects
   run -, --stdin         run EYG source read from stdin
   run -c, --code <code>  run inline EYG source
@@ -179,6 +193,9 @@ commands:
   signatory show <name>  show signatory metadata and complete hub event history
   help, --help, -h       show this message
   version, --version, -V show the eyg version
+options (choose one before the program or shell configuration):
+  --role <name>          use a named role (default: user)
+  --policy <path>        use a policy file and show its path as the role name
 environment:
   EYG_ORIGIN             override the hub origin (default: https://eyg.run)
 "

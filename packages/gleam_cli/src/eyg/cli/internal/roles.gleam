@@ -14,7 +14,9 @@ import loam/os
 import loam/system
 import plinthx/node/fs
 import plinthx/node/path
+import touch_grass/file_system
 import touch_grass/harness/computer
+import touch_grass/policy
 import touch_grass/role
 import touch_grass/source
 
@@ -56,22 +58,44 @@ pub fn load(
         False -> system.Done(Error("Choose a role from " <> directory))
         True -> {
           let file = path.join(directory, name <> ".eyg")
-          use result <- system.map(evaluate(file, directory, name, state))
-          result.map_error(result, fn(reason) { file <> ": " <> reason })
+          let rules = computer.policy_spec()
+          use value <- load_file(file, directory, state, role.type_(rules))
+          role.decode(name, value, rules)
         }
       }
     }
   }
 }
 
+// TODO this moves to touch_grass but without depending on a specific filesystem implementation.
+pub fn load_policy(file: String, cwd: String, state: execute.State) {
+  let rules = computer.policy_spec()
+  use value <- load_file(file, cwd, state, policy.type_(rules))
+  use gates <- result.map(policy.decode_policy(rules, value))
+  role.Role(file, role.Cyan, gates)
+}
+
+fn load_file(file, cwd, state, expected, decode) {
+  use result <- system.map(evaluate(file, cwd, state, expected))
+  result
+  |> result.try(fn(value) {
+    decode(value) |> result.map_error(simple_debug.describe)
+  })
+  |> result.map(Some)
+  |> result.map_error(fn(reason) { file <> ": " <> reason })
+}
+
 // Imports are relative to the role file. Both checking and evaluation are pure:
 // the working directory is not an input to the definition of a role.
 // TODO this should return the state
-fn evaluate(file, directory, name, state) {
+fn evaluate(file, directory, state, expected) {
+  use file <- system.try(
+    file_system.resolve_path(Some(directory), file)
+    |> result.replace_error("invalid file path"),
+  )
   use code <- system.try(fs.read_utf8(file))
   use node <- system.try(source.parse(code, source.Host(file)))
-  let rules = computer.policy_spec()
-  let context = infer.pure() |> infer.with_expected_type(role.type_(rules))
+  let context = infer.pure() |> infer.with_expected_type(expected)
   use #(_, _, errors, _) <- system.then(check.check_from(
     node,
     directory,
@@ -87,10 +111,7 @@ fn evaluate(file, directory, name, state) {
         |> execute.pure(state, expression.resume)
       use #(outcome, _) <- system.map(work)
       case outcome {
-        Ok(value) ->
-          role.decode(name, value, rules)
-          |> result.map(Some)
-          |> result.map_error(simple_debug.describe)
+        Ok(value) -> Ok(value)
         Error(#(reason, location, _, stack)) ->
           Error(execute.render_error(reason, location, stack, directory))
       }

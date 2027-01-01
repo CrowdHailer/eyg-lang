@@ -100,11 +100,13 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
   }
 }
 
-fn with_runtime(config: config.Config, role_name, cache, run) {
+fn with_runtime(config: config.Config, selection, cache, run) {
   use cwd <- promise.try_await(system.run(system.cwd()))
   let state = execute.State(config.client.origin, cache)
-  use role <- promise.try_await(
-    system.run(roles.load(roles.directory(config.dirs), role_name, state)),
-  )
+  let load = case selection {
+    args.Named(name) -> roles.load(roles.directory(config.dirs), name, state)
+    args.PolicyFile(path) -> roles.load_policy(path, cwd, state)
+  }
+  use role <- promise.try_await(system.run(load))
   run(runtime.Context(cwd, role), state)
 }

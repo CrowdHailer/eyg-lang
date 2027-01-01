@@ -27,12 +27,14 @@ Rules of thumb:
 
 All accept the source as a file argument, as inline source `-c <code>` or from `-` / `--stdin`.
 
-`run`, `script` and `shell` accept `--role <name>` before the program or shell
-configuration to use the same [effect policy](#agent-roles) as the TUI. The default
-is unrestricted `user`. Arguments after the script go to the script.
+`run`, `script`, `shell`, `tui` and `chat` accept either `--role <name>` or
+`--policy <path>`.
+The default is unrestricted `user`.
+Arguments after the script go to the script.
 
 ```sh
 eyg run --role reader report.eyg
+eyg run --policy ./reader.eyg report.eyg
 eyg script --role reader entry.eyg first second
 eyg shell --role reader
 ```
@@ -74,11 +76,12 @@ Lines beginning with `/` are shell commands rather than EYG source:
 
 `eyg tui` opens the structural shell. `eyg chat` opens the agent.
 **By default, the shell and agent start as `user` with your full operating system permissions.**
-Pass `--role <name>` to start both screens with a role from `/role`. The policy
-also applies to the optional shell configuration, which follows the flag.
+Pass `--role <name>` to choose a role from `/role` or `--policy <path>` to load
+a [policy file](#agent-roles). The policy also applies to the optional shell configuration.
 
 ```sh
 eyg tui --role reader entry.eyg
+eyg tui --policy ./reader.eyg
 eyg chat --role reader
 ```
 
@@ -107,6 +110,8 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 #### Agent roles
 
 `/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
+With `--policy <path>`, the file returns just the policy record. Imports resolve
+relative to that file, and the role name is the path exactly as typed.
 You can choose a role in the structural shell without configuring a chat provider.
 Both screens show the active role. Changing it preserves the draft, bindings and
 history. Functions you defined earlier use the active policy when called.

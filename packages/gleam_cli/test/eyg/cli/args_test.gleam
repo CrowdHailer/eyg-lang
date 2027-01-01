@@ -1,4 +1,4 @@
-import eyg/cli/args
+import eyg/cli/args.{user}
 import eyg/cli/tui/app
 import gleam/list
 import gleam/option.{None, Some}
@@ -7,26 +7,26 @@ import touch_grass/source
 
 pub fn run_test() {
   let file = "example.eyg.json"
-  assert args.Run(source.File(file), "user") == args.parse(["run", file])
+  assert args.Run(source.File(file), user) == args.parse(["run", file])
 }
 
 pub fn run_code_test() {
   let code = "!print(\"hello\")"
-  assert args.Run(source.Code(code), "user") == args.parse(["run", "-c", code])
+  assert args.Run(source.Code(code), user) == args.parse(["run", "-c", code])
 }
 
 pub fn run_code_long_flag_test() {
   let code = "!print(\"hello\")"
-  assert args.Run(source.Code(code), "user")
+  assert args.Run(source.Code(code), user)
     == args.parse(["run", "--code", code])
 }
 
 pub fn run_stdin_test() {
-  assert args.Run(source.Stdin, "user") == args.parse(["run", "-"])
+  assert args.Run(source.Stdin, user) == args.parse(["run", "-"])
 }
 
 pub fn run_stdin_long_flag_test() {
-  assert args.Run(source.Stdin, "user") == args.parse(["run", "--stdin"])
+  assert args.Run(source.Stdin, user) == args.parse(["run", "--stdin"])
 }
 
 pub fn eval_code_test() {
@@ -65,47 +65,49 @@ pub fn compile_stdin_long_flag_test() {
 
 pub fn script_from_cid_test() {
   let cid = "#baguqeerat6kjk2gjedpjcv4tuh5qiozijzgbhenep5cjfbe7vgc2ehjcqlma"
-  assert args.Script(source.Code(cid), [], "user") == args.parse([cid])
+  assert args.Script(source.Code(cid), [], user) == args.parse([cid])
 }
 
 pub fn script_from_cid_with_args_test() {
   let cid = "#baguqeerat6kjk2gjedpjcv4tuh5qiozijzgbhenep5cjfbe7vgc2ehjcqlma"
-  assert args.Script(source.Code(cid), ["a", "b"], "user")
+  assert args.Script(source.Code(cid), ["a", "b"], user)
     == args.parse([cid, "a", "b"])
 }
 
 pub fn script_from_package_test() {
-  assert args.Script(source.Code("@standard"), [], "user")
+  assert args.Script(source.Code("@standard"), [], user)
     == args.parse(["@standard"])
 }
 
 pub fn script_code_with_args_test() {
   assert args.parse(["script", "-c", "{}", "a", "-"])
-    == args.Script(source.Code("{}"), ["a", "-"], "user")
+    == args.Script(source.Code("{}"), ["a", "-"], user)
 }
 
+const reader = args.Named("reader")
+
 pub fn role_precedes_the_program_test() {
-  assert args.parse([]) == args.Shell(None, "user")
-  assert args.parse(["shell", "--role", "reader"]) == args.Shell(None, "reader")
+  assert args.parse([]) == args.Shell(None, user)
+  assert args.parse(["shell", "--role", "reader"]) == args.Shell(None, reader)
   assert args.parse(["shell", "--role", "reader", "entry.eyg"])
-    == args.Shell(Some(source.File("entry.eyg")), "reader")
+    == args.Shell(Some(source.File("entry.eyg")), reader)
   assert args.parse(["run", "--role", "reader", "-c", "1"])
-    == args.Run(source.Code("1"), "reader")
+    == args.Run(source.Code("1"), reader)
   assert args.parse(["script", "--role", "reader", "-", "--role", "user"])
-    == args.Script(source.Stdin, ["--role", "user"], "reader")
+    == args.Script(source.Stdin, ["--role", "user"], reader)
 }
 
 pub fn initial_tui_and_chat_role_test() {
-  assert args.parse(["tui"]) == args.Tui(app.Shell, None, "user")
-  assert args.parse(["chat"]) == args.Tui(app.Chat, None, "user")
+  assert args.parse(["tui"]) == args.Tui(app.Shell, None, user)
+  assert args.parse(["chat"]) == args.Tui(app.Chat, None, user)
   assert args.parse(["chat", "--role", "reader"])
-    == args.Tui(app.Chat, None, "reader")
+    == args.Tui(app.Chat, None, reader)
   assert args.parse(["tui", "--role", "reader"])
-    == args.Tui(app.Shell, None, "reader")
+    == args.Tui(app.Shell, None, reader)
   assert args.parse(["tui", "--role", "reader", "entry.eyg"])
-    == args.Tui(app.Shell, Some(source.File("entry.eyg")), "reader")
+    == args.Tui(app.Shell, Some(source.File("entry.eyg")), reader)
   assert args.parse(["tui", "--role", "reader", "-c", "{}"])
-    == args.Tui(app.Shell, Some(source.Code("{}")), "reader")
+    == args.Tui(app.Shell, Some(source.Code("{}")), reader)
 }
 
 pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
@@ -117,6 +119,12 @@ pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
     ["shell", "--role"],
     ["script"],
     ["script", "--role", "reader", "--role", "user", "app.eyg"],
+    ["script", "--policy", "p.eyg", "--policy", "q.eyg", "app.eyg"],
+    ["script", "--role", "user", "--policy", "p.eyg", "app.eyg"],
+    ["script", "--policy", "p.eyg", "--role", "user", "app.eyg"],
+    ["shell", "--policy"],
+    ["run", "--policy", "", "app.eyg"],
+    ["tui", "--policy", "-c", "{}"],
     ["chat", "a.eyg"],
     ["chat", "--role"],
     ["chat", "--role", "reader", "a.eyg"],
@@ -143,5 +151,5 @@ pub fn malformed_signatory_commands_are_not_scripts_test() {
   let assert args.InvalidArguments(message) = args.parse(["signatory", "show"])
   assert string.starts_with(message, "usage: eyg signatory initial <name>")
   assert args.parse(["script", "signatory", "list"])
-    == args.Script(source.File("signatory"), ["list"], "user")
+    == args.Script(source.File("signatory"), ["list"], user)
 }
