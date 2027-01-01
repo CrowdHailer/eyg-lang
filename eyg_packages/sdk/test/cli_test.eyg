@@ -4,35 +4,35 @@ let cli = import "../cli.eyg"
 // Expect the command to be run with the arguments.
 let replies = (arguments, reply) -> {
   expect.exec((command) -> {
-    let _ = assert.equal({program: "eyg", directory: ".", arguments, environment: []}, command)
+    let _ = assert.equal({program: "eyg", directory: "/work", arguments, environment: []}, command)
     reply
   })
 }
 
 [
   {name: "sdk check returns the type", test: (_) -> {
-    let returned = expect.run((_) -> { cli.check(cli.command, "1") }, [
+    let returned = expect.run((_) -> { cli.check(cli.command("/work"), "1") }, [
       replies(["check", "-c", "1"], Ok({exit: 0, output: "Integer\n"}))
     ])
     let _ = assert.equal(Ok("Integer"), returned)
     {}
   }},
   {name: "sdk evaluate only drops the last newline", test: (_) -> {
-    let returned = expect.run((_) -> { cli.evaluate(cli.command, "x") }, [
+    let returned = expect.run((_) -> { cli.evaluate(cli.command("/work"), "x") }, [
       replies(["eval", "-c", "x"], Ok({exit: 0, output: "a\n\n"}))
     ])
     let _ = assert.equal(Ok("a\n"), returned)
     {}
   }},
   {name: "sdk run returns the output of a failure", test: (_) -> {
-    let returned = expect.run((_) -> { cli.run(cli.command, "x") }, [
+    let returned = expect.run((_) -> { cli.run(cli.command("/work"), "x") }, [
       replies(["run", "-c", "x"], Ok({exit: 1, output: "error: no x"}))
     ])
     let _ = assert.equal(Error("error: no x"), returned)
     {}
   }},
   {name: "sdk run with a policy", test: (_) -> {
-    let returned = expect.run((_) -> { cli.run_with_policy(cli.command, "p.eyg", "x") }, [
+    let returned = expect.run((_) -> { cli.run_with_policy(cli.command("/work"), "p.eyg", "x") }, [
       replies(["run", "--policy", "p.eyg", "-c", "x"], Error("not found"))
     ])
     let _ = assert.equal(Error("not found"), returned)

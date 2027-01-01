@@ -1,0 +1,162 @@
+#!/usr/bin/env eyg
+// Run evals with EYG alone, from packages/evals:
+//
+//   ./eyg/entry.eyg check small/fizzbuzz api/short_ttl
+//   ./eyg/entry.eyg ask gpt-oss:20b prompts/reference.md small/fizzbuzz
+//
+// `check` grades `solution.eyg`, `ask` grades a program from a model.
+// How a task is graded depends on the files it has.
+
+let {cli, llm} = import "../../../eyg_packages/sdk/index.eyg"
+let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+let expression = import "./expression.eyg"
+let function = import "./function.eyg"
+let world = import "./world.eyg"
+
+let print = (line) -> { perform StandardOut(!string_append(line, "\n")) }
+
+let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 10000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { Ok(text) }
+        Error(_) -> { Error(!string_append(path, " is not text")) }
+      }
+    }
+    Error(reason) -> { Error(string.concat([path, ": ", reason])) }
+  }
+}
+
+let expect = (result) -> {
+  match result {
+    Ok(value) -> { value }
+    Error(reason) -> {
+      let _ = perform StandardError(!string_append(reason, "\n"))
+      !never(perform Exit(1))
+    }
+  }
+}
+
+// The files of a task at any depth, as `{key: path, value: text}`.
+let files = (root) -> {
+  let walk = !fix((walk, within) -> {
+    match perform ReadDirectory(!string_append(root, within)) {
+      Error(_) -> { [] }
+      Ok(children) -> {
+        list.flat_map(children, ({name, type}) -> {
+          let path = !string_append(within, name)
+          match type {
+            Directory(_) -> { walk(!string_append(path, "/")) }
+            File(_) -> { [{key: path, value: expect(read(!string_append(root, path)))}] }
+          }
+        })
+      }
+    }
+  })
+  walk("")
+}
+
+// Paths are read from the directory of this file, but programs run in packages/evals.
+let from_here = (path) -> { !string_append("../", path) }
+let task_path = (name, file) -> { string.concat(["tasks/", name, "/", file]) }
+
+let grade = (command, name, code) -> {
+  let path = (file) -> { from_here(task_path(name, file)) }
+  let expected = expect(read(path("expected.eyg")))
+  match read(path("inputs.eyg")) {
+    Ok(inputs) -> {
+      function.grade(command, code, expect(read(path("solution.eyg"))), inputs)
+    }
+    Error(_) -> {
+      let files = files(path("files/"))
+      let server = match read(path("world.eyg")) {
+        Error(_) -> { None({}) }
+        Ok(source) -> {
+          match !string_split_once(source, "inspect}") {
+            Ok(_) -> { Inspected(!string_append("./", task_path(name, "world.eyg"))) }
+            Error(_) -> { Value(!string_append("./", task_path(name, "world.eyg"))) }
+          }
+        }
+      }
+      match {
+        True(_) -> { expression.grade(command, code, expected) }
+        False(_) -> { world.grade(command, code, expected, files, server) }
+      }(@standard.boolean.and(!equal(files, []), !equal(server, None({}))))
+    }
+  }
+}
+
+// Ask for one program.
+let ask = (config, system, prompt) -> {
+  let once = "Answer with one call to run: a complete program that works out the answer and returns it as its value. Do not work out the answer yourself, a program with the answer written in it is marked as wrong. You will not see the result or get a second call."
+  let messages = [llm.system(system), llm.user(string.concat([prompt, "\n\n", once]))]
+  match llm.complete(config, messages) {
+    Error(reason) -> { Error(reason) }
+    Ok({calls, content}) -> {
+      match !list_pop(calls) {
+        Ok({head}) -> { Ok(head.code) }
+        Error(_) -> { Error(!string_append("no program, replied: ", content)) }
+      }
+    }
+  }
+}
+
+// Grade each task and print a line for it, the status is the number that did not pass.
+let report = (names, program) -> {
+  let command = cli.command(expect(match perform CWD({}) {
+    Ok(directory) -> { Ok(directory) }
+    Error(_) -> { Error("no current directory") }
+  }))
+  !list_fold(names, 0, (name, failed) -> {
+    let outcome = match program(name) {
+      Ok(code) -> { grade(command, name, code) }
+      Error(reason) -> { Failed(reason) }
+    }
+    match outcome {
+      Passed(_) -> {
+        let _ = print(!string_append("passed  ", name))
+        failed
+      }
+      Failed(reason) -> {
+        let _ = print(string.concat(["failed  ", name, "  ", reason]))
+        !int_add(failed, 1)
+      }
+    }
+  })
+}
+
+{
+  script: (arguments) -> {
+    let usage = (_) -> {
+      let _ = print("usage: entry.eyg check <task>... | ask <model> <prompt> <task>...")
+      1
+    }
+    let task = (name, file) -> { read(from_here(task_path(name, file))) }
+    match !list_pop(arguments) {
+      Error(_) -> { usage({}) }
+      Ok({head: command, tail}) -> {
+        match !equal(command, "check") {
+          True(_) -> { report(tail, (name) -> { task(name, "solution.eyg") }) }
+          False(_) -> {
+            match !list_pop(tail) {
+              Error(_) -> { usage({}) }
+              Ok({head: model, tail}) -> {
+                match !list_pop(tail) {
+                  Error(_) -> { usage({}) }
+                  Ok({head: system, tail: names}) -> {
+                    let system = expect(read(from_here(system)))
+                    let config = match perform Env("OLLAMA_API_KEY") {
+                      Some(key) -> { llm.cloud(key, model) }
+                      None(_) -> { llm.local(model) }
+                    }
+                    report(names, (name) -> { ask(config, system, expect(task(name, "prompt.md"))) })
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+// Grade a function by calling it with inputs that the model has not seen.
+//
+// The answers come from a reference function, so there are none to write down or to guess.
+// The outcome is the first input with a different answer.
+
+let {source, cli} = import "../../../eyg_packages/sdk/index.eyg"
+
+let compose = (code, reference, inputs) -> {
+  source.program([
+    source.given("candidate", code),
+    source.given("reference", reference),
+    source.given("inputs", inputs)
+  ], "
+let candidate = candidate({})
+let reference = reference({})
+let check = (input) -> {
+  let got = candidate(input)
+  let expected = reference(input)
+  match !equal(got, expected) {
+    True(_) -> { Error({}) }
+    False(_) -> { Ok({input, got, expected}) }
+  }
+}
+!list_fold(inputs({}), Passed({}), (input, result) -> {
+  match result {
+    Passed(_) -> {
+      match check(input) {
+        Ok(difference) -> { Wrong(difference) }
+        Error(_) -> { Passed({}) }
+      }
+    }
+    Wrong(difference) -> { Wrong(difference) }
+  }
+})")
+}
+
+let grade = (command, code, reference, inputs) -> {
+  let program = compose(code, reference, inputs)
+  match cli.check(command, program) {
+    Error(reason) -> { Failed(reason) }
+    Ok(_) -> {
+      match cli.evaluate(command, program) {
+        Error(reason) -> { Failed(reason) }
+        Ok(result) -> {
+          match !string_starts_with(result, "Passed") {
+            True(_) -> { Passed({}) }
+            False(_) -> { Failed(result) }
+          }
+        }
+      }
+    }
+  }
+}
+
+{grade}

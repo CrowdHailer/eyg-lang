@@ -1,0 +1,61 @@
+// Grade a program that reads files or uses a server: answer its effects with handlers.
+//
+// An effect without a handler would reach the computer, so the program also runs with a
+// policy that denies it.
+
+let {source, cli} = import "../../../eyg_packages/sdk/index.eyg"
+let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+
+let literal = (files) -> {
+  let items = list.map(files, ({key, value}) -> {
+    string.concat(["{key: ", source.quote(key), ", value: ", source.quote(value), "}"])
+  })
+  string.concat(["[", string.join(items, ", "), "]"])
+}
+
+// The world of a task without a server.
+let offline = "{state: {}, fetch: (_request, state) -> { {response: Error(\"offline\"), state} }}"
+
+let compose = (code, expected, files, world) -> {
+  // Only some worlds have a part of the final state to compare.
+  let {world, outcome} = match world {
+    None(_) -> { {world: offline, outcome: "value"} }
+    Value(path) -> { {world: string.concat(["import ", source.quote(path)]), outcome: "value"} }
+    Inspected(path) -> {
+      {world: string.concat(["import ", source.quote(path)]), outcome: "{value, world: world.inspect(state)}"}
+    }
+  }
+  source.program([
+    source.given("candidate", code),
+    source.given("expected", expected),
+    {name: "files", code: literal(files)},
+    {name: "world", code: world},
+    {name: "{value, state}", code: "import \"./eyg/simulate.eyg\"({files, state: world.state, fetch: world.fetch}, candidate)"}
+  ], string.concat(["
+match !equal(", outcome, ", expected({})) {
+  True(_) -> { perform StandardOut(\"passed\") }
+  False(_) -> { perform StandardOut(\"wrong\") }
+}"]))
+}
+
+// `files` is a list of `{key: path, value: text}`.
+// `world` is `None({})`, `Value(path)` or `Inspected(path)`.
+let grade = (command, code, expected, files, world) -> {
+  let program = compose(code, expected, files, world)
+  match cli.check(command, program) {
+    Error(reason) -> { Failed(reason) }
+    Ok(_) -> {
+      match cli.run_with_policy(command, "../../eyg_packages/sdk/sealed.eyg", program) {
+        Error(reason) -> { Failed(reason) }
+        Ok(result) -> {
+          match !equal(result, "passed") {
+            True(_) -> { Passed({}) }
+            False(_) -> { Failed(result) }
+          }
+        }
+      }
+    }
+  }
+}
+
+{grade}

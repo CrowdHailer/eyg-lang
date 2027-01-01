@@ -1,0 +1,35 @@
+name = "eyg_evals"
+version = "0.1.0"
+target = "javascript"
+
+description = "Measure how well language models write EYG."
+licences = ["Apache-2.0"]
+repository = { type = "github", user = "crowdhailer", repo = "eyg-lang", path = "packages/evals" }
+links = [{ title = "Website", href = "https://eyg.run" }]
+
+[dependencies]
+gleam_stdlib = ">= 1.0.0 and < 2.0.0"
+argv = ">= 1.0.2 and < 2.0.0"
+eyg_interpreter = ">= 9.2.0 and < 10.0.0"
+eyg_ir = ">= 3.0.0 and < 4.0.0"
+eyg_sdk = { path = "../gleam_sdk" }
+filepath = ">= 1.1.2 and < 2.0.0"
+gleam_http = ">= 4.3.0 and < 5.0.0"
+gleam_crypto = ">= 1.5.1 and < 2.0.0"
+gleam_javascript = ">= 1.0.0 and < 2.0.0"
+gleam_json = ">= 3.1.0 and < 4.0.0"
+javascript_mutable_reference = ">= 1.0.0 and < 2.0.0"
+loam = { path = "../loam" }
+midas = ">= 3.0.0 and < 4.0.0"
+oas_generator_utils = ">= 1.1.0 and < 2.0.0"
+ogre = ">= 1.1.0 and < 2.0.0"
+overlay = { path = "../overlay" }
+overlay_llm = { path = "../overlay_llm" }
+simplifile = ">= 2.4.0 and < 3.0.0"
+touch_grass = { path = "../touch_grass" }
+
+[dev_dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"
+
+[javascript]
+runtime = "bun"

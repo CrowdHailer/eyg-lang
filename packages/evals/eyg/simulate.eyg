@@ -1,0 +1,32 @@
+// Run a program against files and a server that only exist in handlers.
+//
+// The handlers return a function of the state, so the state is passed along without mutation.
+
+let {keylist} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+
+let read = (files, {path}) -> {
+  match keylist.find(files, path) {
+    Ok(text) -> { Ok(!string_to_binary(text)) }
+    Error(_) -> { Error("No such file or directory") }
+  }
+}
+
+// Returns `{value, state}`.
+let simulate = ({files, state, fetch}, program) -> {
+  let with_files = (_) -> {
+    handle ReadFile((input, resume) -> { resume(read(files, input)) }, program)
+  }
+  let run = handle Fetch((request, resume) -> {
+    (state) -> {
+      let {response, state} = fetch(request, state)
+      resume(response)(state)
+    }
+  }, (_) -> {
+    let value = with_files({})
+    let finish = (state) -> { {value, state} }
+    finish
+  })
+  run(state)
+}
+
+simulate

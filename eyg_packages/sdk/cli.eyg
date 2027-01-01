@@ -5,8 +5,10 @@
 
 let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
 
-// `directory` is where the command runs, the imports and files of a program are relative to it.
-let command = {program: "eyg", directory: ".", environment: []}
+// The imports and files of a program are relative to the directory.
+// It has to be absolute, `Exec` resolves others from the directory of this file.
+// Use the reply of `perform CWD({})` for the directory that the tool was started in.
+let command = (directory) -> { {program: "eyg", directory, environment: []} }
 
 let drop_newline = (text) -> {
   let {head, tail} = !string_split(text, "\n")

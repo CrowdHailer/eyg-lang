@@ -225,11 +225,11 @@ def _(read):
 
 @task("small/coin_change")
 def _(read):
-    ways = [1] + [0] * 100
+    ways = [1] + [0] * 50
     for coin in [1, 2, 5, 10, 20, 50]:
-        for n in range(coin, 101):
+        for n in range(coin, 51):
             ways[n] += ways[n - coin]
-    return ways[100]
+    return ways[50]
 
 
 @task("small/perfect_numbers")
@@ -679,6 +679,65 @@ def _(read):
     return {"state": Tag(state), "ignored": ignored}
 
 
+# ---------------------------------------------------------------- function
+
+# The outcome of a function is its result for each item of inputs.eyg, which is written from here.
+INPUTS = {}
+
+
+def function(name, inputs):
+    def decorate(f):
+        INPUTS[name] = inputs
+        ORACLES[name] = lambda read: [f(item) for item in inputs]
+        return f
+
+    return decorate
+
+
+@function("function/slug", ["", "a", "--", "Hello, World!", "  Spaces  everywhere ", "already-a-slug", "UPPER_case 99%", "tabs\tand\nlines", "é accent", "x!!!y???z", "2026", "!a", "a!"])
+def _(title):
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+
+
+def intervals(*pairs):
+    return [{"from": a, "to": b} for a, b in pairs]
+
+
+@function("function/merge_intervals", [
+    intervals(),
+    intervals((1, 2)),
+    intervals((1, 3), (3, 5)),
+    intervals((1, 3), (4, 5)),
+    intervals((4, 5), (1, 3)),
+    intervals((1, 10), (2, 3), (4, 5)),
+    intervals((8, 9), (1, 2), (2, 8)),
+    intervals((-5, -1), (-3, 0), (7, 7), (7, 7)),
+    intervals((10, 12), (5, 6), (1, 2), (6, 9)),
+])
+def _(items):
+    merged = []
+    for a, b in sorted((item["from"], item["to"]) for item in items):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return intervals(*merged)
+
+
+@function("function/roman", [1, 3, 4, 9, 14, 40, 90, 399, 944, 1994, 2026, 3888, 3999, 4000, 0, -5])
+def _(n):
+    if not 1 <= n <= 3999:
+        return Tag("Error")
+    pairs = ["I V X", "X L C", "C D M", "M . ."]
+    shapes = ["", "a", "aa", "aaa", "ab", "b", "ba", "baa", "baaa", "ac"]
+    text = ""
+    for place in range(3, -1, -1):
+        one, five, ten = pairs[place].split()
+        shape = shapes[n // 10**place % 10]
+        text += shape.replace("a", one).replace("b", five).replace("c", ten)
+    return Tag("Ok", text)
+
+
 # ---------------------------------------------------------------- api
 
 DNSIMPLE = json.loads((ROOT.parent / "worlds/dnsimple.json").read_text())
@@ -753,22 +812,20 @@ def world_data():
 
 def main():
     check = "--check" in sys.argv
-    data = ROOT.parent / "worlds/dnsimple_data.eyg"
-    if not check:
-        data.write_text(world_data())
     found = {f"{p.parent.parent.name}/{p.parent.name}" for p in ROOT.glob("*/*/prompt.md")}
     problems = [f"no oracle for {name}" for name in sorted(found - set(ORACLES))]
     problems += [f"no prompt for {name}" for name in sorted(set(ORACLES) - found)]
-    if data.read_text() != world_data():
-        problems.append("worlds/dnsimple_data.eyg is out of date")
+    files = {ROOT.parent / "worlds/dnsimple_data.eyg": world_data()}
     for name, oracle in ORACLES.items():
-        directory = ROOT / name
-        answer = eyg(oracle(lambda path: (directory / "files" / path).read_text())) + "\n"
-        path = directory / "expected.eyg"
+        answer = oracle(lambda path: (ROOT / name / "files" / path).read_text())
+        files[ROOT / name / "expected.eyg"] = eyg(answer) + "\n"
+    for name, inputs in INPUTS.items():
+        files[ROOT / name / "inputs.eyg"] = eyg(inputs) + "\n"
+    for path, text in files.items():
         if not check:
-            path.write_text(answer)
-        elif not path.exists() or path.read_text() != answer:
-            problems.append(f"{name}: expected.eyg is not {answer.strip()}")
+            path.write_text(text)
+        elif not path.exists() or path.read_text() != text:
+            problems.append(f"{path.relative_to(ROOT.parent)} is not {text.strip()[:200]}")
     print("\n".join(problems) or f"{len(ORACLES)} answers agree")
     sys.exit(1 if problems else 0)
 

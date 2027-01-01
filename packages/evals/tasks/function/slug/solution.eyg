@@ -1,0 +1,20 @@
+let {list, string} = @standard
+let allowed = !string_split("abcdefghijklmnopqrstuvwxyz0123456789", "")
+let is_allowed = (char) -> { list.contains([allowed.head, ..allowed.tail], char) }
+let slug = (title) -> {
+  let {head, tail} = !string_split(!string_lowercase(title), "")
+  let {slug} = !list_fold([head, ..tail], {slug: "", gap: False({})}, (char, {slug, gap}) -> {
+    match is_allowed(char) {
+      False(_) -> { {slug, gap: True({})} }
+      True(_) -> {
+        let separator = match @standard.boolean.or(!equal(gap, False({})), !equal(slug, "")) {
+          True(_) -> { "" }
+          False(_) -> { "-" }
+        }
+        {slug: string.concat([slug, separator, char]), gap: False({})}
+      }
+    }
+  })
+  slug
+}
+slug

@@ -1,0 +1,25 @@
+let numerals = [
+  {value: 1000, text: "M"}, {value: 900, text: "CM"}, {value: 500, text: "D"}, {value: 400, text: "CD"},
+  {value: 100, text: "C"}, {value: 90, text: "XC"}, {value: 50, text: "L"}, {value: 40, text: "XL"},
+  {value: 10, text: "X"}, {value: 9, text: "IX"}, {value: 5, text: "V"}, {value: 4, text: "IV"}, {value: 1, text: "I"}
+]
+let take = !fix((take, state, numeral) -> {
+  match !int_compare(state.left, numeral.value) {
+    Lt(_) -> { state }
+    | (_) -> {
+      take({left: !int_subtract(state.left, numeral.value), text: !string_append(state.text, numeral.text)}, numeral)
+    }
+  }
+})
+let roman = (n) -> {
+  match !int_compare(n, 1) {
+    Lt(_) -> { Error({}) }
+    | (_) -> {
+      match !int_compare(n, 3999) {
+        Gt(_) -> { Error({}) }
+        | (_) -> { Ok(!list_fold(numerals, {left: n, text: ""}, (numeral, state) -> { take(state, numeral) }).text) }
+      }
+    }
+  }
+}
+roman

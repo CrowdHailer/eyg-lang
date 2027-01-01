@@ -1,0 +1,5 @@
+/build
+/runs
+/recordings
+__pycache__
+.env.eyg

@@ -1,0 +1,46 @@
+// Grade a program that only computes: write one program that compares it with the answer.
+//
+// The comparison is type checked with the program, so an answer of the wrong shape is found
+// before anything runs. Nothing can be performed so no policy is needed.
+
+let {source, cli} = import "../../../eyg_packages/sdk/index.eyg"
+
+let compose = (code, expected) -> {
+  source.program([source.given("candidate", code), source.given("expected", expected)], "
+let value = candidate({})
+match !equal(value, expected({})) {
+  True(_) -> { Passed({}) }
+  False(_) -> { Wrong(value) }
+}")
+}
+
+// `Passed({})` or `Failed(reason)`.
+let grade = (command, code, expected) -> {
+  let program = compose(code, expected)
+  match cli.check(command, program) {
+    Error(reason) -> { Failed(reason) }
+    Ok(_) -> {
+      match cli.evaluate(command, program) {
+        Error(reason) -> { Failed(reason) }
+        Ok(result) -> {
+          match !string_starts_with(result, "Passed") {
+            False(_) -> { Failed(result) }
+            True(_) -> {
+              match source.computes(code) {
+                Ok(computes) -> {
+                  match computes {
+                    True(_) -> { Passed({}) }
+                    False(_) -> { Failed("the answer is written in the program") }
+                  }
+                }
+                Error(reason) -> { Failed(reason) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+{grade}

@@ -1,0 +1,22 @@
+let insert = !fix((insert, sorted, item) -> {
+  match !list_pop(sorted) {
+    Error(_) -> { [item] }
+    Ok({head, tail}) -> {
+      match !int_compare(item.to, head.from) {
+        Lt(_) -> { [item, ..sorted] }
+        | (_) -> {
+          match !int_compare(head.to, item.from) {
+            Lt(_) -> { [head, ..insert(tail, item)] }
+            | (_) -> {
+              let from = match !int_compare(item.from, head.from) { Lt(_) -> { item.from } | (_) -> { head.from } }
+              let to = match !int_compare(item.to, head.to) { Gt(_) -> { item.to } | (_) -> { head.to } }
+              insert(tail, {from, to})
+            }
+          }
+        }
+      }
+    }
+  }
+})
+let merge = (intervals) -> { !list_fold(intervals, [], (item, merged) -> { insert(merged, {from: item.from, to: item.to}) }) }
+merge
