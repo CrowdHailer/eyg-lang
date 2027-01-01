@@ -3,7 +3,6 @@ import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/isomorphic as t
 import eyg/cli/runtime
-import eyg/hub/cache
 import eyg/interpreter/break
 import eyg/interpreter/simple_debug
 import eyg/ir/tree
@@ -12,6 +11,7 @@ import eyg/parser/parser.{UnexpectEnd} as _
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import loam/check
 import loam/execute
 import loam/ir
 import loam/source as source_io
@@ -89,7 +89,7 @@ fn loop(
 
 pub fn handle(code, scope, defs, context: runtime.Context, state) {
   case code {
-    "/" <> command -> handle_meta(command, scope, defs, state)
+    "/" <> command -> handle_meta(command, scope, defs, context, state)
     _ -> {
       case parser.block_from_string(code) {
         Ok(#(#(assignments, tail), _)) -> {
@@ -137,19 +137,19 @@ pub fn handle(code, scope, defs, context: runtime.Context, state) {
   }
 }
 
-fn handle_meta(command, scope, defs, state: execute.State) {
+fn handle_meta(command, scope, defs, context, state) {
   let #(name, argument) = case string.split_once(command, " ") {
     Ok(#(name, argument)) -> #(name, argument)
     Error(Nil) -> #(string.trim(command), "")
   }
-  let message = case name {
-    "help" -> help_text
-    "scope" -> render_scope(scope)
-    "type" | "t" -> type_of(argument, defs, cache.types(state.cache))
-    "" -> "missing command, try /help"
-    _ -> "unknown command /" <> name <> ", try /help"
-  }
-  system.Done(#([Ok(message)], #("", scope, defs, state)))
+  use message <- system.map(case name {
+    "help" -> system.Done(help_text)
+    "scope" -> system.Done(render_scope(scope))
+    "type" | "t" -> type_of(argument, defs, context, state)
+    "" -> system.Done("missing command, try /help")
+    _ -> system.Done("unknown command /" <> name <> ", try /help")
+  })
+  #([Ok(message)], #("", scope, defs, state))
 }
 
 pub const help_text =
@@ -183,15 +183,19 @@ pub fn render_scope(scope) -> String {
 
 /// Infer and render the type of `argument`. It is type checked wrapped in
 /// `defs`, the assignments entered earlier in the session, so it can
-/// refer to the variables in scope. `references` supplies the types of
-/// any modules already fetched into the cache.
-pub fn type_of(argument: String, defs, references) -> String {
+/// refer to the variables in scope.
+pub fn type_of(
+  argument: String,
+  defs,
+  context: runtime.Context,
+  state: execute.State,
+) -> system.Effect(String) {
   case string.trim(argument) {
-    "" -> "usage: /type <expression>"
+    "" -> system.Done("usage: /type <expression>")
     argument ->
       case parser.block_from_string(argument) {
-        Error(UnexpectEnd) -> "incomplete expression"
-        Error(reason) -> parser.format_error(reason, argument)
+        Error(UnexpectEnd) -> system.Done("incomplete expression")
+        Error(reason) -> system.Done(parser.format_error(reason, argument))
         Ok(#(#(assignments, tail), _)) -> {
           let tail = option.unwrap(tail, #(tree.Vacant, #(0, 0)))
           let source =
@@ -203,14 +207,14 @@ pub fn type_of(argument: String, defs, references) -> String {
                 #(tree.Let(label, value, acc), at)
               },
             )
-          let context = infer.unpure()
-
-          let analysis =
-            infer.check_with_references(context, references, source)
-          case infer.all_errors(analysis) {
-            [] ->
-              type_debug.render_type(infer.type_(analysis))
-              <> effect_summary(analysis)
+            |> tree.map_annotation(fn(_) {
+              source.Location(source.Inline, source.Json)
+            })
+          let inference = runtime.inference(context)
+          let check = check.check_from(source, context.cwd, inference, state)
+          use #(_poly, type_, errors, analysis) <- system.map(check)
+          case errors {
+            [] -> type_debug.render_type(type_) <> effect_summary(analysis)
             [#(_location, reason), ..] ->
               "type error: " <> type_debug.render_reason(reason)
           }
@@ -220,8 +224,7 @@ pub fn type_of(argument: String, defs, references) -> String {
 }
 
 // Effects performed by an expression, shown after the value type as
-// `! <Effect, ...>`. The inference context is open (any effect is
-// allowed), so a pure expression leaves an unbound effect variable,
+// `! <Effect, ...>`. A pure expression leaves an unbound effect variable,
 // which renders as no effects.
 fn effect_summary(analysis: infer.Analysis(_)) -> String {
   let #(_node, #(_result, _type, effect, _scope)) = analysis.tree
