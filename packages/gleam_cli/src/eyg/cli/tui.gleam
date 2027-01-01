@@ -2,8 +2,6 @@ import etui/backend
 import etui/buffer
 import etui/geometry
 import etui/input
-import eyg/cli/internal/config
-import eyg/cli/internal/roles
 import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/agent
@@ -11,7 +9,6 @@ import eyg/cli/tui/app
 import eyg/cli/tui/settings
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
-import eyg/hub/cache
 import gleam/bool
 import gleam/io
 import gleam/javascript/promise
@@ -20,6 +17,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import javascript/mutable_reference
 import loam/execute
+import loam/os
 import loam/system
 import plinthx/browser/abort
 import plinthx/node/process
@@ -30,15 +28,12 @@ import touch_grass/source
 pub fn execute(
   initial_screen: app.Screen,
   input: Option(source.Input),
-  role_name: String,
-  config: config.Config,
+  context: runtime.Context,
+  state: execute.State,
+  dirs: os.Directories,
 ) -> promise.Promise(Result(Int, String)) {
-  let state = execute.State(config.client.origin, cache.ready())
-  use role <- promise.try_await(
-    system.run(roles.load(roles.directory(config.dirs), role_name, state)),
-  )
   use #(scope, state) <- promise.try_await(
-    system.run(shell.read_input(input, state, role)),
+    system.run(shell.read_input(input, context, state)),
   )
 
   let assert Ok(global_process) = process.get()
@@ -50,18 +45,15 @@ pub fn execute(
   )
   let raw = tty.is_raw(stdin)
 
-  use preferences <- promise.try_await(
-    promise.resolve(settings.load(config.dirs)),
-  )
-  use cwd <- promise.try_await(system.run(system.cwd()))
+  use preferences <- promise.try_await(promise.resolve(settings.load(dirs)))
   let initial =
     app.init(
       initial_screen,
-      runtime.Context(cwd, role),
+      context,
       app.prepare(preferences),
       scope,
       state,
-      config.dirs,
+      dirs,
     )
   let state = mutable_reference.new(initial)
   let input = mutable_reference.new("")

@@ -1,13 +1,14 @@
 import eyg/analysis/type_/isomorphic as t
 import eyg/cli/helpers
 import eyg/cli/internal/roles
+import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/cli/tui/app
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import loam/sandbox
 import loam/system
 import morph/buffer
@@ -27,7 +28,7 @@ pub fn shell_break_with_a_recursive_closure_in_scope_test() {
       {shell: (_) -> { let deps = 5 perform Break({}) }}",
     )
   let assert #(sandbox.Returned(Ok(#(scope, execution))), _) =
-    shell.read_input(Some(input), h.execute_state(), None)
+    shell.read_input(Some(input), h.user, h.execute_state())
     |> sandbox.run(sandbox.sandbox())
   let assert #(state, []) =
     h.init(scope, execution) |> h.paste("let result = test(deps) deps")
@@ -50,7 +51,7 @@ pub fn initial_role_applies_before_shell_config_captures_scope_test() {
        {shell: (_) -> { let input = perform StandardIn({}) perform Break({}) }}",
     )
   let assert #(sandbox.Returned(Ok(#(scope, _))), _) =
-    shell.read_input(Some(input), state, role)
+    shell.read_input(Some(input), runtime.Context(..h.user, role:), state)
     |> sandbox.run(sandbox.with_env(sandbox, "SECRET", "private"))
   assert list.key_find(scope, "secret") == Ok(value.none())
   assert list.key_find(scope, "input")

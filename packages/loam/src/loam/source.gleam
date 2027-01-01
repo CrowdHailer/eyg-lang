@@ -10,11 +10,21 @@ import touch_grass/source
 
 /// Read and parse a program.
 /// Returned with the working directory that a relative file path was resolved against.
+/// No longer used
 pub fn load(
   input: source.Input,
 ) -> system.Effect(Result(#(ir.Node(source.Location), String), String)) {
   use cwd <- system.then(system.cwd())
   use cwd <- system.try(cwd)
+  use loaded <- system.map(load_from(input, cwd))
+  result.map(loaded, fn(source) { #(source, cwd) })
+}
+
+/// Read a program relative to an already resolved working directory.
+pub fn load_from(
+  input: source.Input,
+  cwd: String,
+) -> system.Effect(Result(ir.Node(source.Location), String)) {
   use input <- system.try(source.normalize_input(cwd, input))
   use code <- system.map(case input {
     source.File(path:) -> system.read_file(path)
@@ -22,8 +32,7 @@ pub fn load(
     source.Stdin -> system.stdin()
   })
   use code <- result.try(code)
-  use source <- result.map(source.parse_input(code, input))
-  #(source, cwd)
+  source.parse_input(code, input)
 }
 
 /// Resolve a source-relative path, requesting CWD only for interactive origins.

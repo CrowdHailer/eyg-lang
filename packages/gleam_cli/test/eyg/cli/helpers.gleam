@@ -1,6 +1,7 @@
 import eyg/cli/internal/client
 import eyg/cli/internal/config
 import eyg/cli/internal/roles
+import eyg/cli/runtime
 import eyg/hub/cache
 import eyg/hub/schema
 import eyg/ir/car
@@ -32,6 +33,8 @@ pub const config: config.Config =
     client: eyg_client,
     dirs: os.Directories(config_dir: "", cache_dir: "", data_dir: ""),
   )
+
+pub const user = runtime.Context("/", None)
 
 pub fn state() {
   execute.State(eyg_origin, cache.empty())

@@ -1,4 +1,5 @@
 import eyg/cli/helpers
+import eyg/cli/runtime
 import eyg/cli/shell
 import eyg/hub/cache
 import eyg/interpreter/value as v
@@ -20,7 +21,7 @@ pub fn interactive_session_retains_modules_and_types_test() {
   let sandbox =
     with_lines(sandbox, ["let x = " <> reference, reference, "/type x", ""])
   let assert #(sandbox.Returned(Ok(0)), sandbox) =
-    sandbox.run(shell.execute(None, helpers.config), sandbox)
+    sandbox.run(shell.execute(None, helpers.user, state()), sandbox)
   assert sandbox.network_state == 1
   assert list.contains(sandbox.stdout, "5")
   assert list.contains(sandbox.stdout, "Integer")
@@ -37,7 +38,7 @@ pub fn interactive_session_retains_modules_after_errors_test() {
       "",
     ])
   let assert #(sandbox.Returned(Ok(0)), sandbox) =
-    sandbox.run(shell.execute(None, helpers.config), sandbox)
+    sandbox.run(shell.execute(None, helpers.user, state()), sandbox)
   assert sandbox.network_state == 1
   assert list.contains(sandbox.stdout, "5")
   assert list.contains(sandbox.stdout, "Integer")
@@ -54,7 +55,7 @@ pub fn interactive_session_retains_initialization_state_test() {
       )
     let sandbox = with_lines(sandbox, [reference, "/type " <> reference, ""])
     let assert #(sandbox.Returned(Ok(0)), sandbox) =
-      sandbox.run(shell.execute(Some(input), helpers.config), sandbox)
+      sandbox.run(shell.execute(Some(input), helpers.user, state()), sandbox)
     assert sandbox.network_state == 1
     assert list.contains(sandbox.stdout, "5")
     assert list.contains(sandbox.stdout, "Integer")
@@ -94,7 +95,7 @@ pub fn multiline_input_preserves_token_boundaries_test() {
       "",
     ])
   let assert #(sandbox.Returned(Ok(0)), sandbox) =
-    sandbox.run(shell.execute(None, helpers.config), sandbox)
+    sandbox.run(shell.execute(None, helpers.user, state()), sandbox)
   assert sandbox.stderr == []
   assert list.reverse(sandbox.stdout)
     == ["type /help for shell commands", "> ", "> ", "> ", "7", "> ", "9", "> "]
@@ -109,7 +110,7 @@ pub fn multiline_comments_end_at_the_submitted_line_test() {
       "",
     ])
   let assert #(sandbox.Returned(Ok(0)), sandbox) =
-    sandbox.run(shell.execute(None, helpers.config), sandbox)
+    sandbox.run(shell.execute(None, helpers.user, state()), sandbox)
   assert sandbox.stderr == []
   assert list.reverse(sandbox.stdout)
     == ["type /help for shell commands", "> ", "> ", "> ", "3", "> "]
@@ -117,7 +118,8 @@ pub fn multiline_comments_end_at_the_submitted_line_test() {
 
 pub fn type_test() {
   let assert #(sandbox.Returned(#(output, _)), _) =
-    shell.handle("/type 5", [], [], state()) |> sandbox.run(sandbox.sandbox())
+    shell.handle("/type 5", [], [], helpers.user, state())
+    |> sandbox.run(sandbox.sandbox())
   assert [Ok("Integer")] == output
 }
 
@@ -134,6 +136,7 @@ pub fn import_from_repl_working_directory_test() {
       "import \"./test/fixtures/source_relative/value.eyg\"",
       [],
       [],
+      runtime.Context("/project", None),
       state(),
     )
     |> sandbox.run(sandbox)
@@ -145,12 +148,12 @@ pub fn scope_test() {
     sandbox.Returned(#(output, #(buffer, scope, defs, state))),
     sandbox,
   ) =
-    shell.handle("let x = 1", [], [], state())
+    shell.handle("let x = 1", [], [], helpers.user, state())
     |> sandbox.run(sandbox.sandbox())
   assert [] == output
   assert "" == buffer
   let assert #(sandbox.Returned(#(output, _)), _) =
-    shell.handle("x", scope, defs, state) |> sandbox.run(sandbox)
+    shell.handle("x", scope, defs, helpers.user, state) |> sandbox.run(sandbox)
   assert [Ok("1")] == output
 }
 

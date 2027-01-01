@@ -2,59 +2,43 @@ import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug as type_debug
 import eyg/analysis/type_/isomorphic as t
-import eyg/cli/internal/config
-import eyg/cli/internal/roles
+import eyg/cli/runtime
 import eyg/hub/cache
-import eyg/interpreter/block
 import eyg/interpreter/break
-import eyg/interpreter/evaluation
-import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import eyg/ir/tree
 import eyg/parser
 import eyg/parser/parser.{UnexpectEnd} as _
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/result
 import gleam/string
 import loam/execute
 import loam/ir
 import loam/source as source_io
 import loam/system
-import touch_grass/policy
 import touch_grass/source
 
-pub fn execute(input, config: config.Config) {
-  let state = execute.State(config.client.origin, cache.empty())
-  use initial <- system.then(read_input(input, state, None))
+pub fn execute(input, context: runtime.Context, state: execute.State) {
+  use initial <- system.then(read_input(input, context, state))
   use #(scope, state) <- system.try(initial)
   use Nil <- system.then(system.stdout("type /help for shell commands"))
-  loop("", scope, [], state)
+  loop("", scope, [], context, state)
 }
 
-pub fn read_input(input, state, role: option.Option(roles.Role)) {
+pub fn read_input(input, context: runtime.Context, state: execute.State) {
   case input {
     Some(input) -> {
-      use loaded <- system.then(source_io.load(input))
-      use #(source, cwd) <- system.try(loaded)
+      use loaded <- system.then(source_io.load_from(input, context.cwd))
+      use source <- system.try(loaded)
       let source = ir.apply(ir.apply(ir.select("shell"), source), ir.unit())
-      // TODO create a runtime.Role that is an option of a role
-      // runtime policy and be an option of a policy
-      let run = case role {
-        None -> execute.block(source, [], state)
-        Some(role) ->
-          block.execute(source, [])
-          |> evaluation.await
-          |> policy.apply_policy(role.policy, cwd)
-          |> execute.loop(state, expression.resume)
-      }
+      let run = runtime.block(source, [], context, state)
       use #(result, state) <- system.map(run)
       case result {
         Ok(#(_, scope)) -> Ok(#(scope, state))
         Error(#(break.UnhandledEffect("Break", _), _, env, _)) ->
           Ok(#(env.scope, state))
         Error(#(reason, location, _, k)) -> {
-          Error(execute.render_error(reason, location, k, cwd))
+          Error(execute.render_error(reason, location, k, context.cwd))
         }
       }
     }
@@ -66,7 +50,13 @@ pub fn read_input(input, state, role: option.Option(roles.Role)) {
 // check an expression against the variables in scope. The runtime
 // `scope` holds values, not types, so type checking re-runs inference
 // over the accumulated definitions.
-fn loop(buffer, scope, defs, state: execute.State) -> system.Effect(_) {
+fn loop(
+  buffer,
+  scope,
+  defs,
+  context: runtime.Context,
+  state: execute.State,
+) -> system.Effect(_) {
   use input <- system.then(system.prompt("> "))
   case input {
     Ok("") -> system.Done(Ok(0))
@@ -79,6 +69,7 @@ fn loop(buffer, scope, defs, state: execute.State) -> system.Effect(_) {
         code,
         scope,
         defs,
+        context,
         state,
       ))
 
@@ -90,13 +81,13 @@ fn loop(buffer, scope, defs, state: execute.State) -> system.Effect(_) {
           }
         }),
       )
-      loop(buffer, scope, defs, state)
+      loop(buffer, scope, defs, context, state)
     }
     Error(Nil) -> system.Done(Error("failed input."))
   }
 }
 
-pub fn handle(code, scope, defs, state) {
+pub fn handle(code, scope, defs, context: runtime.Context, state) {
   case code {
     "/" <> command -> handle_meta(command, scope, defs, state)
     _ -> {
@@ -112,11 +103,10 @@ pub fn handle(code, scope, defs, state) {
             tree.map_annotation(source, fn(span) {
               source.Location(source.Inline, source.Text(code, span))
             })
-          use cwd <- system.then(system.cwd())
-          let cwd = result.unwrap(cwd, "")
-          use #(result, state) <- system.map(execute.block(
+          use #(result, state) <- system.map(runtime.block(
             located,
             scope,
+            context,
             state,
           ))
           case result {
@@ -130,7 +120,7 @@ pub fn handle(code, scope, defs, state) {
             )
             Error(#(reason, location, _env, k)) -> #(
               [
-                Error(execute.render_error(reason, location, k, cwd)),
+                Error(execute.render_error(reason, location, k, context.cwd)),
               ],
               #("", scope, defs, state),
             )

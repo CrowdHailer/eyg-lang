@@ -3,6 +3,7 @@ import eyg/cli/check
 import eyg/cli/internal/roles
 import eyg/interpreter/block
 import eyg/interpreter/evaluation
+import eyg/interpreter/expression
 import gleam/option.{type Option, None, Some}
 import loam/execute
 import loam/system
@@ -18,6 +19,18 @@ import touch_grass/source
 /// however it is useful for presenting the policy to keep the role.
 pub type Context {
   Context(cwd: String, role: Option(roles.Role))
+}
+
+/// Run a block with the CLI's effect handlers and return its scope and cache.
+pub fn block(source, scope, context: Context, state: execute.State) {
+  case context.role {
+    None -> execute.block(source, scope, state)
+    Some(role) ->
+      block.execute(source, scope)
+      |> evaluation.await
+      |> policy.apply_policy(role.policy, context.cwd)
+      |> execute.loop(state, expression.resume)
+  }
 }
 
 // TODO remove this as we should pass around and optional policy for more efficient running of the unrestricted case

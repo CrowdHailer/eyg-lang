@@ -5,18 +5,22 @@ import eyg/cli/compile
 import eyg/cli/eval
 import eyg/cli/fetch
 import eyg/cli/internal/config
+import eyg/cli/internal/roles
 import eyg/cli/parse
 import eyg/cli/publish
 import eyg/cli/run
+import eyg/cli/runtime
 import eyg/cli/script
 import eyg/cli/share
 import eyg/cli/shell
 import eyg/cli/signatory
 import eyg/cli/tui
 import eyg/cli/version
+import eyg/hub/cache
 import gleam/javascript/promise
 import gleam/javascript/promisex
 import gleam/result
+import loam/execute
 import loam/system
 
 pub fn main() -> promise.Promise(Nil) {
@@ -65,11 +69,22 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
   case parsed {
     args.Help | args.Version | args.InvalidArguments(_) ->
       panic as "handled above"
-    args.Shell(input) -> shell.execute(input, config) |> system.run()
-    args.Tui(screen, input, role) -> tui.execute(screen, input, role, config)
-    args.Run(input:) -> run.execute(input, config) |> system.run()
-    args.Script(input:, arguments:) ->
-      script.execute(input, arguments, config) |> system.run()
+    args.Shell(input) -> {
+      use context, state <- with_runtime(config, "user", cache.empty())
+      shell.execute(input, context, state) |> system.run()
+    }
+    args.Tui(screen, input, role) -> {
+      use context, state <- with_runtime(config, role, cache.ready())
+      tui.execute(screen, input, context, state, config.dirs)
+    }
+    args.Run(input:) -> {
+      use context, state <- with_runtime(config, "user", cache.empty())
+      run.execute(input, context, state) |> system.run()
+    }
+    args.Script(input:, arguments:) -> {
+      use context, state <- with_runtime(config, "user", cache.empty())
+      script.execute(input, arguments, context, state) |> system.run()
+    }
     args.Eval(input:) -> eval.execute(input, config) |> system.run()
     args.Check(input:) -> check.execute(input, config) |> system.run()
     args.Compile(input:) -> compile.execute(input, config) |> system.run()
@@ -83,4 +98,13 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
     args.SignatoryList -> signatory.list(config) |> system.run()
     args.SignatoryShow(alias:) -> signatory.show(alias, config) |> system.run()
   }
+}
+
+fn with_runtime(config: config.Config, role_name, cache, run) {
+  use cwd <- promise.try_await(system.run(system.cwd()))
+  let state = execute.State(config.client.origin, cache)
+  use role <- promise.try_await(
+    system.run(roles.load(roles.directory(config.dirs), role_name, state)),
+  )
+  run(runtime.Context(cwd, role), state)
 }
