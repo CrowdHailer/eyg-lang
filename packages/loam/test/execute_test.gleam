@@ -1,5 +1,8 @@
 import birdie
+import eyg/hub/cache
+import eyg/interpreter/block
 import eyg/interpreter/break
+import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/state
 import eyg/interpreter/value as v
@@ -7,8 +10,27 @@ import eyg/ir/dag_json
 import gleam/dict
 import gleam/list
 import loam/execute
+import loam/sandbox
 import multiformats/cid/v1
+import ogre/origin
 import touch_grass/source
+
+pub fn pure_blocks_resolve_imports_but_reject_output_test() {
+  let code = "let text = import \"./text.eyg\" perform StandardOut(text)"
+  let assert Ok(node) = source.parse(code, source.Inline)
+  let work = block.execute(node, []) |> evaluation.await
+  let state = execute.State(origin.https("eyg.test"), cache.empty())
+  let sandbox = sandbox.with_file(sandbox.sandbox(), "/text.eyg", "\"hello\"")
+
+  let assert #(sandbox.Returned(#(Error(#(reason, _, _, _)), _)), pure) =
+    execute.pure(work, state, block.resume) |> sandbox.run(sandbox)
+  assert reason == break.UnhandledEffect("StandardOut", v.String("hello"))
+  assert pure.stdout == []
+
+  let assert #(sandbox.Returned(#(Ok(_), _)), effectful) =
+    execute.effectful(work, state, block.resume) |> sandbox.run(sandbox)
+  assert effectful.stdout == ["hello"]
+}
 
 /// Run a snippet of EYG source text and capture the formatted runtime error.
 fn snap_text(code: String) -> String {

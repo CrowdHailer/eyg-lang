@@ -142,7 +142,10 @@ fn perform(
         // apply_policy keeps the program's stack in `resume`. A reference
         // with its own stack belongs to a separately checked, pure role gate.
         break.UndefinedReference(_) if k != interpreter.Empty -> {
-          use #(result, _) <- system.then(execute.pure_loop(Error(debug), state))
+          let gate =
+            evaluation.await(Error(debug))
+            |> execute.pure(state, expression.resume)
+          use #(result, _) <- system.then(gate)
           perform(resume(result), cwd, state, imports)
         }
         break.UndefinedReference(_) -> {

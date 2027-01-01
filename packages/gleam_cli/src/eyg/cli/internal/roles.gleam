@@ -3,6 +3,7 @@
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/cli/check
 import eyg/cli/internal/config
+import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import gleam/list
@@ -80,10 +81,11 @@ fn evaluate(file, directory, name, state) {
   case errors {
     [first, ..] -> system.Done(Error(check.render_error(first)))
     [] -> {
-      use #(outcome, _) <- system.map(execute.pure_loop(
-        expression.execute(node, []),
-        state,
-      ))
+      let work =
+        expression.execute(node, [])
+        |> evaluation.await
+        |> execute.pure(state, expression.resume)
+      use #(outcome, _) <- system.map(work)
       case outcome {
         Ok(value) ->
           role.decode(name, value, rules)

@@ -7,7 +7,6 @@ This package includes a `system.Effect` abstraction that models all side effects
 
 `loam/execute` evaluates EYG and resolves imports using `system.Effect`.
 Run the resulting effect with `system.run` or `sandbox.run`.
-`pure_loop` resolves imports but rejects unhandled program effects.
 `loam/source.normalize_input` resolves file inputs against an explicit working directory.
 
 ## Development

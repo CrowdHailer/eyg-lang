@@ -1,5 +1,6 @@
 import eyg/cli/internal/config
 import eyg/hub/cache
+import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
 import loam/execute
@@ -15,10 +16,11 @@ pub fn execute(
   use #(source, cwd) <- system.try(loaded)
 
   let state = execute.State(config.client.origin, cache.empty())
-  use #(result, _) <- system.then(execute.pure_loop(
-    expression.execute(source, []),
-    state,
-  ))
+  let work =
+    expression.execute(source, [])
+    |> evaluation.await
+    |> execute.pure(state, expression.resume)
+  use #(result, _) <- system.then(work)
   case result {
     Ok(value) -> {
       use Nil <- system.map(system.stdout(simple_debug.inspect(value)))

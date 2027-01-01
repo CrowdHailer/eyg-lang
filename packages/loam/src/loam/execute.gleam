@@ -1,7 +1,6 @@
 //// Evaluate EYG with the computer harness and resolve imports through Loam effects.
 
 import eyg/hub/cache.{type Cache}
-import eyg/interpreter/block
 import eyg/interpreter/break
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
@@ -47,12 +46,8 @@ pub type State {
   State(origin: origin.Origin, cache: Cache(source.Location))
 }
 
-pub fn block(source, scope, state) {
-  evaluation.await(block.execute(source, scope))
-  |> loop(state, block.resume)
-}
-
-pub fn loop(
+/// Resolve references and perform program effects using the computer harness.
+pub fn effectful(
   return: evaluation.Evaluation(a, b, source.Location),
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
@@ -60,8 +55,15 @@ pub fn loop(
   drive(return, state, resume_interpreter, allow_effects: True)
 }
 
-// Both loop and pure resolve references.
-// TODO this would better be called loop and loop named effectful
+/// Resolve references but reject unhandled program effects.
+pub fn pure(
+  return: evaluation.Evaluation(a, b, source.Location),
+  state: State,
+  resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
+) -> system.Effect(#(a, State)) {
+  drive(return, state, resume_interpreter, allow_effects: False)
+}
+
 fn drive(
   return: evaluation.Evaluation(a, b, source.Location),
   state: State,
@@ -294,10 +296,11 @@ fn lookup_relative(
       use code <- system.then(system.read_file(path))
       case parse_module(code, path, location) {
         Ok(source) -> {
-          use #(result, state) <- system.map(pure_loop(
-            expression.execute(source, []),
-            state,
-          ))
+          let work =
+            expression.execute(source, [])
+            |> evaluation.await
+            |> pure(state, expression.resume)
+          use #(result, state) <- system.map(work)
           #(result.map_error(result, fn(debug) { debug.0 }), state)
         }
         Error(reason) -> system.Done(#(Error(abort(reason)), state))
@@ -319,18 +322,6 @@ fn parse_module(code, path, location) {
   <> location
   <> " "
   <> string.replace(reason, "\n", " ")
-}
-
-pub fn pure_loop(
-  return: Result(Value, Debug),
-  state: State,
-) -> system.Effect(#(Result(Value, Debug), State)) {
-  drive(
-    evaluation.await(return),
-    state,
-    expression.resume,
-    allow_effects: False,
-  )
 }
 
 /// One frame of the runtime stack trace - the failing expression's

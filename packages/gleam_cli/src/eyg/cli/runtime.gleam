@@ -23,13 +23,13 @@ pub type Context {
 
 /// Run a block with the CLI's effect handlers and return its scope and cache.
 pub fn block(source, scope, context: Context, state: execute.State) {
+  let work = block.execute(source, scope) |> evaluation.await
   case context.role {
-    None -> execute.block(source, scope, state)
+    None -> execute.effectful(work, state, block.resume)
     Some(role) ->
-      block.execute(source, scope)
-      |> evaluation.await
+      work
       |> policy.apply_policy(role.policy, context.cwd)
-      |> execute.loop(state, expression.resume)
+      |> execute.effectful(state, expression.resume)
   }
 }
 
@@ -50,19 +50,10 @@ pub fn interfaces(context: Context) {
 
 /// For hosts that handle effects one at a time, such as the structural shell.
 pub fn decide(context: Context, label, input, location, state) {
-  policy.decide_host(policy(context), label, input, location, context.cwd)
-  |> resolve_gate(state)
-}
-
-// A gate can import helpers, but it cannot perform effects of its own.
-fn resolve_gate(step, state) {
-  case step {
-    evaluation.Done(action) -> system.Done(action)
-    evaluation.Conclude(debug, resume) -> {
-      use #(result, state) <- system.then(execute.pure_loop(Error(debug), state))
-      resolve_gate(resume(result), state)
-    }
-  }
+  let gate =
+    policy.decide_host(policy(context), label, input, location, context.cwd)
+  use #(action, _) <- system.map(execute.pure(gate, state, expression.resume))
+  action
 }
 
 /// The code checked and started with the session's policy, it stops at the first effect the policy passes.
