@@ -86,15 +86,17 @@ class Dnsimple:
         """Answer the `Fetch` effect."""
         if (request["scheme"], request["host"]) != (Tag("HTTPS"), "api.dnsimple.com"):
             return Error(f"could not connect to {request['host']}")
-        query = request["query"]
-        query = dict(urllib.parse.parse_qsl(query.value, keep_blank_values=True)) if query.label == "Some" else {}
+        # A query in the path is sent as it is, so a server can not tell the difference.
+        path, _, query = request["path"].partition("?")
+        query = request["query"].value if request["query"].label == "Some" else query
+        query = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
         headers = {h["key"].lower(): h["value"] for h in request["headers"]}
         text = request["body"].decode()
         try:
             body = json.loads(text) if text else None
         except ValueError:
             body = ...
-        status, answer = self.respond(request["method"].label, request["path"], query, headers, body)
+        status, answer = self.respond(request["method"].label, path, query, headers, body)
         content = b"" if answer is None else json.dumps(answer).encode()
         return Ok({"status": status, "headers": [{"key": "content-type", "value": "application/json"}], "body": content})
 

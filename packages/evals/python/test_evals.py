@@ -79,6 +79,7 @@ class EvalsTest(unittest.TestCase):
             request(path="/v2/1010/zones/example-alpha.com/records", query="type=A&per_page=100"),
             request(path=records, query="name_like=ma"),
             request("POST", records, body=record),
+            request(path="/v2/1010/domains?per_page=2&page=2"),
             request("POST", records, body="{"),
             request("POST", records, body=record, kind=None),
             request("POST", records, body='{"name": "x"}'),

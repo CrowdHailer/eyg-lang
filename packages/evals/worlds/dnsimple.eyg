@@ -246,6 +246,11 @@ let server = (token, zones, domains) -> {
   let state = {zones, next_id: 9001, writes: 0}
 
   let fetch = (request, state) -> {
+    // A query in the path is sent as it is, so a server can not tell the difference.
+    let request = match !string_split_once(request.path, "?") {
+      Ok({pre, post}) -> { {path: pre, query: Some(post), ..request} }
+      Error(_) -> { request }
+    }
     let unchanged = (response) -> { {response, state} }
     let query = parameters(request.query)
     let authorized = has_header(request.headers, "authorization", (value) -> {
