@@ -154,6 +154,22 @@ fn do_occurs_and_levels(i, level, types, bindings) {
   }
 }
 
+// Whether a row ends in the unbound variable, past other labels and solved
+// variables. Extending the variable would then extend both rows, and neither can
+// ever have the label that the other lacks.
+fn ends_in(row, variable, bindings) {
+  case row {
+    t.RowExtend(_, _, rest) | t.EffectExtend(_, _, rest) ->
+      ends_in(rest, variable, bindings)
+    t.Var(i) ->
+      case dict.get(bindings, i) {
+        Ok(binding.Bound(type_)) -> ends_in(type_, variable, bindings)
+        _ -> i == variable
+      }
+    _ -> False
+  }
+}
+
 fn rewrite_row(required, type_, level, bindings, check) {
   case type_ {
     t.Empty -> Error(#(error.MissingRow(required), bindings))
@@ -174,13 +190,13 @@ fn rewrite_row(required, type_, level, bindings, check) {
         Ok(binding.Bound(type_)) ->
           rewrite_row(required, type_, level, bindings, check)
         Ok(binding.Unbound(row_level)) ->
-          case check {
+          case ends_in(check, i, bindings) {
             // catch infinite loop
-            t.Var(j) if i == j -> {
+            True -> {
               io.println("same tails")
-              Error(#(error.SameTail(t.Var(i), t.Var(j)), bindings))
+              Error(#(error.SameTail(t.Var(i), t.Var(i)), bindings))
             }
-            _ -> {
+            False -> {
               // The new fields belong to the existing row, not the younger
               // inference scope requesting its extension.
               let level = int.min(level, row_level)
@@ -218,13 +234,13 @@ fn rewrite_effect(required, type_, level, bindings, check: t.Type(_)) {
         Ok(binding.Bound(type_)) ->
           rewrite_effect(required, type_, level, bindings, check)
         _ -> {
-          case check {
+          case ends_in(check, i, bindings) {
             // catch infinite loop
-            t.Var(j) if i == j -> {
+            True -> {
               io.println("same effect tails")
-              Error(#(error.TypeMismatch(t.Var(i), t.Var(j)), bindings))
+              Error(#(error.TypeMismatch(t.Var(i), t.Var(i)), bindings))
             }
-            _ -> {
+            False -> {
               // Might get bound during tail rewrite
               let assert Ok(binding) = dict.get(bindings, i)
               case binding {

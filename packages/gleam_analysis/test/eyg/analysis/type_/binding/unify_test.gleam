@@ -3,6 +3,7 @@ import eyg/analysis/type_/binding/error
 import eyg/analysis/type_/binding/unify
 import eyg/analysis/type_/isomorphic as t
 import gleam/dict
+import gleam/list
 import gleeunit/should
 
 // pub fn field_type_mismatch_test() {
@@ -82,4 +83,40 @@ pub fn effects_with_the_same_common_tail_dont_unify_test() {
     bindings,
   )
   |> should.be_error()
+}
+
+// As above with another label before the tail, or a solved variable.
+pub fn rows_with_a_common_tail_behind_a_label_dont_unify_test() {
+  let #(root, bindings) = binding.mono(1, dict.new())
+  let assert #(t.Var(i) as solved, bindings) = binding.mono(1, bindings)
+  let bindings =
+    dict.insert(bindings, i, binding.Bound(t.RowExtend("C", t.Integer, root)))
+  use rest <- list.each([t.RowExtend("C", t.Integer, root), solved])
+
+  let a = t.RowExtend("A", t.Integer, rest)
+  let b = t.RowExtend("B", t.String, root)
+  let assert Error(#(error.SameTail(_, _), _)) =
+    unify.unify_with_bindings(a, b, 1, bindings)
+  let assert Error(#(error.SameTail(_, _), _)) =
+    unify.unify_with_bindings(b, a, 1, bindings)
+}
+
+pub fn effects_with_a_common_tail_behind_a_label_dont_unify_test() {
+  let #(root, bindings) = binding.mono(1, dict.new())
+  let effect = fn(label, rest) {
+    t.EffectExtend(label, #(t.Integer, t.unit), rest)
+  }
+  let a = effect("A", effect("C", root))
+  let b = effect("B", root)
+  let assert Error(#(error.TypeMismatch(_, _), _)) =
+    unify.unify_with_bindings(a, b, 1, bindings)
+  let assert Error(#(error.TypeMismatch(_, _), _)) =
+    unify.unify_with_bindings(b, a, 1, bindings)
+}
+
+pub fn rows_with_a_common_tail_unify_in_any_order_test() {
+  let #(root, bindings) = binding.mono(1, dict.new())
+  let a = t.RowExtend("A", t.Integer, t.RowExtend("B", t.String, root))
+  let b = t.RowExtend("B", t.String, t.RowExtend("A", t.Integer, root))
+  let assert Ok(_) = unify.unify_with_bindings(a, b, 1, bindings)
 }
