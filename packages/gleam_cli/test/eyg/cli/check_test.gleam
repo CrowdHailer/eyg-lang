@@ -1,5 +1,8 @@
 import eyg/cli/check
 import eyg/cli/helpers
+import eyg/ir/dag_json
+import eyg/ir/tree as ir
+import gleam/http/response
 import gleam/string
 import loam/sandbox
 import multiformats/cid/v1
@@ -86,6 +89,22 @@ pub fn check_pulls_relative_deps_test() {
     |> sandbox.run(sandbox)
   assert ["{}"] == sandbox.stdout
   assert Ok(0) == output
+}
+
+pub fn sibling_imports_fetch_the_same_hub_module_once_test() {
+  let module = ir.integer(42)
+  let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_files([#("/a.eyg", reference), #("/b.eyg", reference)])
+    |> sandbox.save_and_return(
+      response.new(200) |> response.set_body(dag_json.to_block(module)),
+    )
+  let input = source.Code("[import \"a.eyg\", import \"b.eyg\"]")
+  let assert #(sandbox.Returned(Ok(0)), sandbox) =
+    check.execute(input, helpers.config) |> sandbox.run(sandbox)
+  assert sandbox.stdout == ["List(Integer)"]
+  let assert [_] = sandbox.network_state
 }
 
 pub fn check_relative_input_imports_above_its_directory_test() {

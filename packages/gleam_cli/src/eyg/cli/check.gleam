@@ -78,7 +78,9 @@ pub fn check_from(
   let step = infer.check(context, source)
   // Imported modules evaluate in an empty scope without top-level effects.
   let dependency_context = infer.pure()
-  check_loop(step, dependency_context, dir, state, [], [path])
+  let check = check_loop(step, dependency_context, dir, state, [], [path])
+  use #(analysis, _, errors) <- system.map(check)
+  #(infer.poly_type(analysis), infer.type_(analysis), errors, analysis)
 }
 
 pub fn render_error(error) {
@@ -98,16 +100,12 @@ fn check_loop(
   state: execute.State,
   errors: List(#(source.Location, error.Reason)),
   visited: List(String),
-) -> system.Effect(#(binding.Poly, binding.Mono, _, _)) {
+) -> system.Effect(#(infer.Analysis(source.Location), execute.State, _)) {
   case step {
-    infer.Done(analysis) ->
-      // TODO would it be simpler to just return analysis, need to think about multiple errors
-      system.Done(#(
-        infer.poly_type(analysis),
-        infer.type_(analysis),
-        list.append(errors, infer.all_errors(analysis)),
-        analysis,
-      ))
+    infer.Done(analysis) -> {
+      let errors = list.append(errors, infer.all_errors(analysis))
+      system.Done(#(analysis, state, errors))
+    }
     infer.Lookup(reference:, resume:) -> {
       use #(type_, state, errors) <- system.then(case reference {
         ir.Content(cid:) ->
@@ -140,8 +138,8 @@ fn check_loop(
                               errors,
                               [path, ..visited],
                             )
-                          use #(poly, _type_, errors, _) <- system.map(check)
-                          #(Ok(poly), state, errors)
+                          use #(analysis, state, errors) <- system.map(check)
+                          #(Ok(infer.poly_type(analysis)), state, errors)
                         }
                         Error(_reason) ->
                           system.Done(#(Error(Nil), state, errors))
