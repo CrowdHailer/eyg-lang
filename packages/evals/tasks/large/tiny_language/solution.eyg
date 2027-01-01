@@ -1,0 +1,484 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let bool_int = (condition) -> {
+  match condition {
+    True(_) -> { 1 }
+    False(_) -> { 0 }
+  }
+}
+let cmp_str = (a, b) -> { !binary_compare(!string_to_binary(a), !string_to_binary(b)) }
+let string_ge = (a, b) -> {
+  match cmp_str(a, b) {
+    Lt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let string_le = (a, b) -> {
+  match cmp_str(a, b) {
+    Gt(_) -> { False({}) }
+    | (_) -> { True({}) }
+  }
+}
+let is_digit = (c) -> { boolean.and(string_ge(c, "0"), string_le(c, "9")) }
+let is_letter = (c) -> { boolean.and(string_ge(c, "a"), string_le(c, "z")) }
+let is_name_char = (c) -> { boolean.or(is_letter(c), is_digit(c)) }
+let is_space = (c) -> {
+  boolean.or(boolean.or(equal(c, " "), equal(c, "\n")), boolean.or(equal(c, "\t"), equal(c, "\r")))
+}
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+
+let consume = (tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> { tail }
+  }
+}
+let peek_char_eq = (chars, c) -> {
+  match !list_pop(chars) {
+    Error(_) -> { False({}) }
+    Ok({head, tail}) -> { equal(head, c) }
+  }
+}
+let skip_line = !fix((skip_line, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match equal(head, "\n") {
+        True(_) -> { tail }
+        False(_) -> { skip_line(tail) }
+      }
+    }
+  }
+})
+let read_number = !fix((read_number, chars, text) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {text, rest: []} }
+    Ok({head, tail}) -> {
+      match is_digit(head) {
+        True(_) -> { read_number(tail, !string_append(text, head)) }
+        False(_) -> { {text, rest: chars} }
+      }
+    }
+  }
+})
+let read_name = !fix((read_name, chars, text) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {text, rest: []} }
+    Ok({head, tail}) -> {
+      match is_name_char(head) {
+        True(_) -> { read_name(tail, !string_append(text, head)) }
+        False(_) -> { {text, rest: chars} }
+      }
+    }
+  }
+})
+let read_symbol = (chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { {value: "", rest: []} }
+    Ok({head, tail}) -> {
+      match equal(head, "=") {
+        True(_) -> {
+          match peek_char_eq(tail, "=") {
+            True(_) -> { {value: "==", rest: consume(tail)} }
+            False(_) -> { {value: "=", rest: tail} }
+          }
+        }
+        False(_) -> {
+          match equal(head, "!") {
+            True(_) -> {
+              match peek_char_eq(tail, "=") {
+                True(_) -> { {value: "!=", rest: consume(tail)} }
+                False(_) -> { {value: "!", rest: tail} }
+              }
+            }
+            False(_) -> { {value: head, rest: tail} }
+          }
+        }
+      }
+    }
+  }
+}
+let scan = !fix((scan, chars) -> {
+  match !list_pop(chars) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match is_space(head) {
+        True(_) -> { scan(tail) }
+        False(_) -> {
+          match equal(head, "#") {
+            True(_) -> { scan(skip_line(tail)) }
+            False(_) -> {
+              match is_digit(head) {
+                True(_) -> {
+                  let {text, rest} = read_number(chars, "")
+                  let value = match !int_parse(text) {
+                    Ok(n) -> { n }
+                    Error(_) -> { 0 }
+                  }
+                  [NumTok(value), ..scan(rest)]
+                }
+                False(_) -> {
+                  match is_letter(head) {
+                    True(_) -> {
+                      let {text, rest} = read_name(chars, "")
+                      [NameTok(text), ..scan(rest)]
+                    }
+                    False(_) -> {
+                      let {value, rest} = read_symbol(chars)
+                      [SymTok(value), ..scan(rest)]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+})
+
+let is_sym = (tok, s) -> {
+  match tok {
+    SymTok(v) -> { equal(v, s) }
+    | (_) -> { False({}) }
+  }
+}
+let is_addop = (tok) -> {
+  match tok {
+    SymTok(v) -> { boolean.or(equal(v, "+"), equal(v, "-")) }
+    | (_) -> { False({}) }
+  }
+}
+let is_mulop = (tok) -> {
+  match tok {
+    SymTok(v) -> { boolean.or(boolean.or(equal(v, "*"), equal(v, "/")), equal(v, "%")) }
+    | (_) -> { False({}) }
+  }
+}
+let is_comp = (tok) -> {
+  match tok {
+    SymTok(v) -> {
+      boolean.or(boolean.or(equal(v, "<"), equal(v, ">")), boolean.or(equal(v, "=="), equal(v, "!=")))
+    }
+    | (_) -> { False({}) }
+  }
+}
+let op_value = (tok) -> {
+  match tok {
+    SymTok(v) -> { v }
+    | (_) -> { "" }
+  }
+}
+
+let div = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { q }
+    Error(_) -> { 0 }
+  }
+}
+let modu = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(q) -> { !int_subtract(a, !int_multiply(q, b)) }
+    Error(_) -> { 0 }
+  }
+}
+let less = (a, b) -> {
+  match !int_compare(a, b) {
+    Lt(_) -> { True({}) }
+    | (_) -> { False({}) }
+  }
+}
+let greater = (a, b) -> {
+  match !int_compare(a, b) {
+    Gt(_) -> { True({}) }
+    | (_) -> { False({}) }
+  }
+}
+let binop = (op, a, b) -> {
+  match equal(op, "+") {
+    True(_) -> { !int_add(a, b) }
+    False(_) -> {
+      match equal(op, "-") {
+        True(_) -> { !int_subtract(a, b) }
+        False(_) -> {
+          match equal(op, "*") {
+            True(_) -> { !int_multiply(a, b) }
+            False(_) -> {
+              match equal(op, "/") {
+                True(_) -> { div(a, b) }
+                False(_) -> {
+                  match equal(op, "%") {
+                    True(_) -> { modu(a, b) }
+                    False(_) -> {
+                      match equal(op, "<") {
+                        True(_) -> { bool_int(less(a, b)) }
+                        False(_) -> {
+                          match equal(op, ">") {
+                            True(_) -> { bool_int(greater(a, b)) }
+                            False(_) -> {
+                              match equal(op, "==") {
+                                True(_) -> { bool_int(!equal(a, b)) }
+                                False(_) -> {
+                                  match equal(op, "!=") {
+                                    True(_) -> { bool_int(not(!equal(a, b))) }
+                                    False(_) -> { 0 }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+let get_var = (vars, name) -> { result.unwrap(0, keylist.find(vars, name)) }
+let set_var = (vars, name, value) -> {
+  match keylist.find(vars, name) {
+    Ok(_) -> {
+      list.map(vars, (entry) -> {
+        match equal(entry.key, name) {
+          True(_) -> { {key: name, value} }
+          False(_) -> { entry }
+        }
+      })
+    }
+    Error(_) -> { list.append(vars, [{key: name, value}]) }
+  }
+}
+
+let parse_expr = !fix((self, level, tokens) -> {
+  match level {
+    Expr(_) -> {
+      let {fn: left, rest} = self(Sum({}), tokens)
+      match !list_pop(rest) {
+        Error(_) -> { {fn: left, rest: []} }
+        Ok({head, tail}) -> {
+          match is_comp(head) {
+            True(_) -> {
+              let {fn: right, rest: rest2} = self(Sum({}), tail)
+              let op = op_value(head)
+              let combined = (vars) -> { binop(op, left(vars), right(vars)) }
+              {fn: combined, rest: rest2}
+            }
+            False(_) -> { {fn: left, rest} }
+          }
+        }
+      }
+    }
+    Sum(_) -> {
+      let {fn: first, rest} = self(Prod({}), tokens)
+      let loop = !fix((loop, acc, toks) -> {
+        match !list_pop(toks) {
+          Error(_) -> { {fn: acc, rest: []} }
+          Ok({head, tail}) -> {
+            match is_addop(head) {
+              True(_) -> {
+                let {fn: right, rest: rest2} = self(Prod({}), tail)
+                let op = op_value(head)
+                let combined = (vars) -> { binop(op, acc(vars), right(vars)) }
+                loop(combined, rest2)
+              }
+              False(_) -> { {fn: acc, rest: toks} }
+            }
+          }
+        }
+      })
+      loop(first, rest)
+    }
+    Prod(_) -> {
+      let {fn: first, rest} = self(Unary({}), tokens)
+      let loop = !fix((loop, acc, toks) -> {
+        match !list_pop(toks) {
+          Error(_) -> { {fn: acc, rest: []} }
+          Ok({head, tail}) -> {
+            match is_mulop(head) {
+              True(_) -> {
+                let {fn: right, rest: rest2} = self(Unary({}), tail)
+                let op = op_value(head)
+                let combined = (vars) -> { binop(op, acc(vars), right(vars)) }
+                loop(combined, rest2)
+              }
+              False(_) -> { {fn: acc, rest: toks} }
+            }
+          }
+        }
+      })
+      loop(first, rest)
+    }
+    Unary(_) -> {
+      match !list_pop(tokens) {
+        Error(_) -> { {fn: (vars) -> { 0 }, rest: []} }
+        Ok({head, tail}) -> {
+          match is_sym(head, "-") {
+            True(_) -> {
+              let {fn: inner, rest} = self(Unary({}), tail)
+              {fn: (vars) -> { !int_subtract(0, inner(vars)) }, rest}
+            }
+            False(_) -> {
+              match head {
+                NumTok(n) -> { {fn: (vars) -> { n }, rest: tail} }
+                NameTok(s) -> { {fn: (vars) -> { get_var(vars, s) }, rest: tail} }
+                SymTok(v) -> {
+                  match equal(v, "(") {
+                    True(_) -> {
+                      let {fn: inner, rest} = self(Expr({}), tail)
+                      {fn: inner, rest: consume(rest)}
+                    }
+                    False(_) -> { {fn: (vars) -> { 0 }, rest: tail} }
+                  }
+                }
+                | (_) -> { {fn: (vars) -> { 0 }, rest: tail} }
+              }
+            }
+          }
+        }
+      }
+    }
+    | (_) -> { {fn: (vars) -> { 0 }, rest: tokens} }
+  }
+})
+
+let apply_fns = (fns, state) -> {
+  !list_fold(fns, state, (f, st) -> { f(st) })
+}
+let parse_block = (tokens, parse_stmts) -> {
+  let after_open = consume(tokens)
+  let {fns, rest} = parse_stmts(after_open)
+  {fns, rest: consume(rest)}
+}
+let peek_name = (s, tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { False({}) }
+    Ok({head, tail}) -> {
+      match head {
+        NameTok(v) -> { equal(v, s) }
+        | (_) -> { False({}) }
+      }
+    }
+  }
+}
+let parse_if = (tokens, parse_stmts) -> {
+  let after_paren = consume(tokens)
+  let {fn: cond, rest} = parse_expr(Expr({}), after_paren)
+  let after_close = consume(rest)
+  let {fns: then_fns, rest: after_then} = parse_block(after_close, parse_stmts)
+  let else_part = match peek_name("else", after_then) {
+    True(_) -> { parse_block(consume(after_then), parse_stmts) }
+    False(_) -> { {fns: [], rest: after_then} }
+  }
+  let stmt = (state) -> {
+    let chosen = match !int_compare(cond(state.vars), 0) {
+      Eq(_) -> { else_part.fns }
+      | (_) -> { then_fns }
+    }
+    apply_fns(chosen, state)
+  }
+  {fn: stmt, rest: else_part.rest}
+}
+let parse_while = (tokens, parse_stmts) -> {
+  let after_paren = consume(tokens)
+  let {fn: cond, rest} = parse_expr(Expr({}), after_paren)
+  let after_close = consume(rest)
+  let {fns: body_fns, rest: after_body} = parse_block(after_close, parse_stmts)
+  let stmt = (state) -> {
+    let loop = !fix((loop, st) -> {
+      match !int_compare(cond(st.vars), 0) {
+        Eq(_) -> { st }
+        | (_) -> { loop(apply_fns(body_fns, st)) }
+      }
+    })
+    loop(state)
+  }
+  {fn: stmt, rest: after_body}
+}
+let parse_stmt = (head, tail, parse_stmts) -> {
+  match head {
+    NameTok(s) -> {
+      match equal(s, "print") {
+        True(_) -> {
+          let {fn, rest} = parse_expr(Expr({}), tail)
+          let stmt = (state) -> { {vars: state.vars, out: list.append(state.out, [fn(state.vars)])} }
+          {fn: stmt, rest: consume(rest)}
+        }
+        False(_) -> {
+          match equal(s, "if") {
+            True(_) -> { parse_if(tail, parse_stmts) }
+            False(_) -> {
+              match equal(s, "while") {
+                True(_) -> { parse_while(tail, parse_stmts) }
+                False(_) -> {
+                  let after_eq = consume(tail)
+                  let {fn, rest} = parse_expr(Expr({}), after_eq)
+                  let stmt = (state) -> { {vars: set_var(state.vars, s, fn(state.vars)), out: state.out} }
+                  {fn: stmt, rest: consume(rest)}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    | (_) -> { {fn: (state) -> { state }, rest: tail} }
+  }
+}
+let parse_stmts = !fix((self, tokens) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { {fns: [], rest: []} }
+    Ok({head, tail}) -> {
+      match is_sym(head, "}") {
+        True(_) -> { {fns: [], rest: tokens} }
+        False(_) -> {
+          let {fn, rest} = parse_stmt(head, tail, self)
+          let {fns, rest: rest2} = self(rest)
+          {fns: [fn, ..fns], rest: rest2}
+        }
+      }
+    }
+  }
+})
+
+let sort_pairs = (items) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match !binary_compare(!string_to_binary(item.key), !string_to_binary(head.key)) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+let interpret = (text) -> {
+  let tokens = scan(characters(text))
+  let {fns, rest} = parse_stmts(tokens)
+  let final = apply_fns(fns, {vars: [], out: []})
+  let sorted = sort_pairs(final.vars)
+  let variables = list.map(sorted, (p) -> { {name: p.key, value: p.value} })
+  {output: final.out, variables}
+}
+
+interpret

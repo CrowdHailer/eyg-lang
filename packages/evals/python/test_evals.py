@@ -56,6 +56,7 @@ class EvalsTest(unittest.TestCase):
         code = (task.directory / "solution.eyg").read_text()
         self.assertEqual(grade(self.eyg, task, code), ("passed", ""))
         self.assertEqual(grade(self.eyg, task, '(_) -> { "" }')[0], "wrong")
+        self.assertEqual(grade(self.eyg, task, '"a-slug"')[0], "runtime")
 
     def test_the_mock_follows_the_document(self):
         self.assertEqual(misuse("GET", "/1010/zones/pea.dev/records", {"type": "A"}, None), [])

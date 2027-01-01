@@ -54,6 +54,8 @@ def grade(eyg: Eyg, task: Task, code: str) -> tuple[str, str]:
     try:
         value = eyg.run(code, effects(task, server), fuel=FUEL)
         if task.inputs is not None:
+            if not callable(value):
+                return "runtime", "the program did not return a function"
             value = [value(input) for input in task.inputs]
     except Failure as failure:
         return failure.kind, failure.message

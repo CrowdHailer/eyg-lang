@@ -1,0 +1,315 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let words = (text) -> {
+  list.filter((word) -> { not(equal(word, "")) }, split(text, " "))
+}
+
+let parse_int = (text) -> {
+  match !int_parse(text) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+
+let pop_stack = (stack) -> {
+  match !list_pop(stack) {
+    Ok({head, tail}) -> { {head, tail} }
+    Error(_) -> { {head: 0, tail: []} }
+  }
+}
+
+let assoc_get = (pairs, key, default) -> {
+  match keylist.find(pairs, key) {
+    Ok(value) -> { value }
+    Error(_) -> { default }
+  }
+}
+
+let assoc_set = !fix((assoc_set, pairs, key, value) -> {
+  match !list_pop(pairs) {
+    Error(_) -> { [{key, value}] }
+    Ok({head, tail}) -> {
+      match equal(head.key, key) {
+        True(_) -> { [{key, value}, ..tail] }
+        False(_) -> {
+          let rest = assoc_set(tail, key, value)
+          [head, ..rest]
+        }
+      }
+    }
+  }
+})
+
+let nth = !fix((nth, items, index) -> {
+  match !list_pop(items) {
+    Error(_) -> { Error({}) }
+    Ok({head, tail}) -> {
+      match equal(index, 0) {
+        True(_) -> { Ok(head) }
+        False(_) -> { nth(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let token_at = !fix((token_at, tokens, index) -> {
+  match !list_pop(tokens) {
+    Error(_) -> { "" }
+    Ok({head, tail}) -> {
+      match equal(index, 0) {
+        True(_) -> { head }
+        False(_) -> { token_at(tail, !int_subtract(index, 1)) }
+      }
+    }
+  }
+})
+
+let if_op = (op, name, value, otherwise) -> {
+  match equal(op, name) {
+    True(_) -> { value }
+    False(_) -> { otherwise({}) }
+  }
+}
+
+let parse_instr = (tokens) -> {
+  let op = token_at(tokens, 0)
+  let arg = token_at(tokens, 1)
+  if_op(op, "PUSH", Push(parse_int(arg)), (_) -> {
+    if_op(op, "POP", Pop({}), (_) -> {
+      if_op(op, "DUP", Dup({}), (_) -> {
+        if_op(op, "SWAP", Swap({}), (_) -> {
+          if_op(op, "OVER", Over({}), (_) -> {
+            if_op(op, "ADD", Add({}), (_) -> {
+              if_op(op, "SUB", Sub({}), (_) -> {
+                if_op(op, "MUL", Mul({}), (_) -> {
+                  if_op(op, "DIV", Div({}), (_) -> {
+                    if_op(op, "MOD", Mod({}), (_) -> {
+                      if_op(op, "EQ", Eq({}), (_) -> {
+                        if_op(op, "LT", Lt({}), (_) -> {
+                          if_op(op, "NOT", Not({}), (_) -> {
+                            if_op(op, "LOAD", Load(arg), (_) -> {
+                              if_op(op, "STORE", Store(arg), (_) -> {
+                                if_op(op, "JMP", Jmp(arg), (_) -> {
+                                  if_op(op, "JZ", Jz(arg), (_) -> {
+                                    if_op(op, "CALL", Call(arg), (_) -> {
+                                      if_op(op, "RET", Ret({}), (_) -> {
+                                        if_op(op, "PRINT", Print({}), (_) -> {
+                                          Halt({})
+                                        })
+                                      })
+                                    })
+                                  })
+                                })
+                              })
+                            })
+                          })
+                        })
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  })
+}
+
+let process_line = (line, state) -> {
+  let no_comment = match !string_split_once(line, ";") {
+    Ok({pre, post}) -> { pre }
+    Error(_) -> { line }
+  }
+  let tokens = words(no_comment)
+  match !list_pop(tokens) {
+    Error(_) -> { state }
+    Ok({head: first, tail: rest}) -> {
+      match !string_ends_with(first, ":") {
+        True(_) -> {
+          let name = match !string_split_once(first, ":") {
+            Ok({pre, post}) -> { pre }
+            Error(_) -> { first }
+          }
+          {instructions: state.instructions, labels: list.append(state.labels, [{key: name, value: state.count}]), count: state.count}
+        }
+        False(_) -> {
+          let instr = parse_instr(tokens)
+          {instructions: list.append(state.instructions, [instr]), labels: state.labels, count: !int_add(state.count, 1)}
+        }
+      }
+    }
+  }
+}
+
+let parse_program = (text) -> {
+  let lines = split(text, "\n")
+  list.fold(lines, {instructions: [], labels: [], count: 0}, (line, state) -> {
+    process_line(line, state)
+  })
+}
+
+let find_label = (labels, name) -> {
+  match keylist.find(labels, name) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+
+let run_program = (text) -> {
+  let clean = !string_replace(!string_replace(text, "\r", ""), "\t", " ")
+  let parsed = parse_program(clean)
+  let instructions = parsed.instructions
+  let labels = parsed.labels
+  let exec = !fix((exec, pc, stack, vars, output, returns, steps) -> {
+    let next_pc = !int_add(pc, 1)
+    let next_steps = !int_add(steps, 1)
+    match nth(instructions, pc) {
+      Error(_) -> { {output, steps, stack} }
+      Ok(instr) -> {
+        match instr {
+          Push(n) -> {
+            exec(next_pc, [n, ..stack], vars, output, returns, next_steps)
+          }
+          Pop(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            exec(next_pc, t1, vars, output, returns, next_steps)
+          }
+          Dup(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            exec(next_pc, [a, a, ..t1], vars, output, returns, next_steps)
+          }
+          Swap(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            exec(next_pc, [b, a, ..t2], vars, output, returns, next_steps)
+          }
+          Over(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            exec(next_pc, [b, a, b, ..t2], vars, output, returns, next_steps)
+          }
+          Add(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            exec(next_pc, [!int_add(b, a), ..t2], vars, output, returns, next_steps)
+          }
+          Sub(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            exec(next_pc, [!int_subtract(b, a), ..t2], vars, output, returns, next_steps)
+          }
+          Mul(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            exec(next_pc, [!int_multiply(b, a), ..t2], vars, output, returns, next_steps)
+          }
+          Div(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            let q = match !int_divide(b, a) {
+              Ok(value) -> { value }
+              Error(_) -> { 0 }
+            }
+            exec(next_pc, [q, ..t2], vars, output, returns, next_steps)
+          }
+          Mod(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            let q = match !int_divide(b, a) {
+              Ok(value) -> { value }
+              Error(_) -> { 0 }
+            }
+            let r = !int_subtract(b, !int_multiply(a, q))
+            exec(next_pc, [r, ..t2], vars, output, returns, next_steps)
+          }
+          Eq(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            let v = match equal(b, a) {
+              True(_) -> { 1 }
+              False(_) -> { 0 }
+            }
+            exec(next_pc, [v, ..t2], vars, output, returns, next_steps)
+          }
+          Lt(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let {head: b, tail: t2} = pop_stack(t1)
+            let v = match !int_compare(b, a) {
+              Lt(_) -> { 1 }
+              | (_) -> { 0 }
+            }
+            exec(next_pc, [v, ..t2], vars, output, returns, next_steps)
+          }
+          Not(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let v = match equal(a, 0) {
+              True(_) -> { 1 }
+              False(_) -> { 0 }
+            }
+            exec(next_pc, [v, ..t1], vars, output, returns, next_steps)
+          }
+          Load(x) -> {
+            let value = assoc_get(vars, x, 0)
+            exec(next_pc, [value, ..stack], vars, output, returns, next_steps)
+          }
+          Store(x) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let newvars = assoc_set(vars, x, a)
+            exec(next_pc, t1, newvars, output, returns, next_steps)
+          }
+          Jmp(l) -> {
+            let addr = find_label(labels, l)
+            exec(addr, stack, vars, output, returns, next_steps)
+          }
+          Jz(l) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            let addr = find_label(labels, l)
+            let target = match equal(a, 0) {
+              True(_) -> { addr }
+              False(_) -> { next_pc }
+            }
+            exec(target, t1, vars, output, returns, next_steps)
+          }
+          Call(l) -> {
+            let addr = find_label(labels, l)
+            exec(addr, stack, vars, output, [next_pc, ..returns], next_steps)
+          }
+          Ret(_) -> {
+            match !list_pop(returns) {
+              Ok({head: addr, tail: rest_returns}) -> {
+                exec(addr, stack, vars, output, rest_returns, next_steps)
+              }
+              Error(_) -> { {output, steps: next_steps, stack} }
+            }
+          }
+          Print(_) -> {
+            let {head: a, tail: t1} = pop_stack(stack)
+            exec(next_pc, t1, vars, list.append(output, [a]), returns, next_steps)
+          }
+          Halt(_) -> {
+            {output, steps: next_steps, stack}
+          }
+        }
+      }
+    }
+  })
+  exec(0, [], [], [], [], 0)
+}
+
+run_program
