@@ -70,9 +70,9 @@ let label = match !int_compare(older.age, 40) {
 - A function is `(a, b) -> { body }`, always with braces and at least one parameter. Ignore a parameter with `(_) -> { body }` and call that with `f({})`.
 - A body is `let` bindings on separate lines, then one expression. Nothing separates the lines. Only function bodies and match branches have a body.
 - Parentheses only hold parameters and arguments, they do not group. Name a part with `let` instead.
-- A line that starts with `(` continues the line above it as a call. To return a function give it a name with `let` and end with the name.
+- A line can not start with `(`, it would continue the line above as a call. To return a function give it a name with `let` and end with the name.
 - `{field: value, ..record}` replaces fields that exist already. To add a field write a new record with all of the fields.
-- `!` is the start of the name of a builtin, it does not mean \"not\". `!equal(a, b)` is `True({})` when a and b are equal. Negate with the function `not` below.
+- `!` is the start of the name of a builtin, it does not mean \"not\". Programs that compare start with `let equal = (a, b) -> { !equal(a, b) }` and only use `equal(a, b)`, this is easier to read. Negate with the function `not` below.
 - Write a list with all its items: `[5, 12, 9]`. `[first, ..rest]` adds to the front of a list that has a name. `..` is only for the end of a list, add to the end of one with `list.append(items, [last])`. The items of a list have one type. There are no tuples, use a record.
 - Take the fields that you need from a record with `let {a, b} = record`, in a parameter with `({a, b}) -> { ... }` or use `record.a`. The name has to be the name of the field, `{head: second, tail: rest}` takes the same fields under other names.
 - Text escapes are `\\n`, `\\t`, `\\r`, `\\\"` and `\\\\`. There are only integers, no decimals, and a program stops when one is outside of ±9007199254740991.
@@ -80,8 +80,9 @@ let label = match !int_compare(older.age, 40) {
 `match` chooses by the tag of a value. Each branch is `Tag(name) -> { body }`, one after the other with nothing between them. A last branch `| (_) -> { body }` is for all other tags, this is the only use of `|`. A branch is never a number, text or a list. To choose by these compare them and match the tag that is returned:
 
 ```eyg
+let equal = (a, b) -> { !equal(a, b) }
 let price = (kind, count) -> {
-  match !equal(kind, \"small\") {
+  match equal(kind, \"small\") {
     True(_) -> { !int_multiply(count, 5) }
     False(_) -> {
       match !int_compare(count, 10) {
@@ -159,6 +160,7 @@ There is nothing to negate, sort, count, take a remainder or split text to a lis
 ```eyg
 let {list} = @standard
 
+let equal = (a, b) -> { !equal(a, b) }
 let not = (condition) -> {
   match condition {
     True(_) -> { False({}) }
@@ -172,7 +174,7 @@ let split = (text, separator) -> {
 }
 let characters = (text) -> { split(text, \"\") }
 // Keeps the words that are not empty.
-let words = (text) -> { list.filter((word) -> { not(!equal(word, \"\")) }, split(text, \" \")) }
+let words = (text) -> { list.filter((word) -> { not(equal(word, \"\")) }, split(text, \" \")) }
 
 // Integers from first up to and including last.
 let range = !fix((range, first, last) -> {
@@ -205,7 +207,7 @@ let sort = (items, compare) -> {
   !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
 }
 
-let is_even = (n) -> { !equal(modulo(n, 2), 0) }
+let is_even = (n) -> { equal(modulo(n, 2), 0) }
 let largest_first = sort(list.filter(is_even, range(1, 10)), (a, b) -> { !int_compare(b, a) })
 {largest_first, letters: characters(\"abc\"), words: words(\"a  b\")}
 ```"
@@ -311,5 +313,7 @@ Check that
 - every function body and every branch has braces
 - lines end without `;`
 - every builtin is in the list above
-- every condition is the right way round, `!equal` is true for equal values
+- every comparison uses `equal`, `True(_)` is the branch for values that are equal
+- no line starts with `(`
+- `list` and the others are taken from `@standard` before they are used
 - recursion does not work out the same thing twice, pass results along in a parameter or a fold"

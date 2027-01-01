@@ -23,8 +23,14 @@ def computes(eyg: Eyg, code: str) -> bool:
 
 
 def effects(task: Task, server):
+    written = {}
+
+    def write(input):
+        written[input["path"].removeprefix("./")] = input["contents"]
+        return Ok()
+
     def read(input):
-        content = task.file(input["path"])
+        content = written.get(input["path"].removeprefix("./")) or task.file(input["path"])
         if content is None:
             return Error("No such file or directory")
         return Ok(content[input["offset"] : input["offset"] + input["limit"]])
@@ -32,6 +38,7 @@ def effects(task: Task, server):
     return {
         "ReadFile": read,
         "ReadDirectory": task.children,
+        "WriteFile": write,
         "StandardOut": lambda text: None,
         "StandardError": lambda text: None,
         "Now": lambda _: 0,

@@ -1,6 +1,8 @@
 // Run a program against files and a server that only exist in handlers.
 //
-// The handlers return a function of the state, so the state is passed along without mutation.
+// Every handler uses the same `State` effect, and only that one returns a function of the state.
+// A program that is resumed from such a function runs outside of the handlers within it, so the
+// state can not be shared between handlers in any other way.
 
 let {list, keylist} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
 
@@ -66,24 +68,54 @@ let read = (files, {path}) -> {
   }
 }
 
-// Returns `{value, state}`.
-let simulate = ({files, state, fetch}, program) -> {
-  let with_files = (_) -> {
-    handle ReadDirectory((path, resume) -> { resume(children(files, path)) }, (_) -> {
-      handle ReadFile((input, resume) -> { resume(read(files, input)) }, program)
-    })
-  }
-  let run = handle Fetch((request, resume) -> {
-    (state) -> {
-      let {response, state} = fetch(request, state)
-      resume(response)(state)
+// The reply of `State` is always the current state.
+let get = (_) -> { perform State(Get({})) }
+let set = (world) -> { perform State(Set(world)) }
+
+let with_state = (world, program) -> {
+  let run = handle State((action, resume) -> {
+    (world) -> {
+      match action {
+        Get(_) -> { resume(world)(world) }
+        Set(world) -> { resume(world)(world) }
+      }
     }
   }, (_) -> {
-    let value = with_files({})
-    let finish = (state) -> { {value, state} }
+    let value = program({})
+    let finish = (world) -> { {value, world} }
     finish
   })
-  run(state)
+  run(world)
+}
+
+let write = ({path, contents}) -> {
+  match !string_from_binary(contents) {
+    Ok(value) -> {
+      let world = get({})
+      let _ = set({files: [{key: normal(path), value}, ..world.files], ..world})
+      Ok({})
+    }
+    Error(_) -> { Error("only text can be written") }
+  }
+}
+
+// Returns `{value, state}`, the state is the one of the server.
+let simulate = ({files, state, fetch}, program) -> {
+  let {value, world} = with_state({files, state}, (_) -> {
+    handle ReadDirectory((path, resume) -> { resume(children(get({}).files, path)) }, (_) -> {
+      handle ReadFile((input, resume) -> { resume(read(get({}).files, input)) }, (_) -> {
+        handle WriteFile((input, resume) -> { resume(write(input)) }, (_) -> {
+          handle Fetch((request, resume) -> {
+            let world = get({})
+            let {response, state} = fetch(request, world.state)
+            let _ = set({state, ..world})
+            resume(response)
+          }, program)
+        })
+      })
+    })
+  })
+  {value, state: world.state}
 }
 
 simulate
