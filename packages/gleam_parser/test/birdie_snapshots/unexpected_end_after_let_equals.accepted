@@ -4,5 +4,6 @@ title: unexpected end after let equals
 file: ./test/eyg/parser/error_test.gleam
 test_name: unexpected_end_test
 ---
-error: unexpected end of input
-hint: close every `(`, `{` and `[`, and end with an expression after the last `let`
+error: a program and every body ends with an expression, this is its value
+  1 | let x =
+    |       ^ write a value after this

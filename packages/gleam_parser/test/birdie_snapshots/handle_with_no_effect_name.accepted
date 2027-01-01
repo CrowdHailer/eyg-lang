@@ -1,11 +1,11 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: handle with no effect name
 file: ./test/eyg/parser/error_test.gleam
 test_name: handle_missing_name_test
 ---
-error: expected an uppercase effect name after `handle` at position 6
-hint: effect names must start with an uppercase letter, e.g. `handle Log`
-
- 1 | handle
-           ^
+error: `handle` has the name of one effect, and is called with the handler and then a function to run
+  1 | handle
+    | ^^^^^^ write the name of the effect after this
+help: write
+  handle Log((message, resume) -> { resume({}) }, (_) -> { ... })

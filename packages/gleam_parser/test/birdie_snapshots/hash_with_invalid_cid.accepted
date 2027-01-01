@@ -1,11 +1,9 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: hash with invalid CID
 file: ./test/eyg/parser/error_test.gleam
 test_name: invalid_cid_test
 ---
-error: invalid content identifier (CID) at position 1
-hint: CID references use a valid base32-encoded CID, e.g. `#bafyreig...`
-
- 1 | #notacid
-      ^
+error: invalid content identifier (CID)
+  1 | #notacid
+    |  ^^^^^^^ CID references use a valid base32-encoded CID, e.g. `#bafyreig...`

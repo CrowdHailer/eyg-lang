@@ -4,8 +4,6 @@ title: missing opening brace after arrow
 file: ./test/eyg/parser/error_test.gleam
 test_name: missing_brace_after_arrow_test
 ---
-error: expected `->` followed by `{` in function definition at position 7
-hint: the body of a function or branch is always in braces, `(arg) -> { body }` or `Ok(value) -> { body }`
-
- 1 | (x) -> x
-            ^
+error: the body of a function or branch is always in braces, `Ok(value) -> { value }`
+  1 | (x) -> x
+    |        ^ write `{ x }`

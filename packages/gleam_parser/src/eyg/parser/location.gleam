@@ -115,3 +115,35 @@ pub fn byte_size(string) {
   |> bit_array.from_string()
   |> bit_array.byte_size()
 }
+
+/// The lines of a source with the byte offset that each starts at.
+pub fn lines(source: String) -> List(#(Int, String, Int)) {
+  let bytes = bit_array.from_string(source)
+  let #(_, _, lines) =
+    split_lines(bytes, bytes, 0, 0, [])
+    |> list.fold(#(1, 0, []), fn(acc, entry) {
+      let #(number, offset, lines) = acc
+      let #(line, ending) = entry
+      #(number + 1, offset + byte_size(line) + ending, [
+        #(number, line, offset),
+        ..lines
+      ])
+    })
+  list.reverse(lines)
+}
+
+/// The number, text and offset of the line that holds a position.
+pub fn line_at(
+  lines: List(#(Int, String, Int)),
+  position: Int,
+) -> #(Int, String, Int) {
+  case lines {
+    [] -> #(1, "", 0)
+    [line] -> line
+    [line, next, ..rest] ->
+      case position < next.2 {
+        True -> line
+        False -> line_at([next, ..rest], position)
+      }
+  }
+}

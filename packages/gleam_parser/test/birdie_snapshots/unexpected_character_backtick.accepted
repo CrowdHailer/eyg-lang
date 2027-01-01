@@ -4,8 +4,6 @@ title: unexpected character backtick
 file: ./test/eyg/parser/error_test.gleam
 test_name: unexpected_character_test
 ---
-error: invalid character '`' at position 1
-hint: text is written with double quotes, `"hello"`
-
- 1 |  `x
-      ^
+error: text has double quotes, `"hello"`
+  1 |  `x
+    |  ^ write `"`

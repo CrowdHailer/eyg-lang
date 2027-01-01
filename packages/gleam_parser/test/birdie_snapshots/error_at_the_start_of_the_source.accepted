@@ -4,8 +4,6 @@ title: error at the start of the source
 file: ./test/eyg/parser/error_test.gleam
 test_name: error_at_start_test
 ---
-error: invalid character '$' at position 0
-hint: remove or replace this character, EYG does not use it
-
- 1 | $
-     ^
+error: invalid character '$'
+  1 | $
+    | ^ remove or replace this character, EYG does not use it

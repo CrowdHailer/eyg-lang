@@ -4,5 +4,12 @@ title: unclosed lambda parameter list
 file: ./test/eyg/parser/error_test.gleam
 test_name: unclosed_lambda_args_test
 ---
-error: unexpected end of input
-hint: close every `(`, `{` and `[`, and end with an expression after the last `let`
+error: parentheses only hold parameters and arguments, they do not group
+  1 | (x
+    | ^ remove this
+    |   - and this
+
+error: a bracket is not closed
+  1 | (x
+    | - this is not closed
+    |  ^ write `)` after this

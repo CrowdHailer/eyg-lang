@@ -1,0 +1,34 @@
+---
+version: 2.0.3
+title: positions after corrections
+file: ./test/eyg/parser/error_test.gleam
+test_name: position_after_corrections_test
+---
+error: names are lower case with underscores, a capital letter starts a tag
+  1 | let aB = 1;
+    |     ^^ write `a_b`
+  2 | let cD = [aB aB];
+    |     ^^ write `c_d`
+
+error: nothing separates bindings, write each `let` on its own line
+  1 | let aB = 1;
+    |           ^ remove this
+  2 | let cD = [aB aB];
+    |                 ^ remove this
+
+error: items, fields, parameters and arguments are separated by `,`
+  2 | let cD = [aB aB];
+    |           ^ write `,` after this
+
+error: the branch for all other tags is last and written `| (_) -> { ... }`
+  4 |   _ -> { xs[0] }
+    |   ^ write `| (_)`
+
+error: there is no index, take the first item of a list with `!list_pop`
+  4 |   _ -> { xs[0] }
+    |            ^^^ items have no position
+help: write
+  match !list_pop(xs) {
+    Ok({head, tail}) -> { ... }
+    Error(_) -> { ... }
+  }

@@ -1,11 +1,9 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: error on third line of multiline program
 file: ./test/eyg/parser/error_test.gleam
 test_name: multiline_error_test
 ---
-error: expected an uppercase effect name after `perform` at position 29
-hint: effect names must start with an uppercase letter, e.g. `perform Log`
-
- 3 | perform log
-             ^
+error: the name of an effect starts with a capital letter, call functions without `perform`
+  3 | perform log
+    | ^^^^^^^^^^^ write `perform Log` for the effect or `log` for a function

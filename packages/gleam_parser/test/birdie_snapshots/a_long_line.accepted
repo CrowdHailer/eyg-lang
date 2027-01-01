@@ -1,0 +1,13 @@
+---
+version: 2.0.3
+title: a long line
+file: ./test/eyg/parser/error_test.gleam
+test_name: long_line_test
+---
+error: names are lower case with underscores, a capital letter starts a tag
+  1 | ... part around the mistake is shown" let value = itemCount + 1 let more = "and the rest of it is cu...
+    |                                                   ^^^^^^^^^ write `item_count`
+
+error: there are no operators, call a builtin or function
+  1 | ... part around the mistake is shown" let value = itemCount + 1 let more = "and the rest of it is cu...
+    |                                                   ^^^^^^^^^^^^^ write `!int_add(item_count, 1)`

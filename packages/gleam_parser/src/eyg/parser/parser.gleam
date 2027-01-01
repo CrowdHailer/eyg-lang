@@ -377,6 +377,14 @@ pub fn expression(tokens) {
   after_expression(exp, rest)
 }
 
+/// Where the value of a block starts, after all of its bindings.
+pub fn last_expression(expression: #(ir.Expression(Span), Span)) -> Int {
+  case expression {
+    #(ir.Let(_, _, then), _) -> last_expression(then)
+    #(_, #(start, _)) -> start
+  }
+}
+
 fn after_expression(exp, rest) {
   case rest {
     [#(t.LeftParen, _start), ..rest] -> {

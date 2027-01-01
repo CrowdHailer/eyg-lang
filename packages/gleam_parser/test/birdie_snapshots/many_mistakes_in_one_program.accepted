@@ -1,0 +1,54 @@
+---
+version: 2.0.3
+title: many mistakes in one program
+file: ./test/eyg/parser/error_test.gleam
+test_name: many_mistakes_test
+---
+error: names are lower case with underscores, a capital letter starts a tag
+  2 | let lineTotal = (order) -> {
+    |     ^^^^^^^^^ write `line_total`
+
+error: there is no `if`, `match` chooses by the tag that a comparison returns
+  3 |   if order.count > 10 { order.price * 9 } else { order.price * 10 };
+    |   ^^ write `match`
+help: write
+  match !int_compare(order.count, 10) {
+    Gt(_) -> { ... }
+    | (_) -> { ... }
+  }
+
+error: there are no operators, call a builtin or function
+  3 |   if order.count > 10 { order.price * 9 } else { order.price * 10 };
+    |                         ^^^^^^^^^^^^^^^ write `!int_multiply(order.price, 9)`
+  3 |   if order.count > 10 { order.price * 9 } else { order.price * 10 };
+    |                                                  ^^^^^^^^^^^^^^^^ write `!int_multiply(order.price, 10)`
+
+error: nothing separates bindings, write each `let` on its own line
+  3 |   if order.count > 10 { order.price * 9 } else { order.price * 10 };
+    |                                                                    ^ remove this
+
+error: `match` chooses by the tag of a value, the branches are `Tag(value) -> { ... }`. Take a list apart with `!list_pop`
+  7 |     [] -> None
+    |     ^^ this is a list and not a tag
+help: write
+  match !list_pop(items) {
+    Ok({head: first, tail: rest}) -> { ... }
+    Error(_) -> { ... }
+  }
+
+error: the body of a function or branch is always in braces, `Ok(value) -> { value }`
+  7 |     [] -> None
+    |           ^^^^ write `{ None }`
+  8 |     [first, ..rest] -> Some(first)
+    |                        ^^^^^^^^^^^ write `{ Some(first) }`
+
+error: `match` chooses by the tag of a value, the branches are `Tag(value) -> { ... }`. Compare numbers and text with `!equal`
+ 12 |   match code {
+    |   ----- in this `match`
+ 13 |     "a" -> { {name: "first", ..code} }
+    |     ^^^ this is a value and not a tag
+help: write
+  match !equal(code, "a") {
+    True(_) -> { ... }
+    False(_) -> { ... }
+  }

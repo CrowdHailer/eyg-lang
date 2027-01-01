@@ -1,0 +1,11 @@
+---
+version: 2.0.3
+title: handler for another language
+file: ./test/eyg/parser/error_test.gleam
+test_name: handler_test
+---
+error: `handle` has the name of one effect, and is called with the handler and then a function to run
+  1 | handle work({}) with { Log(m) -> { m } }
+    | ^^^^^^ write the name of the effect after this
+help: write
+  handle Log((message, resume) -> { resume({}) }, (_) -> { ... })

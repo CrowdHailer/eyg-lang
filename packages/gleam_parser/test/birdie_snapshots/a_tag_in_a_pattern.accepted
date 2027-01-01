@@ -1,0 +1,16 @@
+---
+version: 2.0.3
+title: a tag in a pattern
+file: ./test/eyg/parser/error_test.gleam
+test_name: nested_pattern_test
+---
+error: a pattern only gives names to values, look inside of a value in the body
+  2 |   Ok(Some(y)) -> { y }
+    |      ^^^^^^^ give this value a name, it can not be matched here
+help: write
+  Ok(inner) -> {
+    match inner {
+      Some(value) -> { ... }
+      | (_) -> { ... }
+    }
+  }

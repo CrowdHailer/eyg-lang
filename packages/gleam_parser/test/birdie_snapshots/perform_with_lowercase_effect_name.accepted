@@ -1,11 +1,9 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: perform with lowercase effect name
 file: ./test/eyg/parser/error_test.gleam
 test_name: perform_lowercase_test
 ---
-error: expected an uppercase effect name after `perform` at position 8
-hint: effect names must start with an uppercase letter, e.g. `perform Log`
-
- 1 | perform log
-             ^
+error: the name of an effect starts with a capital letter, call functions without `perform`
+  1 | perform log
+    | ^^^^^^^^^^^ write `perform Log` for the effect or `log` for a function

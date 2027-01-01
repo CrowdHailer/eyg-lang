@@ -1,11 +1,9 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: infix plus is not valid EYG syntax
 file: ./test/eyg/parser/error_test.gleam
 test_name: unexpected_plus_test
 ---
-error: unexpected `+` at position 2 — the expression is complete but there are leftover tokens
-hint: EYG uses function calls for operations (e.g. !int_add(a, b)), not infix operators
-
- 1 | 5 + 3
-       ^
+error: there are no operators, call a builtin or function
+  1 | 5 + 3
+    | ^^^^^ write `!int_add(5, 3)`

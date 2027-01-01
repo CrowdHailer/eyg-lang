@@ -1,0 +1,14 @@
+---
+version: 2.0.3
+title: an index
+file: ./test/eyg/parser/error_test.gleam
+test_name: index_test
+---
+error: there is no index, take the first item of a list with `!list_pop`
+  2 | let first = parts[0]
+    |                  ^^^ items have no position
+help: write
+  match !list_pop(parts) {
+    Ok({head, tail}) -> { ... }
+    Error(_) -> { ... }
+  }

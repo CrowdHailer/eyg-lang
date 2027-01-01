@@ -4,8 +4,7 @@ title: unclosed function body
 file: ./test/eyg/parser/error_test.gleam
 test_name: unclosed_function_body_test
 ---
-error: unclosed function body — expected `}` to close the `{` opened at position 7
-hint: a body is any `let` bindings and then one expression, a record as the body needs its own braces `(x) -> { {name: x} }`
-
- 1 | (x) -> { x
-            ^
+error: a bracket is not closed
+  1 | (x) -> { x
+    |        - this is not closed
+    |          ^ write `}` after this

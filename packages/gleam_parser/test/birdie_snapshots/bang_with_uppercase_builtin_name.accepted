@@ -4,8 +4,6 @@ title: bang with uppercase builtin name
 file: ./test/eyg/parser/error_test.gleam
 test_name: builtin_uppercase_name_test
 ---
-error: expected a builtin identifier after `!` at position 1
-hint: `!` starts the name of a builtin, e.g. `!int_add(1, 2)`, effects use `perform Name(value)`
-
- 1 | !IntAdd
-      ^
+error: `!` starts the name of a builtin, effects use `perform Name(value)`
+  1 | !IntAdd
+    | ^^^^^^^ write `perform IntAdd`

@@ -4,8 +4,6 @@ title: trailing tokens after complete expression
 file: ./test/eyg/parser/error_test.gleam
 test_name: trailing_tokens_test
 ---
-error: unexpected `6` at position 2 — the expression is complete but there are leftover tokens
-hint: only the last expression is the result, name the ones before it with `let`
-
- 1 | 5 6
-       ^
+error: a program is `let` bindings followed by one expression
+  1 | 5 6
+    |   ^ this is not expected here
