@@ -2,7 +2,11 @@ import etui/backend
 import etui/buffer as etui_buffer
 import etui/geometry
 import etui/span
+import eyg/cli/helpers
 import eyg/cli/runtime
+import eyg/cli/tui/app
+import eyg/cli/tui/code
+import eyg/cli/tui/settings
 import eyg/cli/tui/state.{State}
 import eyg/cli/tui/view
 import eyg/cli/tui/view/info
@@ -20,17 +24,34 @@ import gleam/result
 import gleam/string
 import loam/execute
 import loam/sandbox
+import loam/system
 import morph/buffer
 import ogre/origin
 
 pub const user = runtime.Context("/project", None)
 
 pub fn init(scope, execution) {
-  state.init(scope, execution, user)
+  app.init(
+    app.Shell,
+    user,
+    app.prepare(settings.defaults()),
+    scope,
+    execution,
+    helpers.config.dirs,
+  )
 }
 
-pub fn update(state, event) {
-  state.update(state, event, user)
+pub fn run(context, source, state) {
+  run_check(context, code.prepare(source), state)
+}
+
+fn run_check(context, check, state) {
+  let assert #(state, None, [effect]) = code.run(context, check, state)
+  use step <- system.then(effect)
+  case step {
+    code.ImportsRead(next) -> run_check(context, next, state)
+    _ -> system.Done(step)
+  }
 }
 
 pub fn with_code(state, code) {
@@ -38,25 +59,29 @@ pub fn with_code(state, code) {
   with_source(state, source)
 }
 
-pub fn with_source(state, source) {
-  State(
-    ..state,
-    buffer: buffer.from_source(source)
-      |> buffer.check(state.inference)
-      |> cache.infer_sync(state.execute_state.cache),
-  )
+pub fn with_source(app: app.App, source) {
+  let shell =
+    State(
+      ..app.shell,
+      buffer: buffer.from_source(source)
+        |> buffer.check(app.shell.inference)
+        |> cache.infer_sync(app.execute_state.cache),
+    )
+  app.App(..app, shell:)
 }
 
-pub fn with_run(state, active, occured) {
-  State(
-    ..state,
-    mode: state.Running(
-      active:,
-      env: builtin.default([]),
-      k: istate.Empty,
-      occured:,
-    ),
-  )
+pub fn with_run(app: app.App, active, occured) {
+  let shell =
+    State(
+      ..app.shell,
+      mode: state.Running(
+        active:,
+        env: builtin.default([]),
+        k: istate.Empty,
+        occured:,
+      ),
+    )
+  app.App(..app, shell:)
 }
 
 pub fn execute_state() {
@@ -73,15 +98,15 @@ pub fn block_from_string(src) {
 }
 
 pub fn key(state, key) {
-  update(state, state.Input(backend.KeyPress(key)))
+  app.update(state, app.Input(backend.KeyPress(key), fn(_) { 0 }))
 }
 
 pub fn paste(state, text) {
-  update(state, state.Input(backend.Paste(text)))
+  app.update(state, app.Input(backend.Paste(text), fn(_) { 0 }))
 }
 
-pub fn status_text(state) {
-  info.status(state)
+pub fn status_text(state: app.App) {
+  info.status(state.shell)
   |> list.flat_map(fn(line: span.Line) { line.spans })
   |> list.map(fn(span) { span.content })
   |> string.concat
@@ -93,14 +118,15 @@ pub fn drain(state, effects, sandbox) {
     [effect, ..rest] -> {
       let assert #(sandbox.Returned(message), sandbox) =
         sandbox.run(effect, sandbox)
-      let #(state, effects) = update(state, state.Task(message))
+      let #(state, effects) = app.update(state, message)
       drain(state, list.append(rest, effects), sandbox)
     }
   }
 }
 
-pub fn screen_text(state, width, height) {
-  view.render(state, geometry.rect_new(0, 0, width, height), []) |> buffer_text
+pub fn screen_text(state: app.App, width, height) {
+  view.render(state.shell, geometry.rect_new(0, 0, width, height), [])
+  |> buffer_text
 }
 
 /// The characters on screen, one trimmed row per line.

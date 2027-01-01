@@ -101,6 +101,7 @@ fn check_loop(
 ) -> system.Effect(#(binding.Poly, binding.Mono, _, _)) {
   case step {
     infer.Done(analysis) ->
+      // TODO would it be simpler to just return analysis, need to think about multiple errors
       system.Done(#(
         infer.poly_type(analysis),
         infer.type_(analysis),

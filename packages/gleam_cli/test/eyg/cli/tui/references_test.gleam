@@ -1,7 +1,7 @@
 import eyg/cli/helpers
+import eyg/cli/tui/app
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/references
-import eyg/cli/tui/state
 import eyg/hub/cache
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
@@ -29,12 +29,12 @@ pub fn inserting_an_import_checks_and_queues_it_test() {
   let assert #(state, [_listing]) = h.key(init(), "q")
   let assert #(state, [_listing]) = h.paste(state, "lib/answer.eyg")
   let assert #(state, [read]) = h.key(state, "enter")
-  let assert Some(_) = state.buffer.analysis
+  let assert Some(_) = state.shell.buffer.analysis
   assert "◌1 · loading lib/answer.eyg" == h.status_text(state)
   let #(state, _) = h.drain(state, [read], project())
   assert "✔  · Integer" == h.status_text(state)
   assert set.contains(
-    state.dependencies,
+    state.shell.dependencies,
     references.Import(#(source.Inline, "lib/answer.eyg")),
   )
 }
@@ -42,13 +42,13 @@ pub fn inserting_an_import_checks_and_queues_it_test() {
 pub fn duplicate_imports_and_navigation_do_not_repeat_io_test() {
   let assert #(state, [read]) =
     h.paste(init(), "[import \"lib/answer.eyg\", import \"lib/answer.eyg\"]")
-  assert 1 == set.size(state.dependencies)
-  let analysis = state.buffer.analysis
+  assert 1 == set.size(state.shell.dependencies)
+  let analysis = state.shell.buffer.analysis
   let assert #(state, []) = h.key(state, "right")
-  assert analysis == state.buffer.analysis
+  assert analysis == state.shell.buffer.analysis
   let assert #(state, []) = h.key(state, "left")
   let #(state, _) = h.drain(state, [read], project())
-  assert [] == buffer.errors(state.buffer)
+  assert [] == buffer.errors(state.shell.buffer)
 }
 
 pub fn missing_imports_change_from_loading_to_errors_test() {
@@ -67,12 +67,12 @@ pub fn nested_imports_resolve_from_the_imported_file_test() {
     |> sandbox.with_file("/project/lib/main.eyg", "import \"answer.eyg\"")
   let assert #(state, [read]) = h.paste(init(), "import \"lib/main.eyg\"")
   let assert #(sandbox.Returned(message), serve) = sandbox.run(read, serve)
-  let assert #(state, [nested]) = h.update(state, state.Task(message))
+  let assert #(state, [nested]) = app.update(state, message)
   assert "◌1 · loading lib/main.eyg" == h.status_text(state)
   let #(state, _) = h.drain(state, [nested], serve)
   assert "✔  · Integer" == h.status_text(state)
   assert set.contains(
-    state.dependencies,
+    state.shell.dependencies,
     references.Import(#(source.Host("/project/lib/main.eyg"), "answer.eyg")),
   )
 }
@@ -124,17 +124,17 @@ pub fn imports_and_releases_load_in_the_same_check_test() {
     )
   let #(state, _) = h.drain(state, [fetch], serve)
   assert "✔  · List(Integer)" == h.status_text(state)
-  assert set.contains(state.dependencies, references.Hub(ir.Version("demo", 1)))
+  assert set.contains(
+    state.shell.dependencies,
+    references.Hub(ir.Version("demo", 1)),
+  )
 }
 
 pub fn a_missing_package_does_not_pull_forever_test() {
   let assert #(state, [_pull]) = h.paste(init(), "@missing")
   assert "◌1 · loading @missing" == h.status_text(state)
   let assert #(state, []) =
-    h.update(
-      state,
-      state.Task(state.CacheUpdated(cache.PullPackagesCompleted(Ok([])))),
-    )
+    app.update(state, app.CacheUpdated(cache.PullPackagesCompleted(Ok([]))))
   assert "!1 · missing reference @missing" == h.status_text(state)
 }
 
@@ -142,13 +142,10 @@ pub fn a_new_release_dependency_discovered_in_a_file_is_queued_test() {
   let serve = project() |> sandbox.with_file("/project/main.eyg", "@missing")
   let assert #(state, [read]) = h.paste(init(), "import \"main.eyg\"")
   let assert #(sandbox.Returned(message), _) = sandbox.run(read, serve)
-  let assert #(state, [_pull]) = h.update(state, state.Task(message))
+  let assert #(state, [_pull]) = app.update(state, message)
   assert "◌1 · loading main.eyg" == h.status_text(state)
   let assert #(state, []) =
-    h.update(
-      state,
-      state.Task(state.CacheUpdated(cache.PullPackagesCompleted(Ok([])))),
-    )
+    app.update(state, app.CacheUpdated(cache.PullPackagesCompleted(Ok([]))))
   assert "!1 · missing reference main.eyg" == h.status_text(state)
 }
 

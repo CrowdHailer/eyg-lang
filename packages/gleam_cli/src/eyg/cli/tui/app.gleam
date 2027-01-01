@@ -6,9 +6,11 @@ import eyg/cli/internal/providers
 import eyg/cli/internal/roles
 import eyg/cli/runtime
 import eyg/cli/tui/agent
+import eyg/cli/tui/code
 import eyg/cli/tui/connect
 import eyg/cli/tui/settings
 import eyg/cli/tui/state
+import eyg/hub/cache
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -24,6 +26,7 @@ pub type App {
   App(
     screen: Screen,
     runtime_context: runtime.Context,
+    execute_state: execute.State,
     agent: Agent,
     dirs: os.Directories,
     shell: state.State,
@@ -40,11 +43,7 @@ pub type Dialog {
 }
 
 pub type Agent {
-  Waiting(
-    reason: String,
-    eyg_state: execute.State,
-    preferences: settings.Settings,
-  )
+  Waiting(reason: String, preferences: settings.Settings)
   Active(agent.Agent)
 }
 
@@ -57,6 +56,7 @@ pub type Event {
   Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
   RoleLoaded(Int, Result(Option(roles.Role), String))
+  CacheUpdated(cache.ActionCompleted)
   ShellTask(state.Message)
   AgentTask(agent.Message)
 }
@@ -85,6 +85,7 @@ pub fn init(
     App(
       screen:,
       runtime_context:,
+      execute_state: execution,
       agent:,
       dirs:,
       shell: state.init(scope, execution, runtime_context),
@@ -100,6 +101,32 @@ pub fn init(
 }
 
 pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
+  let #(next, effects) = transition(app, event)
+  // Check a new tool call, or one waiting for the hub when a response arrives.
+  let ready = case event, app.agent {
+    CacheUpdated(_), _ -> True
+    _, Active(agent.Agent(checking: Some(_), ..)) -> False
+    _, _ -> True
+  }
+  let #(next, tasks) = case next.agent {
+    Active(
+      agent.Agent(performing: Some(ref), checking: Some(check), ..) as current,
+    )
+      if ready
+    -> {
+      let #(execution, checking, steps) =
+        code.run(next.runtime_context, check, next.execute_state)
+      let agent = Active(agent.Agent(..current, checking:))
+      let tasks = map(steps, fn(step) { AgentTask(agent.Ran(ref, step)) })
+      #(App(..next, agent:, execute_state: execution), tasks)
+    }
+    _ -> #(next, [])
+  }
+  let #(execute_state, loads) = execute.flush(next.execute_state, CacheUpdated)
+  #(App(..next, execute_state:), list.flatten([loads, tasks, effects]))
+}
+
+fn transition(app: App, event: Event) {
   case event, app.commands, app.screen {
     Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
     RoleLoaded(ref, result), Some(Picker("Loading role", _)), _
@@ -149,12 +176,17 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
       }
     }
     Models(..), _, _ -> #(app, [])
+    CacheUpdated(completed), _, _ -> {
+      let cache = execute.apply(app.execute_state.cache, completed)
+      let execute_state = execute.State(..app.execute_state, cache:)
+      shell(App(..app, execute_state:), state.CacheChanged)
+    }
     ShellTask(message), _, _ -> shell(app, state.Task(message))
     AgentTask(message), _, _ ->
       case app.agent {
         Active(chatting) -> {
-          let #(chatting, effects) =
-            agent.update(chatting, message, app.runtime_context)
+          let context = #(app.runtime_context, app.execute_state.origin)
+          let #(chatting, effects) = agent.update(chatting, message, context)
           #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
         }
         _ -> #(app, [])
@@ -344,12 +376,8 @@ fn select(app: App, menu, value) {
     }
     _, "Role", name if name != "" -> {
       let ref = app.discovery + 1
-      let execution = case app.agent {
-        Active(current) -> current.eyg_state
-        Waiting(eyg_state:, ..) -> eyg_state
-      }
       let task =
-        roles.load(roles.directory(app.dirs), name, execution)
+        roles.load(roles.directory(app.dirs), name, app.execute_state)
         |> system.map(RoleLoaded(ref, _))
       #(picker(App(..app, discovery: ref), "Loading role", []), [task])
     }
@@ -401,7 +429,8 @@ fn select(app: App, menu, value) {
 fn chat(app: App, key) {
   case app.agent {
     Active(chatting) -> {
-      let #(chatting, effects) = agent.key(chatting, key, app.runtime_context)
+      let context = #(app.runtime_context, app.execute_state.origin)
+      let #(chatting, effects) = agent.key(chatting, key, context)
       #(App(..app, agent: Active(chatting)), map(effects, AgentTask))
     }
     _ -> #(app, [])
@@ -409,18 +438,21 @@ fn chat(app: App, key) {
 }
 
 fn shell(app: App, event) {
-  let #(shell, effects) = state.update(app.shell, event, app.runtime_context)
-  #(App(..app, shell:, quit: shell.quit), map(effects, ShellTask))
+  let #(shell, execute_state, effects) =
+    state.update(app.shell, event, app.runtime_context, app.execute_state)
+  #(
+    App(..app, shell:, execute_state:, quit: shell.quit),
+    map(effects, ShellTask),
+  )
 }
 
 fn map(effects, wrap) {
   list.map(effects, system.map(_, wrap))
 }
 
-pub fn prepare(state, preferences) {
+pub fn prepare(preferences) {
   Waiting(
     "Choose a provider with /provider or add one with /connect.",
-    state,
     preferences,
   )
 }
@@ -459,8 +491,8 @@ fn provider_error(app: App, reason) {
 fn select_provider(app: App, name) {
   case providers.load(providers.directory(app.dirs), name), app.agent {
     Error(reason), _ -> provider_error(app, reason)
-    Ok(llm), Waiting(eyg_state:, preferences:, ..) -> {
-      let current = agent.new(eyg_state, preferences, name, llm)
+    Ok(llm), Waiting(preferences:, ..) -> {
+      let current = agent.new(preferences, name, llm)
       App(..app, screen: Chat, agent: Active(current))
     }
     Ok(llm), Active(current) -> {

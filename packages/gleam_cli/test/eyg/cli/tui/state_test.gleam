@@ -1,6 +1,6 @@
-import etui/backend
 import eyg/analysis/type_/isomorphic as t
 import eyg/cli/shell
+import eyg/cli/tui/app
 import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
@@ -28,24 +28,24 @@ pub fn shell_break_with_a_recursive_closure_in_scope_test() {
     |> sandbox.run(sandbox.sandbox())
   let assert #(state, []) =
     h.init(scope, execution) |> h.paste("let result = test(deps) deps")
-  assert [] == buffer.errors(state.buffer)
+  assert [] == buffer.errors(state.shell.buffer)
   let assert #(state, []) = h.key(state, "enter")
-  let assert [history.Entry(outcome:, ..)] = state.history
+  let assert [history.Entry(outcome:, ..)] = state.shell.history
   assert history.Success(Some(value.Integer(5))) == outcome
   let assert #(state, []) = h.paste(state, "result")
-  assert Ok(t.List(t.Integer)) == buffer.target_type(state.buffer)
+  assert Ok(t.List(t.Integer)) == buffer.target_type(state.shell.buffer)
 }
 
 pub fn exit_in_program_stops_run_test() {
   let #(state, effects) =
     h.init([], h.execute_state())
     |> h.with_code("let x = perform Sleep(200) let x = perform Exit(9) 10")
-    |> h.update(state.Input(backend.KeyPress("enter")))
+    |> h.key("enter")
   let assert [system.Wait(200, _resume)] = effects
-  let message = state.Task(state.EffectHandled(state.counter - 1, value.unit()))
-  let #(state, effects) = h.update(state, message)
+  let message = state.EffectHandled(state.shell.counter - 1, value.unit())
+  let #(state, effects) = app.update(state, app.ShellTask(message))
   assert [] == effects
-  let assert [history.Entry(outcome, effects:, buffer: _)] = state.history
+  let assert [history.Entry(outcome, effects:, buffer: _)] = state.shell.history
   assert [#("Sleep", #(value.Integer(200), value.unit()))] == effects
   assert history.Aborted("Exited with status 9") == outcome
 }
@@ -54,12 +54,11 @@ pub fn cancel_program_test() {
   let #(state, effects) =
     h.init([], h.execute_state())
     |> h.with_code("let x = perform Sleep(200) 10")
-    |> h.update(state.Input(backend.KeyPress("enter")))
+    |> h.key("enter")
   let assert [system.Wait(200, _resume)] = effects
-  let message = state.Input(backend.KeyPress("esc"))
-  let #(state, effects) = h.update(state, message)
+  let #(state, effects) = h.key(state, "esc")
   assert [] == effects
-  let assert [history.Entry(outcome, effects:, buffer: _)] = state.history
+  let assert [history.Entry(outcome, effects:, buffer: _)] = state.shell.history
   assert [] == effects
   assert history.Aborted("Cancelled") == outcome
 }
@@ -73,14 +72,14 @@ pub fn cancel_standard_in_returns_error_to_program_test() {
         Error(reason) -> { reason }
       }",
     )
-    |> h.update(state.Input(backend.KeyPress("enter")))
+    |> h.key("enter")
   assert [] == effects
-  let assert state.FreeInput(_, state.ReplyStandardIn(..)) = state.mode
+  let assert state.FreeInput(_, state.ReplyStandardIn(..)) = state.shell.mode
 
   let #(state, effects) = h.key(state, "esc")
   assert [] == effects
-  assert state.Navigating == state.mode
-  let assert [history.Entry(outcome:, effects:, ..)] = state.history
+  assert state.Navigating == state.shell.mode
+  let assert [history.Entry(outcome:, effects:, ..)] = state.shell.history
   assert history.Success(Some(value.String("Cancelled"))) == outcome
   assert [
       #("StandardIn", #(value.unit(), value.error(value.String("Cancelled")))),
@@ -91,10 +90,11 @@ pub fn cancel_standard_in_returns_error_to_program_test() {
 pub fn edits_are_checked_before_returning_to_the_view_test() {
   let initial = h.init([], h.execute_state())
   let assert #(edited, []) = h.paste(initial, "42")
-  assert Ok(t.Integer) == buffer.target_type(edited.buffer)
+  assert Ok(t.Integer) == buffer.target_type(edited.shell.buffer)
   let assert #(undone, []) = h.key(edited, "z")
-  let assert Some(_) = undone.buffer.analysis
-  assert buffer.source(initial.buffer) == buffer.source(undone.buffer)
+  let assert Some(_) = undone.shell.buffer.analysis
+  assert buffer.source(initial.shell.buffer)
+    == buffer.source(undone.shell.buffer)
   let assert #(redone, []) = h.key(undone, "Z")
-  assert Ok(t.Integer) == buffer.target_type(redone.buffer)
+  assert Ok(t.Integer) == buffer.target_type(redone.shell.buffer)
 }

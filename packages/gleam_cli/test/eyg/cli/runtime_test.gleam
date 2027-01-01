@@ -1,6 +1,7 @@
 import eyg/cli/helpers
 import eyg/cli/runtime
 import eyg/cli/tui/code
+import eyg/cli/tui/helpers as h
 import eyg/interpreter/evaluation
 import gleam/list
 import gleam/option.{None, Some}
@@ -12,8 +13,8 @@ import touch_grass/role
 import touch_grass/source
 
 fn run(context, source, state, sandbox) {
-  let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run(context, source, state)
+  let assert #(sandbox.Returned(code.Returned(result:)), _) =
+    h.run(context, source, state)
     |> sandbox.run(sandbox)
   result
 }

@@ -17,10 +17,10 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
-import loam/execute
 import loam/system
 import midas/effect
 import morph/terminal/textarea
+import ogre/origin
 import overlay/agent
 import overlay/chat
 import overlay/llm/chat as llm_chat
@@ -53,7 +53,7 @@ pub type Agent {
     ticks: Int,
     // Shown after the conversation until the next message, such as that the agent was stopped.
     notice: Option(String),
-    eyg_state: execute.State,
+    checking: Option(code.Check),
     // Action refs for the current batch, and output retained across batches.
     log_keys: Dict(Int, terminal.LogKey),
     logs: Dict(terminal.LogKey, List(String)),
@@ -82,7 +82,6 @@ pub type Message {
 const tick = 100
 
 pub fn new(
-  eyg_state: execute.State,
   settings: settings.Settings,
   provider_name: String,
   llm: provider.Llm,
@@ -109,7 +108,7 @@ pub fn new(
     streamed: None,
     ticks: 0,
     notice: None,
-    eyg_state:,
+    checking: None,
     log_keys: dict.new(),
     logs: dict.new(),
     draft: textarea.new(),
@@ -131,7 +130,7 @@ pub fn scroll_by(agent: Agent, lines: Int, limit: Int) -> Agent {
 pub fn key(
   agent: Agent,
   key: String,
-  context: runtime.Context,
+  context: #(runtime.Context, origin.Origin),
 ) -> #(Agent, List(system.Effect(Message))) {
   let Agent(chat:, counter:, draft:, ..) = agent
   case key {
@@ -185,7 +184,7 @@ pub fn paste(agent: Agent, text: String) -> Agent {
 pub fn update(
   agent: Agent,
   message: Message,
-  context: runtime.Context,
+  context: #(runtime.Context, origin.Origin),
 ) -> #(Agent, List(system.Effect(Message))) {
   let Agent(chat:, counter:, performing:, ticks:, streamed:, ..) = agent
   case message {
@@ -288,9 +287,11 @@ pub fn update(
         })
       #(Agent(..agent, logs:), [system.map(next, Ran(ref, _))])
     }
-    Ran(ref:, step: code.Returned(result:, state: eyg_state))
-      if performing == Some(ref)
-    -> {
+    Ran(ref:, step: code.ImportsRead(check)) if performing == Some(ref) -> #(
+      Agent(..agent, checking: Some(check)),
+      [],
+    )
+    Ran(ref:, step: code.Returned(result:)) if performing == Some(ref) -> {
       let text = case result {
         Ok(text) | Error(text) -> text
       }
@@ -299,7 +300,7 @@ pub fn update(
         Ok(_) -> []
       }
       chat.from_evaluation(chat, ref, text, counter)
-      |> replied(Agent(..agent, failures:, eyg_state:), context)
+      |> replied(Agent(..agent, failures:), context)
     }
     // Ignore late replies and continuations after the agent was stopped.
     Thought(..) | Ran(..) -> #(agent, [])
@@ -335,13 +336,16 @@ fn next(agent: Agent, context) -> #(Agent, List(system.Effect(Message))) {
       case action {
         agent.CompleteAfter(ref:, thread:) ->
           prepare(agent, ref, thread, context)
-        agent.ProcessToolCall(ref:, source:, ..) ->
-          start(
-            Agent(..agent, idle: None),
-            ref,
-            code.run(context, source, agent.eyg_state)
-              |> system.map(Ran(ref, _)),
-          )
+        agent.ProcessToolCall(ref:, source:, ..) -> #(
+          Agent(
+            ..agent,
+            idle: None,
+            performing: Some(ref),
+            ticks: 0,
+            checking: Some(code.prepare(source)),
+          ),
+          [wait(ref)],
+        )
       }
     }
     _ -> #(agent, [])
@@ -369,7 +373,8 @@ fn send_chat(agent: Agent, ref, recent, context) {
   }
   let messages =
     provider.replay_messages(messages, agent.settings.replay_thinking)
-  let prompt = system_prompt(context, agent.eyg_state.origin)
+  let #(runtime_context, origin) = context
+  let prompt = system_prompt(runtime_context, origin)
   let req =
     provider.stream_completion_request(
       agent.chat.llm,
@@ -494,6 +499,7 @@ fn stop(agent: Agent, reason) {
       ..agent,
       chat: chat.abort(agent.chat),
       queue: [],
+      checking: None,
       log_keys: dict.new(),
       failures: [],
       idle: None,
@@ -507,12 +513,6 @@ fn stop(agent: Agent, reason) {
 }
 
 pub fn clear(current: Agent) {
-  let fresh =
-    new(
-      current.eyg_state,
-      current.settings,
-      current.provider_name,
-      current.chat.llm,
-    )
+  let fresh = new(current.settings, current.provider_name, current.chat.llm)
   Agent(..fresh, counter: current.counter)
 }

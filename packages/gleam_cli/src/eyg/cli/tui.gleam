@@ -53,7 +53,7 @@ pub fn execute(
     app.init(
       initial_screen,
       runtime.Context(cwd, None),
-      app.prepare(state, preferences),
+      app.prepare(preferences),
       scope,
       state,
       config.dirs,

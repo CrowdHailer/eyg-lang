@@ -60,22 +60,28 @@ pub fn start_code(context: Context, code: String, eyg_state: execute.State) {
   }
 }
 
-pub fn start_source(source, context, eyg_state) {
-  let policy = policy(context)
-  let infer_context =
-    infer.pure()
-    |> infer.with_effects(interface.types(policy.interfaces(policy)))
+pub fn start_source(source, context: Context, eyg_state) {
   use #(_, _, errors, _) <- system.map(check.check_from(
     source,
     context.cwd,
-    infer_context,
+    inference(context),
     eyg_state,
   ))
+  start_checked(source, context, errors)
+}
+
+// TODO this should be removed when everything uses the same reference loading
+pub fn inference(context) {
+  infer.pure() |> infer.with_effects(interface.types(interfaces(context)))
+}
+
+// TODO remove when standard approach exists for starting
+pub fn start_checked(source, context: Context, errors) {
   case errors {
     [] -> {
       block.execute(source, [])
       |> evaluation.await
-      |> policy.apply_policy(policy, context.cwd)
+      |> policy.apply_policy(policy(context), context.cwd)
       |> Ok
     }
     [first, ..] -> Error(check.render_error(first))

@@ -12,8 +12,11 @@ import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
+import eyg/hub/cache
 import eyg/interpreter/evaluation
 import eyg/interpreter/value
+import eyg/ir/dag_json
+import eyg/ir/tree as ir
 import gleam/bit_array
 import gleam/dict
 import gleam/http/request
@@ -28,6 +31,7 @@ import loam/system
 import morph/buffer
 import morph/repl/history
 import morph/terminal/textarea
+import multiformats/cid/v1
 import overlay/agent as overlay_agent
 import overlay/chat
 import overlay/llm/chat as llm_chat
@@ -73,13 +77,13 @@ fn with_limits(limits) {
     settings.Settings(..settings.defaults(), limits: dict.from_list(limits))
   let llm =
     provider.Llm(provider.Mistral(mistral.Config("misty_secret")), "le-chonk")
-  let agent = agent.new(eyg_state, config, "work", llm)
+  let agent = agent.new(config, "work", llm)
   app.init(
     app.Chat,
     context,
     app.Active(agent),
     [],
-    h.execute_state(),
+    eyg_state,
     helpers.config.dirs,
   )
 }
@@ -193,7 +197,7 @@ fn start(screen, dirs) {
   app.init(
     screen,
     runtime.Context("/project", None),
-    app.prepare(helpers.state(), settings.defaults()),
+    app.prepare(settings.defaults()),
     [],
     h.execute_state(),
     dirs,
@@ -363,12 +367,11 @@ fn choose_role(app, name, sandbox) {
   app
 }
 
-fn write_as_agent(app, sandbox) {
-  let current = chatting(app)
+fn write_as_agent(app: app.App, sandbox) {
   let write =
     "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
-  let assert #(sandbox.Returned(code.Returned(result:, ..)), _) =
-    code.run(app.runtime_context, write, current.eyg_state)
+  let assert #(sandbox.Returned(code.Returned(result:)), _) =
+    h.run(app.runtime_context, write, app.execute_state)
     |> sandbox.run(sandbox)
   result
 }
@@ -465,6 +468,9 @@ pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() 
       "\"ok: \"",
     )
   let app = choose_role(start(app.Shell, dirs), "prefix", sandbox)
+  let assert #(sandbox.Returned(code.Wrote("ok: hi", _)), _) =
+    h.run(app.runtime_context, "perform StandardOut(\"hi\")", app.execute_state)
+    |> sandbox.run(sandbox)
   let assert #(app, []) =
     input(app, backend.Paste("perform StandardOut(\"hi\")"))
   let assert #(app, [read]) = keys(app, ["enter"])
@@ -532,6 +538,75 @@ pub fn chat_starts_as_user_and_changes_roles_without_changing_the_conversation_t
   assert !string.contains(body, "Active role: reader")
 }
 
+fn request_tool(app, code) {
+  let #(app, _) = keys(app, ["h", "i", "enter"])
+  let assert Some(ref) = chatting(app).performing
+  let call = overlay_agent.run_code("call1", code)
+  let reply = llm_chat.Completion("", "", [call])
+  app.update(app, app.AgentTask(agent.Thought(ref, Ok(reply))))
+}
+
+fn module_reply(fetch, module) {
+  let assert Ok(body) = bit_array.to_string(dag_json.to_block(module))
+  respond(fetch, 200, body)
+}
+
+pub fn agent_waits_for_shell_fetch_and_uses_the_checked_import_test() {
+  let module = ir.integer(42)
+  let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))
+  let #(app, _) = keys(new(), ["/", "s", "h", "enter"])
+  let assert #(app, [fetch]) = input(app, backend.Paste(reference))
+  let #(app, _) = keys(app, ["/", "c", "h", "enter"])
+  let assert #(app, [read, _tick]) = request_tool(app, "import \"answer.eyg\"")
+  let sandbox = sandbox.with_file(sandbox.sandbox(), "/answer.eyg", reference)
+  let assert #(sandbox.Returned(read), _) = sandbox.run(read, sandbox)
+  // The importer joins the existing fetch. It must not read the file again.
+  let assert #(app, []) = app.update(app, read)
+  let assert #(app, [run]) = app.update(app, module_reply(fetch, module))
+  assert buffer.errors(app.shell.buffer) == []
+  let assert system.Done(app.AgentTask(agent.Ran(_, code.Returned(result)))) =
+    run
+  assert result == Ok("42")
+}
+
+pub fn shell_reuses_agent_module_and_late_tool_reply_keeps_newer_fetch_test() {
+  let first = ir.integer(1)
+  let second = ir.integer(2)
+  let a = helpers.cid_from_tree(first)
+  let b = helpers.cid_from_tree(second)
+  let reference = "#" <> v1.to_string(a)
+  let assert #(app, [fetch, _tick]) = request_tool(new(), reference)
+  let assert #(app, [system.Done(reply)]) =
+    app.update(app, module_reply(fetch, first))
+  let #(app, _) = keys(app, ["/", "s", "h", "enter"])
+  let draft = "[" <> reference <> ", #" <> v1.to_string(b) <> "]"
+  let assert #(app, [fetch]) = input(app, backend.Paste(draft))
+  let assert #(app, []) = app.update(app, module_reply(fetch, second))
+  let #(app, _) = app.update(app, reply)
+  assert buffer.errors(app.shell.buffer) == []
+  assert dict.has_key(app.execute_state.cache.modules, a)
+  assert dict.has_key(app.execute_state.cache.modules, b)
+}
+
+pub fn cancelled_agent_lookup_still_populates_the_shared_cache_test() {
+  let module = ir.integer(9)
+  let cid = helpers.cid_from_tree(module)
+  let assert #(app, [fetch, _tick]) =
+    request_tool(new(), "#" <> v1.to_string(cid))
+  let assert #(app, []) = keys(app, ["esc"])
+  let assert #(app, []) = app.update(app, module_reply(fetch, module))
+  assert chatting(app).performing == None
+  assert dict.has_key(app.execute_state.cache.modules, cid)
+}
+
+pub fn missing_agent_package_returns_an_error_without_repeated_pulls_test() {
+  let assert #(app, [system.Fetch(..), _tick]) = request_tool(new(), "@missing")
+  let assert #(_, [system.Done(app.AgentTask(agent.Ran(_, step)))]) =
+    app.update(app, app.CacheUpdated(cache.PullPackagesCompleted(Ok([]))))
+  let assert code.Returned(Error(reason)) = step
+  assert string.contains(reason, "missing")
+}
+
 pub fn agent_displays_output_after_the_policy_transforms_it_test() {
   let #(app, effects) = keys(new(), ["h", "i", "enter"])
   let assert [_completion, _tick] = effects
@@ -567,10 +642,8 @@ pub fn agent_displays_output_after_the_policy_transforms_it_test() {
   // The agent is given the value, the result follows the call it is for.
   let assert #(sandbox.Returned(message), _) =
     sandbox.run(rest, sandbox.sandbox())
-  let assert app.AgentTask(agent.Ran(
-    step: code.Returned(result: Ok("3"), ..),
-    ..,
-  )) = message
+  let assert app.AgentTask(agent.Ran(step: code.Returned(result: Ok("3")), ..)) =
+    message
   let #(app, effects) = app.update(app, message)
   let assert [_completion, _tick] = effects
   let assert Some(ref) = chatting(app).performing
@@ -851,7 +924,7 @@ fn tool_result(app, effect, id, tokens, result) {
     <> "\",\"function\":{\"name\":\"run\",\"arguments\":\"{\\\"code\\\":\\\"123\\\"}\"}}]}}]}\n"
   let assert #(app, [_, _]) = finish_stream(app, effect, call <> tokens)
   let assert Some(ref) = chatting(app).performing
-  let done = code.Returned(Ok(result), chatting(app).eyg_state)
+  let done = code.Returned(Ok(result))
   app.update(app, app.AgentTask(agent.Ran(ref, done)))
 }
 
@@ -894,18 +967,18 @@ pub fn a_follow_up_is_sent_after_the_reply_test() {
 fn run_code(source) {
   let #(context, state) = context()
   let assert #(sandbox.Returned(step), _) =
-    code.run(context, source, state)
+    h.run(context, source, state)
     |> sandbox.run(sandbox.sandbox())
   step
 }
 
 pub fn agent_has_no_implicit_context_test() {
-  let assert code.Returned(result: Error(reason), ..) = run_code("context")
+  let assert code.Returned(result: Error(reason)) = run_code("context")
   assert string.contains(reason, "missing variable 'context'")
 }
 
 pub fn agent_respects_a_mocked_file_write_test() {
-  let assert code.Returned(result: Ok(text), ..) =
+  let assert code.Returned(result: Ok(text)) =
     run_code(
       "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})",
     )
@@ -913,13 +986,13 @@ pub fn agent_respects_a_mocked_file_write_test() {
 }
 
 pub fn the_code_has_no_standard_input_test() {
-  let assert code.Returned(result: Ok(text), ..) =
+  let assert code.Returned(result: Ok(text)) =
     run_code("perform StandardIn({})")
   assert string.contains(text, "There is no standard input")
 }
 
 pub fn exiting_ends_the_code_not_the_tui_test() {
-  let assert code.Returned(result: Error("Exited with status 3"), ..) =
+  let assert code.Returned(result: Error("Exited with status 3")) =
     run_code("let _ = perform Exit(3)\n1")
 }
 

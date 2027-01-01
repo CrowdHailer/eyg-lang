@@ -49,7 +49,7 @@ pub type State {
     scope: istate.Scope(source.Location),
     inference: infer.Context,
     history: List(history.Entry(source.Location)),
-    execute_state: execute.State,
+    loading: set.Set(ir.Reference),
     message: Option(String),
     counter: Int,
     imports: dict.Dict(references.FileKey, references.File),
@@ -107,6 +107,7 @@ pub type Event {
   Input(backend.InputEvent)
   Task(Message)
   ContextChanged
+  CacheChanged
 }
 
 pub type Message {
@@ -116,7 +117,6 @@ pub type Message {
     policy.Action(source.Location, harness.Effect),
   )
   EffectHandled(task_id: Int, value: istate.Value(source.Location))
-  CacheUpdated(cache.ActionCompleted)
   DirectoryListed(directory: String, entries: List(files.Entry))
   ImportRead(
     task_id: Int,
@@ -176,7 +176,7 @@ pub fn init(
     scope:,
     inference:,
     history: [],
-    execute_state:,
+    loading: set.new(),
     message: None,
     counter: 0,
     imports: dict.new(),
@@ -205,29 +205,35 @@ pub fn update(
   state: State,
   event: Event,
   context: runtime.Context,
-) -> #(State, List(system.Effect(Message))) {
-  let #(next, effects) = transition(state, event, context)
+  execution: execute.State,
+) -> #(State, execute.State, List(system.Effect(Message))) {
+  let #(next, effects) = transition(state, event, #(context, execution))
   let next = case next.scope == state.scope && event != ContextChanged {
     True -> next
     False -> State(..next, inference: repl_context(next.scope, context))
   }
   let retry = case event {
     Input(_) -> True
-    Task(_) | ContextChanged -> False
+    Task(_) | ContextChanged | CacheChanged -> False
   }
-  let #(next, reads) = case next.buffer.analysis {
-    Some(_) -> #(next, [])
-    None -> check_buffer(next, retry)
+  case next.buffer.analysis {
+    Some(_) -> #(next, execution, effects)
+    None -> {
+      let #(next, execution, reads) = check_buffer(next, execution, retry)
+      #(next, execution, list.append(effects, reads))
+    }
   }
-  let #(execute_state, loads) = execute.flush(next.execute_state, CacheUpdated)
-  #(State(..next, execute_state:), list.flatten([effects, loads, reads]))
 }
 
-fn transition(state: State, event: Event, context) {
+fn transition(
+  state: State,
+  event: Event,
+  context: #(runtime.Context, execute.State),
+) {
   // A message stays until the next input from the user.
   let state = case event {
     Input(_) -> State(..state, message: None)
-    Task(_) | ContextChanged -> state
+    Task(_) | ContextChanged | CacheChanged -> state
   }
   case state.mode, event {
     _, ContextChanged -> #(
@@ -235,7 +241,7 @@ fn transition(state: State, event: Event, context) {
       [],
     )
     _, Input(backend.KeyPress("ctrl+q")) -> #(State(..state, quit: True), [])
-    _, Task(CacheUpdated(completed)) -> cache_updated(state, completed)
+    _, CacheChanged -> cache_updated(state, context.1.cache)
     _, Task(ImportRead(id, key, result)) ->
       case dict.get(state.imports, key) {
         Ok(references.Reading(current)) if current == id -> {
@@ -324,7 +330,7 @@ fn transition(state: State, event: Event, context) {
           [],
         )
         combobox.Selected(name) ->
-          case cache.package(state.execute_state.cache, name) {
+          case cache.package(context.1.cache, name) {
             Ok(cache.Entry(version:, module:, ..)) -> #(
               State(
                 ..state,
@@ -361,7 +367,7 @@ fn input_key_pressed(
   input: input.InputState,
   kind: InputKind,
   key: String,
-  context: runtime.Context,
+  context: #(runtime.Context, execute.State),
 ) -> #(State, _) {
   case key, kind {
     "esc", ReplyStandardIn(env:, k:, occured:) -> {
@@ -381,7 +387,7 @@ fn submit_input(
   state: State,
   value: String,
   kind: InputKind,
-  context: runtime.Context,
+  context: #(runtime.Context, execute.State),
 ) -> #(State, List(_)) {
   case kind {
     EnterText(rebuild) -> #(
@@ -415,7 +421,7 @@ fn submit_input(
 fn command_key_press(
   state: State,
   key: String,
-  context: runtime.Context,
+  context: #(runtime.Context, execute.State),
 ) -> #(State, List(system.Effect(Message))) {
   case key {
     "esc" -> #(state, [])
@@ -436,8 +442,13 @@ fn command_key_press(
 }
 
 // Keys that edit and navigate code the same way in every terminal interface.
-fn bound(state: State, key: String, context) {
-  case terminal.binding(key, effect_types(context), packages(state)) {
+fn bound(
+  state: State,
+  key: String,
+  context: #(runtime.Context, execute.State),
+) {
+  let #(runtime, execution) = context
+  case terminal.binding(key, effect_types(runtime), packages(execution.cache)) {
     Ok(terminal.Move(name, move)) -> navigate(state, name, move)
     Ok(terminal.Edit(operation)) -> edit(state, operation)
     Error(Nil) -> #(
@@ -562,12 +573,12 @@ fn loop(
   ),
   state: State,
   occured: List(history.EffectRecord(source.Location)),
-  context: runtime.Context,
+  context: #(runtime.Context, execute.State),
 ) -> #(State, List(system.Effect(Message))) {
   let return =
     references.static_loop(
       return,
-      state.execute_state.cache,
+      context.1.cache,
       state.import_values,
       block.resume,
     )
@@ -584,7 +595,7 @@ fn loop(
           |> finish_run(state.scope, occured, state)
       }
     Error(#(break.UnhandledEffect(label, lift), meta, env, k)) ->
-      case runtime.decide(context, label, lift, meta, state.execute_state) {
+      case runtime.decide(context.0, label, lift, meta, context.1) {
         system.Done(action) ->
           decided(action, label, lift, meta, env, k, state, occured, context)
         pending -> {
@@ -661,18 +672,18 @@ fn import_file(state: State, rebuild, path) {
   }
 }
 
-fn packages(state: State) {
-  state.execute_state.cache.packages
+fn packages(cache: cache.Cache(_)) {
+  cache.packages
   |> dict.to_list
   |> list.map(fn(entry) { #(entry.0, entry.1.version) })
   |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }
 
-fn check_buffer(state: State, retry) {
+fn check_buffer(state: State, execution: execute.State, retry) {
   let #(buffer, tracked) =
     buffer.check(state.buffer, state.inference)
     |> references.check(
-      state.execute_state.cache,
+      execution.cache,
       state.imports,
       state.counter,
       state.dependencies,
@@ -683,37 +694,37 @@ fn check_buffer(state: State, retry) {
       let #(key, id) = read
       references.read(key) |> system.map(ImportRead(id, key, _))
     })
+  let assert Some(analysis) = buffer.analysis
+  let loading =
+    infer.missing_references(analysis)
+    |> list.filter(references.loading(tracked.files, tracked.cache, _))
+    |> set.from_list
   #(
     State(
       ..state,
       buffer:,
-      execute_state: execute.State(..state.execute_state, cache: tracked.cache),
+      loading:,
       imports: tracked.files,
       import_values: dict.merge(state.import_values, tracked.values),
       counter: tracked.counter,
       dependencies: tracked.dependencies,
     ),
+    execute.State(..execution, cache: tracked.cache),
     reads,
   )
 }
 
 pub fn reference_loading(state: State, reference) {
-  references.loading(state.imports, state.execute_state.cache, reference)
+  set.contains(state.loading, reference)
 }
 
-fn cache_updated(state: State, completed) {
-  let cache = execute.apply(state.execute_state.cache, completed)
-  let state =
-    State(
-      ..state,
-      execute_state: execute.State(..state.execute_state, cache:),
-      buffer: buffer.invalidate(state.buffer),
-    )
+fn cache_updated(state: State, cache) {
+  let state = State(..state, buffer: buffer.invalidate(state.buffer))
 
   case state.mode {
     PickRelease(box, rebuild) -> {
       let items =
-        list.map(packages(state), fn(entry) {
+        list.map(packages(cache), fn(entry) {
           #(entry.0, int.to_string(entry.1))
         })
       #(

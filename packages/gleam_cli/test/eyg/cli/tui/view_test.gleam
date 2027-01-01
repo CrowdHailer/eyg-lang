@@ -36,11 +36,11 @@ pub fn inserted_module_before_loading_test() {
   let assert #(state, []) = h.key(state, "tab")
   let #(state, effects) = h.key(state, "enter")
   let assert [system.Fetch(_, _)] = effects
-  assert state.Navigating == state.mode
+  assert state.Navigating == state.shell.mode
   assert Error(cache.Requested)
     == cache.get_module(state.execute_state.cache, cid)
 
-  view.render(state, screen(), [])
+  view.render(state.shell, screen(), [])
   |> buffer_coloured_text
   |> birdie.snap("inserted_module_before_loading_test")
 }
@@ -50,7 +50,7 @@ pub fn multiple_error_test() {
     h.init([], h.execute_state())
     |> h.with_code("let foo = todo let bar = unknown let baz = {}.foo")
     |> h.key(" ")
-  let buffer = view.render(state, screen(), [])
+  let buffer = view.render(state.shell, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("multiple_error_test")
 }
@@ -65,7 +65,7 @@ pub fn in_progress_effects_test() {
     )
     |> h.key(" ")
 
-  let buffer = view.render(state, screen(), [])
+  let buffer = view.render(state.shell, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("in_progress_effects_test")
 }
@@ -91,7 +91,7 @@ perform Sleep(200)",
     )
     |> h.key(" ")
 
-  let buffer = view.render(state, screen(), [])
+  let buffer = view.render(state.shell, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("standard_out_and_error_are_shown_when_running_test")
 }
@@ -101,7 +101,7 @@ pub fn shows_required_types_in_vacant_position_test() {
     h.init([], h.execute_state())
     |> h.with_code("!int_add(2, todo)")
     |> h.key(" ")
-  let buffer = view.render(state, screen(), [])
+  let buffer = view.render(state.shell, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("shows_required_types_in_vacant_position_test")
 }
@@ -112,7 +112,7 @@ pub fn variable_selection_uses_resolved_types_test() {
     |> h.with_code("(x) -> { !int_add(x, todo) }")
     |> h.key(" ")
   let #(state, _) = h.key(state, "v")
-  let buffer = view.render(state, screen(), [])
+  let buffer = view.render(state.shell, screen(), [])
   buffer_coloured_text(buffer)
   |> birdie.snap("variable_selection_uses_resolved_types_test")
 }
