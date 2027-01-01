@@ -148,6 +148,7 @@ jobs:
         otp: ["28.4"]
         bun: ["1.3.13",]
         package: [
+          "evals",
           "gleam_analysis",
           "gleam_cli",
           "gleam_compiler",
@@ -155,6 +156,7 @@ jobs:
           "gleam_interpreter",
           "gleam_ir",
           "gleam_parser",
+          "gleam_sdk",
           "gleam_x",
           "intelligence",
           "loam",
@@ -197,6 +199,13 @@ jobs:
         run: |
           packages/gleam_cli/bin/compile
           packages/gleam_cli/dist/eyg script entry.eyg
+      - name: Test the Python SDK and evals with the CLI from source
+        if: matrix.package == 'gleam_cli'
+        run: |
+          export PATH="$PWD/packages/gleam_cli/dist:$PATH"
+          (cd packages/python_sdk && PYTHONPATH=src python3 -m unittest discover tests)
+          python3 packages/evals/oracle.py
+          (cd packages/evals/python && python3 -m unittest test_evals)
   test-eyg-latest:
     runs-on: ubuntu-latest
     steps:

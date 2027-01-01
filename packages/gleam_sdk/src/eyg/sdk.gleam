@@ -66,7 +66,7 @@ pub type Session {
   )
 }
 
-/// Enough for about ten seconds of work.
+/// Enough for about half a minute of work.
 pub const default_fuel = 50_000_000
 
 /// A session for the directory with access to every effect.

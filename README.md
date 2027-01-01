@@ -43,14 +43,17 @@ A sensible reason could be to create a runtime with a unique set of effects, i.e
 Another reason could be to imagine your own syntax, or even visual editor, and reuse the EYG interpreter and packages.
 
 - [spec](./spec) A JSON spec of all evaluation rules. Compiler and interpreter implementations should use this as their test suite.
+- [evals](./packages/evals/) Measures how well language models write EYG, and the prompts that are compared. (Unpublished)
 - [gleam_analysis](./packages/gleam_analysis/) Type inference for expressions, effects and scope variables in EYG programs.
 - [gleam_cli](./packages/gleam_cli/) The CLI for running EYG programs and interacting with the EYG hub.
 - [gleam_hub](./packages/gleam_hub/) Schemas, encoders and decoders for the EYG Hub API. (Unpublished)
 - [gleam_ir](./packages/gleam_ir/) Data structures for the EYG IR. This is the original implementation of EYG.
 - [gleam_interpreter](./packages/gleam_interpreter/) A Gleam interpreter for EYG targeting JavaScript. Runs in the browser and on the server.
 - [gleam_parser](./packages/gleam_parser/) Parser for a curly braces syntax for EYG IR.
+- [gleam_sdk](./packages/gleam_sdk/) Parse, check and run EYG programs and agents from a Gleam program. (Unpublished)
 - [hub](./packages/hub/) Backend application for [eyg.run](https://eyg.run). Stores modules, packages and signatories.
 - [morph](./packages/morph/) Higher level AST and transformation functions for structural edits. (Unpublished)
+- [python_sdk](./packages/python_sdk/) Check and run EYG programs from Python, it talks to `eyg rpc`. (Unpublished)
 - [touch_grass](./packages/touch_grass/) Common effect definitions (types, decoders and encoders) for your Eat Your Greens (EYG) runtime.
 - [untethered](./packages/untethered/) Location independent datastructures to immutably record decisions. Foundation of EYG hub package signing. (Unpublished)
 - [vscode-eyg](./packages/vscode-eyg/) VS Code extension and canonical TextMate grammar, also used by the web guides.
@@ -63,6 +66,7 @@ The source for packages maintained as a standard library i.e. `standard` and `js
 The [`aok`](./eyg_packages/aok/) package provides assertions, ordered computer-effect
 expectations, and test runners.
 The [`overlay`](./eyg_packages/overlay/) package contains policy and skills helpers for overlay agents.
+The [`sdk`](./eyg_packages/sdk/) package has tools for EYG programs that write, check and run other EYG programs.
 Other packages in this collection are for demo purposes i.e. `catfact`
 
 ### Previous experiments
