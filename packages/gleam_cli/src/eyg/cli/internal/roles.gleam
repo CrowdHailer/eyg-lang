@@ -1,11 +1,14 @@
 //// The CLI runs as the user (None) unless a named role has been adopted.
 
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/analysis/type_/binding/error
 import eyg/cli/check
 import eyg/cli/internal/config
+import eyg/hub/cache
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
+import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -22,6 +25,10 @@ import touch_grass/source
 
 pub type Role =
   role.Role(computer.Effect, source.Location)
+
+pub type LoadError {
+  LoadError(message: String, pending: Option(ir.Reference))
+}
 
 pub fn name(role: Option(Role)) -> String {
   case role {
@@ -50,12 +57,21 @@ pub fn load(
   name: String,
   state: execute.State,
 ) -> system.Effect(Result(Option(Role), String)) {
+  try_load(directory, name, state) |> report_error
+}
+
+/// Keep missing references available to the TUI while it has fetches in flight.
+pub fn try_load(
+  directory: String,
+  name: String,
+  state: execute.State,
+) -> system.Effect(Result(Option(Role), LoadError)) {
   case name {
     "user" -> system.Done(Ok(None))
     _ -> {
-      use names <- system.try(list(directory))
+      use names <- system.try(result.map_error(list(directory), invalid))
       case list.contains(names, name) {
-        False -> system.Done(Error("Choose a role from " <> directory))
+        False -> system.Done(Error(invalid("Choose a role from " <> directory)))
         True -> {
           let file = path.join(directory, name <> ".eyg")
           let rules = computer.policy_spec()
@@ -67,22 +83,36 @@ pub fn load(
   }
 }
 
+fn invalid(reason) {
+  LoadError(reason, None)
+}
+
+fn report_error(load) {
+  use loaded <- system.map(load)
+  result.map_error(loaded, fn(error: LoadError) { error.message })
+}
+
 // TODO this moves to touch_grass but without depending on a specific filesystem implementation.
 pub fn load_policy(file: String, cwd: String, state: execute.State) {
   let rules = computer.policy_spec()
-  use value <- load_file(file, cwd, state, policy.type_(rules))
-  use gates <- result.map(policy.decode_policy(rules, value))
-  role.Role(file, role.Cyan, gates)
+  let decode = fn(value) {
+    use gates <- result.map(policy.decode_policy(rules, value))
+    role.Role(file, role.Cyan, gates)
+  }
+  load_file(file, cwd, state, policy.type_(rules), decode) |> report_error
 }
 
 fn load_file(file, cwd, state, expected, decode) {
   use result <- system.map(evaluate(file, cwd, state, expected))
   result
   |> result.try(fn(value) {
-    decode(value) |> result.map_error(simple_debug.describe)
+    use reason <- result.map_error(decode(value))
+    invalid(simple_debug.describe(reason))
   })
   |> result.map(Some)
-  |> result.map_error(fn(reason) { file <> ": " <> reason })
+  |> result.map_error(fn(error) {
+    LoadError(..error, message: file <> ": " <> error.message)
+  })
 }
 
 // Imports are relative to the role file. Both checking and evaluation are pure:
@@ -91,10 +121,12 @@ fn load_file(file, cwd, state, expected, decode) {
 fn evaluate(file, directory, state, expected) {
   use file <- system.try(
     file_system.resolve_path(Some(directory), file)
-    |> result.replace_error("invalid file path"),
+    |> result.replace_error(invalid("invalid file path")),
   )
-  use code <- system.try(fs.read_utf8(file))
-  use node <- system.try(source.parse(code, source.Host(file)))
+  use code <- system.try(result.map_error(fs.read_utf8(file), invalid))
+  use node <- system.try(
+    source.parse(code, source.Host(file)) |> result.map_error(invalid),
+  )
   let context = infer.pure() |> infer.with_expected_type(expected)
   use #(_, _, errors, _) <- system.then(check.check_from(
     node,
@@ -103,7 +135,13 @@ fn evaluate(file, directory, state, expected) {
     state,
   ))
   case errors {
-    [first, ..] -> system.Done(Error(check.render_error(first)))
+    [first, ..] -> {
+      let pending =
+        error.missing_references(errors)
+        |> list.find(cache.reference_in_progress(state.cache, _))
+        |> option.from_result
+      system.Done(Error(LoadError(check.render_error(first), pending)))
+    }
     [] -> {
       let work =
         expression.execute(node, [])
@@ -113,7 +151,9 @@ fn evaluate(file, directory, state, expected) {
       case outcome {
         Ok(value) -> Ok(value)
         Error(#(reason, location, _, stack)) ->
-          Error(execute.render_error(reason, location, stack, directory))
+          execute.render_error(reason, location, stack, directory)
+          |> invalid
+          |> Error
       }
     }
   }

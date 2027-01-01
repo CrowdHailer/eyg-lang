@@ -551,6 +551,32 @@ fn module_reply(fetch, module) {
   respond(fetch, 200, body)
 }
 
+pub fn role_selection_waits_for_the_shells_pending_module_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let module = ir.integer(3)
+  let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))
+  let assert Ok(_) =
+    simplifile.write(
+      path.join(roles.directory(dirs), "joined.eyg"),
+      "let _ = " <> reference <> "
+       let p = import \"shared/policy.eyg\"
+       {colour: Green({}), policy: p.deny_all}",
+    )
+  let assert #(app, [fetch]) = h.paste(start(app.Shell, dirs), reference)
+  let app = choose_role(app, "joined", sandbox)
+  assert roles.name(app.runtime_context.role) == "user"
+  let reply = module_reply(fetch, module)
+  let assert #(cancelled, []) = keys(app, ["esc"])
+  let assert #(cancelled, []) = app.update(cancelled, reply)
+  assert roles.name(cancelled.runtime_context.role) == "user"
+
+  let assert #(app, [load]) = app.update(app, reply)
+  let assert #(sandbox.Returned(loaded), _) = sandbox.run(load, sandbox)
+  let assert #(app, []) = app.update(app, loaded)
+  assert roles.name(app.runtime_context.role) == "joined"
+  assert app.commands == None
+}
+
 pub fn agent_waits_for_shell_fetch_and_uses_the_checked_import_test() {
   let module = ir.integer(42)
   let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))

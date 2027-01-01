@@ -11,6 +11,7 @@ import eyg/cli/tui/connect
 import eyg/cli/tui/settings
 import eyg/cli/tui/state
 import eyg/hub/cache
+import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -31,6 +32,7 @@ pub type App {
     dirs: os.Directories,
     shell: state.State,
     commands: Option(Dialog),
+    pending_role: Option(#(String, ir.Reference)),
     make_default: Bool,
     discovery: Int,
     quit: Bool,
@@ -55,7 +57,7 @@ pub type Screen {
 pub type Event {
   Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
-  RoleLoaded(Int, Result(Option(roles.Role), String))
+  RoleLoaded(Int, String, Result(Option(roles.Role), roles.LoadError))
   CacheUpdated(cache.ActionCompleted)
   ShellTask(state.Message)
   AgentTask(agent.Message)
@@ -90,6 +92,7 @@ pub fn init(
       dirs:,
       shell: state.init(scope, execution, runtime_context),
       commands: None,
+      pending_role: None,
       make_default: False,
       discovery: 0,
       quit: False,
@@ -129,13 +132,16 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
 fn transition(app: App, event: Event) {
   case event, app.commands, app.screen {
     Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
-    RoleLoaded(ref, result), Some(Picker("Loading role", _)), _
+    RoleLoaded(ref, name, result), Some(Picker("Loading role", _)), _
       if ref == app.discovery
     -> {
-      let app = App(..app, commands: None)
       case result {
-        Error(reason) -> role_error(app, reason)
+        Error(roles.LoadError(_, Some(dependency))) ->
+          resume_role(App(..app, pending_role: Some(#(name, dependency))))
+        Error(roles.LoadError(reason, None)) ->
+          role_error(App(..app, commands: None), reason)
         Ok(role) -> {
+          let app = App(..app, commands: None)
           let runtime_context = runtime.Context(..app.runtime_context, role:)
           let agent = case app.agent {
             Active(current) -> Active(agent.Agent(..current, notice: None))
@@ -147,7 +153,7 @@ fn transition(app: App, event: Event) {
     }
     RoleLoaded(..), _, _ -> #(app, [])
     Input(backend.KeyPress("esc"), ..), Some(Picker("Loading role", _)), _ -> #(
-      App(..app, commands: None),
+      App(..app, commands: None, pending_role: None),
       [],
     )
     Input(_, ..), Some(Picker("Loading role", _)), _ -> #(app, [])
@@ -179,7 +185,10 @@ fn transition(app: App, event: Event) {
     CacheUpdated(completed), _, _ -> {
       let cache = execute.apply(app.execute_state.cache, completed)
       let execute_state = execute.State(..app.execute_state, cache:)
-      shell(App(..app, execute_state:), state.CacheChanged)
+      let #(app, effects) =
+        shell(App(..app, execute_state:), state.CacheChanged)
+      let #(app, more) = resume_role(app)
+      #(app, list.append(effects, more))
     }
     ShellTask(message), _, _ -> shell(app, state.Task(message))
     AgentTask(message), _, _ ->
@@ -335,6 +344,18 @@ fn picker(app: App, title, items) {
   )
 }
 
+// The shared fetch may finish before or after the role check reports it.
+fn resume_role(app: App) {
+  case app.pending_role {
+    Some(#(name, dependency)) ->
+      case cache.reference_in_progress(app.execute_state.cache, dependency) {
+        True -> #(app, [])
+        False -> select(App(..app, pending_role: None), "Role", name)
+      }
+    None -> #(app, [])
+  }
+}
+
 fn role_error(app: App, reason) {
   case app.screen {
     Shell -> #(
@@ -377,8 +398,8 @@ fn select(app: App, menu, value) {
     _, "Role", name if name != "" -> {
       let ref = app.discovery + 1
       let task =
-        roles.load(roles.directory(app.dirs), name, app.execute_state)
-        |> system.map(RoleLoaded(ref, _))
+        roles.try_load(roles.directory(app.dirs), name, app.execute_state)
+        |> system.map(RoleLoaded(ref, name, _))
       #(picker(App(..app, discovery: ref), "Loading role", []), [task])
     }
     Active(current), "Commands", "model"
