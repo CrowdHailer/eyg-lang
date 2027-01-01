@@ -1,11 +1,11 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: unexpected character backtick
 file: ./test/eyg/parser/error_test.gleam
 test_name: unexpected_character_test
 ---
 error: invalid character '`' at position 1
-hint: remove or replace this character — EYG does not use it
+hint: text is written with double quotes, `"hello"`
 
  1 |  `x
       ^

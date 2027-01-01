@@ -547,7 +547,7 @@ fn do_record(rest, start, acc) {
 
           Ok(#(build_record(acc, #(ir.Empty, span)), rest))
         }
-        _ -> Error(UnexpectedToken(token, start))
+        _ -> Error(UnexpectedToken(token, next))
       }
     }
     t.DotDot if acc == [] -> Error(UnexpectedToken(token, kstart))
@@ -561,7 +561,7 @@ fn do_record(rest, start, acc) {
       })
       Ok(#(build_overwrite(acc, value), rest))
     }
-    _ -> Error(UnexpectedToken(token, start))
+    _ -> Error(UnexpectedToken(token, kstart))
   }
 }
 

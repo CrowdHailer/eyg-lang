@@ -1,8 +1,8 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: unexpected end after let equals
 file: ./test/eyg/parser/error_test.gleam
 test_name: unexpected_end_test
 ---
 error: unexpected end of input
-hint: program must end with valid expression
+hint: close every `(`, `{` and `[`, and end with an expression after the last `let`

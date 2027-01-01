@@ -1,11 +1,11 @@
 ---
-version: 1.5.5
+version: 2.0.3
 title: bang with uppercase builtin name
 file: ./test/eyg/parser/error_test.gleam
 test_name: builtin_uppercase_name_test
 ---
 error: expected a builtin identifier after `!` at position 1
-hint: builtins use lowercase names, e.g. `!int_add`
+hint: `!` starts the name of a builtin, e.g. `!int_add(1, 2)`, effects use `perform Name(value)`
 
  1 | !IntAdd
       ^
