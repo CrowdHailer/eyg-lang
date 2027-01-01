@@ -1,0 +1,112 @@
+// Get completions from Ollama, running locally or on ollama.com.
+//
+// Messages are kept as encoded JSON. They are only sent again, never read.
+
+let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+let {encode: e, decode: d, parse, parse_bytes} = import "../json/index.eyg"
+
+let local = (model) -> {
+  {scheme: HTTP({}), host: "localhost", port: Some(11434), headers: [], model}
+}
+let cloud = (key, model) -> {
+  let headers = [{key: "authorization", value: !string_append("Bearer ", key)}]
+  {scheme: HTTPS({}), host: "ollama.com", port: None({}), headers, model}
+}
+
+let message = (role, fields) -> { e.object([e.field("role", e.string(role)), ..fields]) }
+let system = (text) -> { message("system", [e.field("content", e.string(text))]) }
+let user = (text) -> { message("user", [e.field("content", e.string(text))]) }
+// The result of a call to a tool.
+let result = (name, text) -> {
+  message("tool", [e.field("tool_name", e.string(name)), e.field("content", e.string(text))])
+}
+
+// The tool of the coding agent, it has one argument called code.
+let run_tool = e.object([
+  e.field("type", e.string("function")),
+  e.field("function", e.object([
+    e.field("name", e.string("run")),
+    e.field("description", e.string("Execute EYG source directly and return the final value or error.")),
+    e.field("parameters", e.object([
+      e.field("type", e.string("object")),
+      e.field("required", e.array([e.string("code")])),
+      e.field("properties", e.object([
+        e.field("code", e.object([
+          e.field("type", e.string("string")),
+          e.field("description", e.string("Raw EYG source only, e.g. !int_add(2, 3)."))
+        ]))
+      ]))
+    ]))
+  ]))
+])
+
+// A decoder aborts when a field is missing.
+let optional = (decoder, default) -> {
+  (fields) -> {
+    handle Abort((_reason, _resume) -> { default }, (_) -> { decoder(fields) })
+  }
+}
+
+let call_decoder = d.object(d.field("function", d.object((fields) -> {
+  let name = d.field("name", d.string, fields)
+  let code = optional(d.field("arguments", d.object(d.field("code", d.string))), "")(fields)
+  {name, code}
+})))
+
+let reply_decoder = d.object(d.field("message", d.object((fields) -> {
+  let content = optional(d.field("content", d.string), "")(fields)
+  let calls = optional(d.field("tool_calls", d.list(call_decoder)), [])(fields)
+  {content, calls}
+})))
+
+let encode_call = ({name, code}) -> {
+  e.object([e.field("function", e.object([
+    e.field("name", e.string(name)),
+    e.field("arguments", e.object([e.field("code", e.string(code))]))
+  ]))])
+}
+
+let parse_reply = (body) -> {
+  match parse_bytes(body, reply_decoder) {
+    Error(reason) -> { Error(reason) }
+    Ok({content, calls}) -> {
+      let message = message("assistant", [
+        e.field("content", e.string(content)),
+        e.field("tool_calls", e.array(list.map(calls, encode_call)))
+      ])
+      Ok({content, calls, message})
+    }
+  }
+}
+
+// The next message, `Ok({content, calls, message})`.
+// Each call is `{name, code}` and `message` is added to the messages to continue.
+let complete = ({scheme, host, port, headers, model}, messages) -> {
+  let body = e.object([
+    e.field("model", e.string(model)),
+    e.field("messages", e.array(messages)),
+    e.field("tools", e.array([run_tool])),
+    e.field("stream", e.boolean(False({})))
+  ])
+  let response = perform Fetch({
+    method: POST({}),
+    scheme,
+    host,
+    port,
+    path: "/api/chat",
+    query: None({}),
+    headers: [{key: "content-type", value: "application/json"}, ..headers],
+    body: !string_to_binary(body)
+  })
+  match response {
+    Error(reason) -> { Error(reason) }
+    Ok({status, body}) -> {
+      match !equal(status, 200) {
+        True(_) -> { parse_reply(body) }
+        False(_) -> { Error(!string_append("status ", !int_to_string(status))) }
+      }
+    }
+  }
+}
+
+{local, cloud, system, user, result, complete}

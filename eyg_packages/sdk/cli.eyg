@@ -1,0 +1,51 @@
+// Check and run programs with the `eyg` command.
+//
+// Every function returns `Ok(output)` when the command succeeds and `Error(output)` when it
+// does not. The output is text, `run` only has output that the program writes.
+
+let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+
+// `directory` is where the command runs, the imports and files of a program are relative to it.
+let command = {program: "eyg", directory: ".", environment: []}
+
+let drop_newline = (text) -> {
+  let {head, tail} = !string_split(text, "\n")
+  match !list_pop(list.reverse([head, ..tail])) {
+    Error(_) -> { text }
+    Ok({head: last, tail}) -> {
+      match !equal(last, "") {
+        True(_) -> { string.join(list.reverse(tail), "\n") }
+        False(_) -> { text }
+      }
+    }
+  }
+}
+
+let execute = ({program, directory, environment}, arguments) -> {
+  match perform Exec({program, arguments, directory, environment}) {
+    Ok({exit, output}) -> {
+      let output = drop_newline(output)
+      match !equal(exit, 0) {
+        True(_) -> { Ok(output) }
+        False(_) -> { Error(output) }
+      }
+    }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+// The type of a program.
+let check = (command, code) -> { execute(command, ["check", "-c", code]) }
+
+// The value of a program without effects, as it is printed.
+let evaluate = (command, code) -> { execute(command, ["eval", "-c", code]) }
+
+// Run a program with access to the computer.
+let run = (command, code) -> { execute(command, ["run", "-c", code]) }
+
+// Run a program with the effects allowed by a policy file.
+let run_with_policy = (command, policy, code) -> {
+  execute(command, ["run", "--policy", policy, "-c", code])
+}
+
+{command, check, evaluate, run, run_with_policy}

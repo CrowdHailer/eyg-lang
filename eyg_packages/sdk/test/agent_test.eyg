@@ -1,0 +1,96 @@
+let {assert, expect} = import "../../aok/source/index.eyg"
+let {list, string} = @standard
+let llm = import "../llm.eyg"
+let agent = import "../agent.eyg"
+let {encode: e} = import "../../json/index.eyg"
+
+let reply = (fields) -> {
+  Ok({status: 200, headers: [], body: !string_to_binary(e.object([e.field("message", e.object(fields))]))})
+}
+let says = (text) -> { reply([e.field("content", e.string(text))]) }
+let runs = (code) -> {
+  let arguments = e.object([e.field("code", e.string(code))])
+  let function = e.object([e.field("name", e.string("run")), e.field("arguments", arguments)])
+  reply([
+    e.field("content", e.string("")),
+    e.field("tool_calls", e.array([e.object([e.field("function", function)])]))
+  ])
+}
+
+let config = llm.local("test")
+let text = (binary) -> { assert.ok(!string_from_binary(binary)) }
+let contains = (body, part) -> { assert.ok(!string_split_once(text(body), part)) }
+
+[
+  {name: "sdk complete sends the messages and the tool", test: (_) -> {
+    let returned = expect.run((_) -> { llm.complete(config, [llm.system("be brief"), llm.user("hi")]) }, [
+      expect.fetch(({method, scheme, host, port, path, query, headers, body}) -> {
+        let _ = assert.equal({
+          method: POST({}), scheme: HTTP({}), host: "localhost", port: Some(11434), path: "/api/chat", query: None({}),
+          headers: [{key: "content-type", value: "application/json"}]
+        }, {method, scheme, host, port, path, query, headers})
+        let _ = contains(body, "\"messages\":[{\"role\":\"system\",\"content\":\"be brief\"},{\"role\":\"user\",\"content\":\"hi\"}]")
+        let _ = contains(body, "\"name\":\"run\"")
+        says("hello")
+      })
+    ])
+    let {content, calls} = assert.ok(returned)
+    let _ = assert.equal_string("hello", content)
+    let _ = assert.equal([], calls)
+    {}
+  }},
+  {name: "sdk complete uses the key for the cloud", test: (_) -> {
+    let _ = expect.run((_) -> { llm.complete(llm.cloud("secret", "test"), []) }, [
+      expect.fetch(({host, scheme, headers}) -> {
+        let _ = assert.equal({host: "ollama.com", scheme: HTTPS({})}, {host, scheme})
+        let _ = assert.equal([
+          {key: "content-type", value: "application/json"},
+          {key: "authorization", value: "Bearer secret"}
+        ], headers)
+        says("hello")
+      })
+    ])
+    {}
+  }},
+  {name: "sdk complete returns errors", test: (_) -> {
+    let fails = (response) -> {
+      let returned = expect.run((_) -> { llm.complete(config, []) }, [expect.fetch((_) -> { response })])
+      match returned {
+        Error(reason) -> { reason }
+        Ok(_) -> { !never(perform Abort("expected an error")) }
+      }
+    }
+    let _ = assert.equal_string("offline", fails(Error("offline")))
+    let _ = assert.equal_string("status 429", fails(Ok({status: 429, headers: [], body: !string_to_binary("")})))
+    let _ = fails(Ok({status: 200, headers: [], body: !string_to_binary("[]")}))
+    {}
+  }},
+  {name: "sdk agent runs code until it replies", test: (_) -> {
+    let execute = (code) -> { string.concat(["ran ", code]) }
+    let returned = expect.run((_) -> { agent.work({llm: config, system: "s", limit: 3}, "add", execute) }, [
+      expect.fetch((_) -> { runs("!int_add(1, 2)") }),
+      expect.fetch(({body}) -> {
+        let _ = contains(body, "\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"run\",\"arguments\":{\"code\":\"!int_add(1, 2)\"}}}]")
+        let _ = contains(body, "{\"role\":\"tool\",\"tool_name\":\"run\",\"content\":\"ran !int_add(1, 2)\"}")
+        says("3")
+      })
+    ])
+    let _ = assert.equal({answer: Ok("3"), codes: ["!int_add(1, 2)"]}, returned)
+    {}
+  }},
+  {name: "sdk agent stops at the limit", test: (_) -> {
+    let returned = expect.run((_) -> { agent.work({llm: config, system: "s", limit: 2}, "add", (code) -> { code }) }, [
+      expect.fetch((_) -> { runs("1") }),
+      expect.fetch((_) -> { runs("2") })
+    ])
+    let _ = assert.equal({answer: Error("reached the limit of replies"), codes: ["1", "2"]}, returned)
+    {}
+  }},
+  {name: "sdk agent stops when the provider fails", test: (_) -> {
+    let returned = expect.run((_) -> { agent.work({llm: config, system: "s", limit: 2}, "add", (code) -> { code }) }, [
+      expect.fetch((_) -> { Error("offline") })
+    ])
+    let _ = assert.equal({answer: Error("offline"), codes: []}, returned)
+    {}
+  }}
+]

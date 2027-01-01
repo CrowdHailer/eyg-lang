@@ -1,0 +1,3 @@
+// The policy for running code that is not trusted. It can only write to standard out and
+// standard error, tell the time and wait.
+import "../overlay/policy.eyg".deny_all

@@ -1,0 +1,35 @@
+// A coding agent that works until it replies without running code.
+
+let {list} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+let llm = import "./llm.eyg"
+
+// `execute` is given the code of each call and returns the text shown to the model.
+// Returns `{answer, codes}` with the last reply and all the code that the agent ran.
+// The answer is an error when the provider fails or after `limit` replies.
+let work = ({llm: config, system, limit}, prompt, execute) -> {
+  let loop = !fix((loop, messages, codes, left) -> {
+    let stop = (answer) -> { {answer, codes: list.reverse(codes)} }
+    match !equal(left, 0) {
+      True(_) -> { stop(Error("reached the limit of replies")) }
+      False(_) -> {
+        match llm.complete(config, messages) {
+          Error(reason) -> { stop(Error(reason)) }
+          Ok({content, calls, message}) -> {
+            match !list_pop(calls) {
+              Error(_) -> { stop(Ok(content)) }
+              Ok(_) -> {
+                let results = list.map(calls, ({name, code}) -> { llm.result(name, execute(code)) })
+                let messages = list.append(messages, [message, ..results])
+                let codes = list.move(list.map(calls, ({code}) -> { code }), codes)
+                loop(messages, codes, !int_subtract(left, 1))
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  loop([llm.system(system), llm.user(prompt)], [], limit)
+}
+
+{work}

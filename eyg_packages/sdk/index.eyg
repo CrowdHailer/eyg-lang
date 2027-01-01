@@ -1,0 +1,6 @@
+{
+  source: import "./source.eyg",
+  cli: import "./cli.eyg",
+  llm: import "./llm.eyg",
+  agent: import "./agent.eyg"
+}

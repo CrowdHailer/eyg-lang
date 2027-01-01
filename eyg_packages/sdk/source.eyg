@@ -1,0 +1,58 @@
+// Build programs as text.
+//
+// EYG has no eval, a program that runs other code writes a new program around the code and
+// gives it to the `eyg` command. Bindings keep the code apart from the text around it.
+
+let {list, string} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+
+let escapes = [
+  {from: "\\", to: "\\\\"},
+  {from: "\"", to: "\\\""},
+  {from: "\n", to: "\\n"},
+  {from: "\t", to: "\\t"},
+  {from: "\r", to: "\\r"}
+]
+
+// Text as a string literal.
+let quote = (text) -> {
+  let escaped = !list_fold(escapes, text, ({from, to}, text) -> { !string_replace(text, from, to) })
+  string.concat(["\"", escaped, "\""])
+}
+
+// The code as a function, nothing in it runs until the function is called.
+// The code is on its own lines so that it can end with a comment.
+let thunk = (code) -> { string.concat(["(_) -> {\n", code, "\n}"]) }
+
+// A program from a list of `{name, code}` and the code of its result.
+let program = (bindings, result) -> {
+  let lines = list.map(bindings, ({name, code}) -> { string.concat(["let ", name, " = ", code]) })
+  string.join(list.append(lines, [result]), "\n")
+}
+
+// A binding for each piece of code that is given, as a thunk.
+let given = (name, code) -> { {name, code: thunk(code)} }
+
+// True if the program works something out.
+// A program with only literals, records, lists and tags has its value written in it.
+let computes = (code) -> {
+  match perform EYGParse(code) {
+    Error(reason) -> { Error(reason) }
+    Ok(nodes) -> {
+      let works = (node) -> {
+        match node {
+          Lambda(_) -> { True({}) }
+          Builtin(_) -> { True({}) }
+          Perform(_) -> { True({}) }
+          Reference(_) -> { True({}) }
+          | (_) -> { False({}) }
+        }
+      }
+      match list.find(works, nodes) {
+        Ok(_) -> { Ok(True({})) }
+        Error(_) -> { Ok(False({})) }
+      }
+    }
+  }
+}
+
+{quote, thunk, program, given, computes}

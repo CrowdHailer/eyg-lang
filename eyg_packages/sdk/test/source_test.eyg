@@ -1,0 +1,39 @@
+let {assert} = import "../../aok/source/index.eyg"
+let source = import "../source.eyg"
+
+[
+  {name: "sdk quote escapes text", test: (_) -> {
+    let _ = assert.equal_string("\"a \\\"b\\\" \\\\n\\n\\t\\r\"", source.quote("a \"b\" \\n\n\t\r"))
+    {}
+  }},
+  {name: "sdk quoted text parses to the same text", test: (_) -> {
+    let text = "say \"hi\" \\ back\n\tslash \\n"
+    let _ = assert.equal(Ok([String(text)]), perform EYGParse(source.quote(text)))
+    {}
+  }},
+  {name: "sdk program binds each piece of code", test: (_) -> {
+    let code = source.program(
+      [source.given("a", "1 // one"), {name: "b", code: "2"}],
+      "!int_add(a({}), b)"
+    )
+    let expected = "let a = (_) -> {\n1 // one\n}\nlet b = 2\n!int_add(a({}), b)"
+    let _ = assert.equal_string(expected, code)
+    let _ = assert.ok(perform EYGParse(code))
+    {}
+  }},
+  {name: "sdk a program of literals computes nothing", test: (_) -> {
+    let _ = assert.equal(Ok(False({})), source.computes("let a = [Ok(1)] {a, b: \"\"}"))
+    let _ = assert.equal(Ok(True({})), source.computes("[!int_add(1, 1)]"))
+    let _ = assert.equal(Ok(True({})), source.computes("(x) -> { x }"))
+    let _ = assert.equal(Ok(True({})), source.computes("perform Now({})"))
+    let _ = assert.equal(Ok(True({})), source.computes("@standard"))
+    {}
+  }},
+  {name: "sdk computes returns why code does not parse", test: (_) -> {
+    let _ = match source.computes("let") {
+      Error(_) -> { {} }
+      Ok(_) -> { !never(perform Abort("expected an error")) }
+    }
+    {}
+  }}
+]
