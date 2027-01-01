@@ -13,11 +13,9 @@ import eyg/cli/share
 import eyg/cli/shell
 import eyg/cli/signatory
 import eyg/cli/tui
-import eyg/cli/tui/app
 import eyg/cli/version
 import gleam/javascript/promise
 import gleam/javascript/promisex
-import gleam/option.{None}
 import gleam/result
 import loam/system
 
@@ -68,8 +66,7 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
     args.Help | args.Version | args.InvalidArguments(_) ->
       panic as "handled above"
     args.Shell(input) -> shell.execute(input, config) |> system.run()
-    args.Tui(input, role) -> tui.execute(app.Shell, input, role, config)
-    args.Chat(role) -> tui.execute(app.Chat, None, role, config)
+    args.Tui(screen, input, role) -> tui.execute(screen, input, role, config)
     args.Run(input:) -> run.execute(input, config) |> system.run()
     args.Script(input:, arguments:) ->
       script.execute(input, arguments, config) |> system.run()

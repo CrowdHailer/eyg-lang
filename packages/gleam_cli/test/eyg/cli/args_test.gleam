@@ -1,4 +1,5 @@
 import eyg/cli/args
+import eyg/cli/tui/app
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -82,14 +83,16 @@ pub fn script_code_with_args_test() {
 }
 
 pub fn initial_tui_and_chat_role_test() {
-  assert args.parse(["tui"]) == args.Tui(None, "user")
-  assert args.parse(["chat"]) == args.Chat("user")
-  assert args.parse(["chat", "--role", "reader"]) == args.Chat("reader")
-  assert args.parse(["tui", "--role", "reader"]) == args.Tui(None, "reader")
+  assert args.parse(["tui"]) == args.Tui(app.Shell, None, "user")
+  assert args.parse(["chat"]) == args.Tui(app.Chat, None, "user")
+  assert args.parse(["chat", "--role", "reader"])
+    == args.Tui(app.Chat, None, "reader")
+  assert args.parse(["tui", "--role", "reader"])
+    == args.Tui(app.Shell, None, "reader")
   assert args.parse(["tui", "--role", "reader", "entry.eyg"])
-    == args.Tui(Some(source.File("entry.eyg")), "reader")
+    == args.Tui(app.Shell, Some(source.File("entry.eyg")), "reader")
   assert args.parse(["tui", "--role", "reader", "-c", "{}"])
-    == args.Tui(Some(source.Code("{}")), "reader")
+    == args.Tui(app.Shell, Some(source.Code("{}")), "reader")
 }
 
 pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {

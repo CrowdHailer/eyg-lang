@@ -1,10 +1,10 @@
+import eyg/cli/tui/app
 import gleam/option.{type Option, None, Some}
 import touch_grass/source
 
 pub type Args {
   Shell(Option(source.Input))
-  Tui(input: Option(source.Input), role: String)
-  Chat(role: String)
+  Tui(screen: app.Screen, input: Option(source.Input), role: String)
   Run(input: source.Input)
   Script(input: source.Input, arguments: List(String))
   Eval(input: source.Input)
@@ -29,13 +29,13 @@ pub fn parse(args) {
     ["shell", ..rest] -> optional("shell", rest, Shell)
     ["tui", ..rest] -> {
       use role, rest <- with_role("tui", rest)
-      optional("tui [--role <name>]", rest, Tui(_, role))
+      optional("tui [--role <name>]", rest, Tui(app.Shell, _, role))
     }
     // TODO should chat have the same options as TUI?
     ["chat", ..rest] -> {
       use role, rest <- with_role("chat", rest)
       case rest {
-        [] -> Chat(role)
+        [] -> Tui(app.Chat, None, role)
         _ -> usage("chat [--role <name>]")
       }
     }
