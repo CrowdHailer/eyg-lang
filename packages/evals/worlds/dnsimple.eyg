@@ -1,0 +1,498 @@
+// An in-memory copy of part of the DNSimple API described by https://developer.dnsimple.com/v2/openapi.json
+//
+// `server(token, zones, domains)` is a world: an initial state and a function answering each request.
+// It is pure, so the same requests always get the same responses.
+// Zones are `{id, name, records}` and domains are `{id, name, auto_renew, expires_at, renewal_price}`.
+
+let {list, string, boolean, integer, keylist, url} = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja
+let e = import "../../../eyg_packages/json/encode.eyg"
+
+let account_id = 1010
+let host = "api.dnsimple.com"
+
+let timestamps = [
+  e.field("created_at", e.string("2026-01-12T09:30:00Z")),
+  e.field("updated_at", e.string("2026-01-12T09:30:00Z"))
+]
+
+let reply = (status, body) -> {
+  Ok({
+    status,
+    headers: [{key: "content-type", value: "application/json"}],
+    body: !string_to_binary(body)
+  })
+}
+
+let message = (status, text) -> {
+  reply(status, e.object([e.field("message", e.string(text))]))
+}
+
+let not_found = message(404, "Not Found")
+
+let invalid = (field) -> {
+  reply(400, e.object([
+    e.field("message", e.string("Validation failed")),
+    e.field("errors", e.object([e.field(field, e.array([e.string("is invalid")]))]))
+  ]))
+}
+
+let encode_zone = ({id, name}) -> {
+  e.object(list.append([
+    e.field("id", e.integer(id)),
+    e.field("account_id", e.integer(account_id)),
+    e.field("name", e.string(name)),
+    e.field("reverse", e.boolean(False({}))),
+    e.field("secondary", e.boolean(False({}))),
+    e.field("last_transferred_at", e.null({})),
+    e.field("active", e.boolean(True({})))
+  ], timestamps))
+}
+
+let encode_record = (zone_name, {id, name, content, ttl, priority, type, system_record}) -> {
+  e.object(list.append([
+    e.field("id", e.integer(id)),
+    e.field("zone_id", e.string(zone_name)),
+    e.field("parent_id", e.null({})),
+    e.field("name", e.string(name)),
+    e.field("content", e.string(content)),
+    e.field("ttl", e.integer(ttl)),
+    e.field("priority", match priority {
+      Some(value) -> { e.integer(value) }
+      None(_) -> { e.null({}) }
+    }),
+    e.field("type", e.string(type)),
+    e.field("regions", e.array([e.string("global")])),
+    e.field("system_record", e.boolean(system_record))
+  ], timestamps))
+}
+
+let encode_domain = ({id, name, auto_renew, expires_at}) -> {
+  e.object(list.append([
+    e.field("id", e.integer(id)),
+    e.field("account_id", e.integer(account_id)),
+    e.field("registrant_id", e.integer(2715)),
+    e.field("name", e.string(name)),
+    e.field("unicode_name", e.string(name)),
+    e.field("state", e.string("registered")),
+    e.field("auto_renew", e.boolean(auto_renew)),
+    e.field("private_whois", e.boolean(False({}))),
+    e.field("trustee", e.boolean(False({}))),
+    e.field("expires_at", e.string(expires_at))
+  ], timestamps))
+}
+
+// Prices are JSON numbers with a decimal point so are kept as text.
+let encode_prices = ({name, renewal_price}) -> {
+  e.object([
+    e.field("domain", e.string(name)),
+    e.field("premium", e.boolean(False({}))),
+    e.field("registration_price", "18.0"),
+    e.field("renewal_price", renewal_price),
+    e.field("transfer_price", "18.0"),
+    e.field("restore_price", "90.0")
+  ])
+}
+
+let parameters = (query) -> {
+  match query {
+    Some(text) -> { url.parse_query(text) }
+    None(_) -> { [] }
+  }
+}
+
+let whole = (parameters, key, default) -> {
+  match keylist.find(parameters, key) {
+    Ok(text) -> {
+      match !int_parse(text) {
+        Ok(value) -> {
+          match !int_compare(value, 1) {
+            Lt(_) -> { default }
+            | (_) -> { value }
+          }
+        }
+        Error(_) -> { default }
+      }
+    }
+    Error(_) -> { default }
+  }
+}
+
+let divide = (a, b) -> {
+  match !int_divide(a, b) {
+    Ok(value) -> { value }
+    Error(_) -> { 0 }
+  }
+}
+
+// A page of at most 100 items, 30 unless the client asks for another size.
+let paginate = (items, parameters, encode) -> {
+  let page = whole(parameters, "page", 1)
+  let per_page = whole(parameters, "per_page", 30)
+  let per_page = match !int_compare(per_page, 100) {
+    Gt(_) -> { 100 }
+    | (_) -> { per_page }
+  }
+  let total = list.length(items)
+  let first = !int_multiply(!int_subtract(page, 1), per_page)
+  let last = !int_add(first, per_page)
+  let {found} = !list_fold(items, {index: 0, found: []}, (item, {index, found}) -> {
+    let found = match !int_compare(index, first) {
+      Lt(_) -> { found }
+      | (_) -> {
+        match !int_compare(index, last) {
+          Lt(_) -> { [encode(item), ..found] }
+          | (_) -> { found }
+        }
+      }
+    }
+    {index: !int_add(index, 1), found}
+  })
+  reply(200, e.object([
+    e.field("data", e.array(list.reverse(found))),
+    e.field("pagination", e.object([
+      e.field("current_page", e.integer(page)),
+      e.field("per_page", e.integer(per_page)),
+      e.field("total_entries", e.integer(total)),
+      e.field("total_pages", e.integer(divide(!int_add(total, !int_subtract(per_page, 1)), per_page)))
+    ]))
+  ]))
+}
+
+let keep_equal = (items, parameters, key, get) -> {
+  match keylist.find(parameters, key) {
+    Ok(wanted) -> { list.filter((item) -> { !equal(get(item), wanted) }, items) }
+    Error(_) -> { items }
+  }
+}
+
+let keep_like = (items, parameters, get) -> {
+  match keylist.find(parameters, "name_like") {
+    Ok(wanted) -> {
+      list.filter((item) -> {
+        match !string_split_once(get(item), wanted) {
+          Ok(_) -> { True({}) }
+          Error(_) -> { False({}) }
+        }
+      }, items)
+    }
+    Error(_) -> { items }
+  }
+}
+
+// The value of a field of the JSON object in a request.
+let body_field = (events, label) -> {
+  let {found} = !list_fold(events, {next: False({}), found: None({})}, ({term, depth}, {next, found}) -> {
+    match next {
+      True(_) -> { {next: False({}), found: Some(term)} }
+      False(_) -> {
+        match term {
+          Field(name) -> {
+            {next: boolean.and(!equal(depth, 1), !equal(name, label)), found}
+          }
+          | (_) -> { {next: False({}), found} }
+        }
+      }
+    }
+  })
+  found
+}
+
+// Change a value if the field is given: Ok(value) or the name of the invalid field.
+let text_field = (events, label, current) -> {
+  match body_field(events, label) {
+    None(_) -> { current }
+    Some(term) -> {
+      match term {
+        String(value) -> { Ok(value) }
+        | (_) -> { Error(label) }
+      }
+    }
+  }
+}
+
+let integer_field = (events, label, current) -> {
+  match body_field(events, label) {
+    None(_) -> { current }
+    Some(term) -> {
+      match term {
+        Integer(value) -> { Ok(value) }
+        | (_) -> { Error(label) }
+      }
+    }
+  }
+}
+
+let try = (result, then) -> {
+  match result {
+    Ok(value) -> { then(value) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+let is = (record, id) -> {
+  !equal(!int_to_string(record.id), id)
+}
+
+let has_header = (headers, name, accept) -> {
+  match list.find(({key, value}) -> {
+    boolean.and(!equal(!string_lowercase(key), name), accept(value))
+  }, headers) {
+    Ok(_) -> { True({}) }
+    Error(_) -> { False({}) }
+  }
+}
+
+let server = (token, zones, domains) -> {
+  let state = {zones, next_id: 9001, writes: 0}
+
+  let fetch = (request, state) -> {
+    let unchanged = (response) -> { {response, state} }
+    let query = parameters(request.query)
+    let authorized = has_header(request.headers, "authorization", (value) -> {
+      !equal(value, !string_append("Bearer ", token))
+    })
+
+    let with_zone = (zone, then) -> {
+      match list.find((item) -> { boolean.or(!equal(item.name, zone), is(item, zone)) }, state.zones) {
+        Ok(found) -> { then(found) }
+        Error(_) -> { unchanged(not_found) }
+      }
+    }
+
+    let save = (zone, records, next_id) -> {
+      let zones = list.map(state.zones, (item) -> {
+        match !equal(item.id, zone.id) {
+          True(_) -> { {records, ..item} }
+          False(_) -> { item }
+        }
+      })
+      {zones, next_id, writes: !int_add(state.writes, 1)}
+    }
+
+    let with_body = (then) -> {
+      let json = has_header(request.headers, "content-type", (value) -> {
+        !string_starts_with(value, "application/json")
+      })
+      match json {
+        False(_) -> { unchanged(message(415, "Content-Type must be application/json")) }
+        True(_) -> {
+          match perform DecodeJSON(request.body) {
+            Error(_) -> { unchanged(message(400, "Problems parsing JSON")) }
+            Ok(events) -> { then(events) }
+          }
+        }
+      }
+    }
+
+    let list_zones = (_) -> {
+      let found = keep_like(state.zones, query, (zone) -> { zone.name })
+      unchanged(paginate(found, query, encode_zone))
+    }
+
+    let list_records = (zone) -> {
+      let found = keep_equal(zone.records, query, "type", (record) -> { record.type })
+      let found = keep_equal(found, query, "name", (record) -> { record.name })
+      let found = keep_like(found, query, (record) -> { record.name })
+      unchanged(paginate(found, query, encode_record(zone.name)))
+    }
+
+    let create_record = (zone) -> {
+      with_body((events) -> {
+        let record = try(text_field(events, "name", Error("name")), (name) -> {
+          try(text_field(events, "type", Error("type")), (type) -> {
+            try(text_field(events, "content", Error("content")), (content) -> {
+              try(integer_field(events, "ttl", Ok(3600)), (ttl) -> {
+                Ok({id: state.next_id, name, content, ttl, priority: None({}), type, system_record: False({})})
+              })
+            })
+          })
+        })
+        match record {
+          Error(field) -> { unchanged(invalid(field)) }
+          Ok(record) -> {
+            let records = list.append(zone.records, [record])
+            {
+              response: reply(201, e.object([e.field("data", encode_record(zone.name, record))])),
+              state: save(zone, records, !int_add(state.next_id, 1))
+            }
+          }
+        }
+      })
+    }
+
+    let update_record = (zone, record) -> {
+      with_body((events) -> {
+        let updated = try(text_field(events, "name", Ok(record.name)), (name) -> {
+          try(text_field(events, "content", Ok(record.content)), (content) -> {
+            try(integer_field(events, "ttl", Ok(record.ttl)), (ttl) -> {
+              Ok({name, content, ttl, ..record})
+            })
+          })
+        })
+        match updated {
+          Error(field) -> { unchanged(invalid(field)) }
+          Ok(updated) -> {
+            match record.system_record {
+              True(_) -> { unchanged(message(400, "System records cannot be modified")) }
+              False(_) -> {
+                let records = list.map(zone.records, (item) -> {
+                  match !equal(item.id, record.id) {
+                    True(_) -> { updated }
+                    False(_) -> { item }
+                  }
+                })
+                {
+                  response: reply(200, e.object([e.field("data", encode_record(zone.name, updated))])),
+                  state: save(zone, records, state.next_id)
+                }
+              }
+            }
+          }
+        }
+      })
+    }
+
+    let delete_record = (zone, record) -> {
+      let records = list.filter((item) -> {
+        match !equal(item.id, record.id) {
+          True(_) -> { False({}) }
+          False(_) -> { True({}) }
+        }
+      }, zone.records)
+      {
+        response: Ok({status: 204, headers: [], body: !string_to_binary("")}),
+        state: save(zone, records, state.next_id)
+      }
+    }
+
+    let whoami = (_) -> {
+      let account = e.object(list.append([
+        e.field("id", e.integer(account_id)),
+        e.field("email", e.string("ops@example.com")),
+        e.field("plan_identifier", e.string("teams-v1-monthly"))
+      ], timestamps))
+      let data = e.object([e.field("user", e.null({})), e.field("account", account)])
+      unchanged(reply(200, e.object([e.field("data", data)])))
+    }
+
+    // Split a path once at a time, `zones/a/records` is the head `zones` and the rest `a/records`.
+    let next = (path) -> {
+      match !string_split_once(path, "/") {
+        Ok({pre, post}) -> { {head: pre, rest: post} }
+        Error(_) -> { {head: path, rest: ""} }
+      }
+    }
+
+    let route_record = (zone, id) -> {
+      match list.find((record) -> { is(record, id) }, zone.records) {
+        Error(_) -> { unchanged(not_found) }
+        Ok(record) -> {
+          match request.method {
+            GET(_) -> {
+              unchanged(reply(200, e.object([e.field("data", encode_record(zone.name, record))])))
+            }
+            PATCH(_) -> { update_record(zone, record) }
+            DELETE(_) -> { delete_record(zone, record) }
+            | (_) -> { unchanged(not_found) }
+          }
+        }
+      }
+    }
+
+    let route_zone = (zone, path) -> {
+      let {head, rest} = next(path)
+      match !equal(head, "") {
+        True(_) -> { unchanged(reply(200, e.object([e.field("data", encode_zone(zone))]))) }
+        False(_) -> {
+          match !equal(head, "records") {
+            False(_) -> { unchanged(not_found) }
+            True(_) -> {
+              match !equal(rest, "") {
+                False(_) -> { route_record(zone, rest) }
+                True(_) -> {
+                  match request.method {
+                    GET(_) -> { list_records(zone) }
+                    POST(_) -> { create_record(zone) }
+                    | (_) -> { unchanged(not_found) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    let route_domains = (head, path) -> {
+      match !equal(!string_append(head, path), "domains") {
+        True(_) -> {
+          let found = keep_like(domains, query, (domain) -> { domain.name })
+          unchanged(paginate(found, query, encode_domain))
+        }
+        False(_) -> {
+          let found = list.find(({name}) -> {
+            let prices = string.concat(["registrar/domains/", name, "/prices"])
+            !equal(string.concat([head, "/", path]), prices)
+          }, domains)
+          match found {
+            Ok(domain) -> {
+              unchanged(reply(200, e.object([e.field("data", encode_prices(domain))])))
+            }
+            Error(_) -> { unchanged(not_found) }
+          }
+        }
+      }
+    }
+
+    let route = (path) -> {
+      match !equal(path, "whoami") {
+        True(_) -> { whoami({}) }
+        False(_) -> {
+          let {head: account, rest} = next(path)
+          match !equal(account, !int_to_string(account_id)) {
+            False(_) -> { unchanged(not_found) }
+            True(_) -> {
+              let {head, rest} = next(rest)
+              match !equal(head, "zones") {
+                False(_) -> { route_domains(head, rest) }
+                True(_) -> {
+                  match !equal(rest, "") {
+                    True(_) -> { list_zones({}) }
+                    False(_) -> {
+                      let {head: zone, rest} = next(rest)
+                      with_zone(zone, (zone) -> { route_zone(zone, rest) })
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    match !equal({host: request.host, scheme: request.scheme}, {host, scheme: HTTPS({})}) {
+      False(_) -> { unchanged(Error(!string_append("could not connect to ", request.host))) }
+      True(_) -> {
+        match authorized {
+          False(_) -> { unchanged(message(401, "Authentication failed")) }
+          True(_) -> {
+            match !string_split_once(request.path, "/v2/") {
+              Ok({pre, post}) -> {
+                match !equal(pre, "") {
+                  True(_) -> { route(post) }
+                  False(_) -> { unchanged(not_found) }
+                }
+              }
+              Error(_) -> { unchanged(not_found) }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  {state, fetch}
+}
+
+{server}

@@ -1,0 +1,1 @@
+"# server settings\nhost = localhost\nport = 9090\n\n[limits]\nretries = 3\ntimeout = 60\n# end\n"

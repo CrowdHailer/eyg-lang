@@ -1,0 +1,9 @@
+let {server} = import "../../../worlds/dnsimple.eyg"
+let {zones, domains} = import "../../../worlds/dnsimple_data.eyg"
+let world = server("dnsimple_a_evaltoken", zones, domains)
+// The outcome includes what the server holds at the end, a program cannot only claim to have made the changes.
+let inspect = (state) -> {
+  let records = @standard:1:baguqeerahlbgfg7wjjdjguypivmsdcvh3e2vs4lhiafdbbtl3duxfuzv2eja.list.flat_map(state.zones, (zone) -> { zone.records })
+  {writes: state.writes, records}
+}
+{state: world.state, fetch: world.fetch, inspect}

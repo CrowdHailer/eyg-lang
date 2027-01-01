@@ -1,0 +1,1 @@
+{accounts: [{name: "alice", balance: 0}, {name: "bob", balance: 0}, {name: "carol", balance: 400}], rejected: 7}

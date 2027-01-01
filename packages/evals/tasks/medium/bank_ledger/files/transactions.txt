@@ -1,0 +1,15 @@
+open alice 500
+open bob 120
+deposit alice 75
+withdraw bob 200
+transfer alice bob 300
+withdraw alice 280
+open alice 10
+deposit carol 50
+open carol 0
+transfer bob carol 420
+withdraw carol 20
+transfer carol dave 1
+withdraw alice 275
+deposit bob -5
+transfer alice alice 100

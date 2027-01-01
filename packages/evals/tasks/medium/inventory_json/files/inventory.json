@@ -1,0 +1,132 @@
+{
+  "warehouse": "Leeds",
+  "items": [
+    {
+      "sku": "A-100",
+      "stock": 37,
+      "price": 971,
+      "tags": [],
+      "discontinued": true
+    },
+    {
+      "sku": "B-101",
+      "stock": 12,
+      "price": 2268,
+      "tags": [
+        "new"
+      ],
+      "discontinued": true
+    },
+    {
+      "sku": "D-102",
+      "stock": 1,
+      "price": 751,
+      "tags": [],
+      "discontinued": false
+    },
+    {
+      "sku": "A-103",
+      "stock": 35,
+      "price": 4871,
+      "tags": [
+        "cold",
+        "heavy"
+      ],
+      "discontinued": true
+    },
+    {
+      "sku": "A-104",
+      "stock": 16,
+      "price": 4057,
+      "tags": [
+        "fragile",
+        "heavy"
+      ],
+      "discontinued": true
+    },
+    {
+      "sku": "B-105",
+      "stock": 5,
+      "price": 2242,
+      "tags": [
+        "fragile",
+        "new"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "A-106",
+      "stock": 2,
+      "price": 2813,
+      "tags": [
+        "cold",
+        "new",
+        "heavy"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "B-107",
+      "stock": 20,
+      "price": 1485,
+      "tags": [
+        "heavy"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "C-108",
+      "stock": 20,
+      "price": 4239,
+      "tags": [
+        "fragile",
+        "cold"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "D-109",
+      "stock": 10,
+      "price": 4770,
+      "tags": [
+        "cold",
+        "heavy",
+        "new"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "B-110",
+      "stock": 15,
+      "price": 3892,
+      "tags": [],
+      "discontinued": false
+    },
+    {
+      "sku": "A-111",
+      "stock": 3,
+      "price": 4322,
+      "tags": [
+        "fragile"
+      ],
+      "discontinued": false
+    },
+    {
+      "sku": "A-112",
+      "stock": 22,
+      "price": 4060,
+      "tags": [],
+      "discontinued": false
+    },
+    {
+      "sku": "D-113",
+      "stock": 32,
+      "price": 2810,
+      "tags": [
+        "cold",
+        "new"
+      ],
+      "discontinued": false
+    }
+  ]
+}

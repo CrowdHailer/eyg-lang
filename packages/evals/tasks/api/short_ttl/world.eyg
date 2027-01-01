@@ -1,0 +1,3 @@
+let {server} = import "../../../worlds/dnsimple.eyg"
+let {zones, domains} = import "../../../worlds/dnsimple_data.eyg"
+server("dnsimple_a_evaltoken", zones, domains)

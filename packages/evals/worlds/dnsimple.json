@@ -1,0 +1,904 @@
+{
+ "zones": [
+  {
+   "id": 1,
+   "name": "example-alpha.com",
+   "records": [
+    {
+     "id": 5001,
+     "name": "",
+     "content": "ns1.dnsimple.com admin.dnsimple.com 145861 86400 7200 604800 300",
+     "ttl": 3600,
+     "priority": null,
+     "type": "SOA",
+     "system_record": true
+    },
+    {
+     "id": 5002,
+     "name": "",
+     "content": "ns1.dnsimple.com",
+     "ttl": 3600,
+     "priority": null,
+     "type": "NS",
+     "system_record": true
+    },
+    {
+     "id": 5003,
+     "name": "",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5004,
+     "name": "www",
+     "content": "203.0.113.10",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5005,
+     "name": "api",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5006,
+     "name": "cdn",
+     "content": "192.0.2.44",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5007,
+     "name": "blog",
+     "content": "203.0.113.10",
+     "ttl": 60,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5008,
+     "name": "shop",
+     "content": "198.51.100.23",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5009,
+     "name": "mail",
+     "content": "203.0.113.10",
+     "ttl": 60,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5010,
+     "name": "vpn",
+     "content": "note=vpn",
+     "ttl": 60,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5011,
+     "name": "git",
+     "content": "note=git",
+     "ttl": 300,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5012,
+     "name": "ci",
+     "content": "note=ci",
+     "ttl": 86400,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5013,
+     "name": "docs",
+     "content": "note=docs",
+     "ttl": 60,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5014,
+     "name": "status",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5015,
+     "name": "beta",
+     "content": "192.0.2.44",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5016,
+     "name": "img",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5017,
+     "name": "db",
+     "content": "203.0.113.10",
+     "ttl": 60,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5018,
+     "name": "auth",
+     "content": "note=auth",
+     "ttl": 600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5019,
+     "name": "chat",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5020,
+     "name": "cron",
+     "content": "203.0.113.10",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5021,
+     "name": "edge",
+     "content": "note=edge",
+     "ttl": 600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5022,
+     "name": "feed",
+     "content": "origin.example-alpha.com",
+     "ttl": 600,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5023,
+     "name": "help",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5024,
+     "name": "jobs",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5025,
+     "name": "kb",
+     "content": "198.51.100.23",
+     "ttl": 600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5026,
+     "name": "lab",
+     "content": "origin.example-alpha.com",
+     "ttl": 86400,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5027,
+     "name": "maps",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5028,
+     "name": "news",
+     "content": "origin.example-alpha.com",
+     "ttl": 600,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5029,
+     "name": "ops",
+     "content": "198.51.100.23",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5030,
+     "name": "pay",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5031,
+     "name": "qa",
+     "content": "note=qa",
+     "ttl": 600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5032,
+     "name": "rss",
+     "content": "198.51.100.23",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5033,
+     "name": "search",
+     "content": "origin.example-alpha.com",
+     "ttl": 60,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5034,
+     "name": "team",
+     "content": "198.51.100.23",
+     "ttl": 60,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5035,
+     "name": "url",
+     "content": "192.0.2.44",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5036,
+     "name": "video",
+     "content": "origin.example-alpha.com",
+     "ttl": 3600,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5037,
+     "name": "wiki",
+     "content": "203.0.113.10",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5038,
+     "name": "xmpp",
+     "content": "203.0.113.10",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5039,
+     "name": "yard",
+     "content": "198.51.100.23",
+     "ttl": 60,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5040,
+     "name": "zoo",
+     "content": "192.0.2.44",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5041,
+     "name": "alpha",
+     "content": "198.51.100.23",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5042,
+     "name": "",
+     "content": "mx.example-alpha.com",
+     "ttl": 3600,
+     "priority": 10,
+     "type": "MX",
+     "system_record": false
+    },
+    {
+     "id": 5043,
+     "name": "_dmarc",
+     "content": "v=DMARC1; p=reject",
+     "ttl": 3600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "greens.shop",
+   "records": [
+    {
+     "id": 5044,
+     "name": "",
+     "content": "ns1.dnsimple.com admin.dnsimple.com 145862 86400 7200 604800 300",
+     "ttl": 3600,
+     "priority": null,
+     "type": "SOA",
+     "system_record": true
+    },
+    {
+     "id": 5045,
+     "name": "",
+     "content": "ns1.dnsimple.com",
+     "ttl": 3600,
+     "priority": null,
+     "type": "NS",
+     "system_record": true
+    },
+    {
+     "id": 5046,
+     "name": "",
+     "content": "192.0.2.80",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5047,
+     "name": "www",
+     "content": "origin.greens.shop",
+     "ttl": 300,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5048,
+     "name": "api",
+     "content": "origin.greens.shop",
+     "ttl": 86400,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5049,
+     "name": "cdn",
+     "content": "203.0.113.10",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5050,
+     "name": "blog",
+     "content": "note=blog",
+     "ttl": 3600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5051,
+     "name": "shop",
+     "content": "198.51.100.23",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5052,
+     "name": "mail",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5053,
+     "name": "vpn",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5054,
+     "name": "",
+     "content": "mx.greens.shop",
+     "ttl": 3600,
+     "priority": 10,
+     "type": "MX",
+     "system_record": false
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "pea.dev",
+   "records": [
+    {
+     "id": 5055,
+     "name": "",
+     "content": "ns1.dnsimple.com admin.dnsimple.com 145863 86400 7200 604800 300",
+     "ttl": 3600,
+     "priority": null,
+     "type": "SOA",
+     "system_record": true
+    },
+    {
+     "id": 5056,
+     "name": "",
+     "content": "ns1.dnsimple.com",
+     "ttl": 3600,
+     "priority": null,
+     "type": "NS",
+     "system_record": true
+    },
+    {
+     "id": 5057,
+     "name": "",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5058,
+     "name": "www",
+     "content": "198.51.100.23",
+     "ttl": 86400,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5059,
+     "name": "api",
+     "content": "192.0.2.44",
+     "ttl": 600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5060,
+     "name": "cdn",
+     "content": "203.0.113.10",
+     "ttl": 3600,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5061,
+     "name": "blog",
+     "content": "note=blog",
+     "ttl": 86400,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5062,
+     "name": "shop",
+     "content": "note=shop",
+     "ttl": 300,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5063,
+     "name": "mail",
+     "content": "note=mail",
+     "ttl": 3600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5064,
+     "name": "vpn",
+     "content": "note=vpn",
+     "ttl": 3600,
+     "priority": null,
+     "type": "TXT",
+     "system_record": false
+    },
+    {
+     "id": 5065,
+     "name": "git",
+     "content": "origin.pea.dev",
+     "ttl": 60,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5066,
+     "name": "ci",
+     "content": "origin.pea.dev",
+     "ttl": 60,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5067,
+     "name": "docs",
+     "content": "203.0.113.10",
+     "ttl": 300,
+     "priority": null,
+     "type": "A",
+     "system_record": false
+    },
+    {
+     "id": 5068,
+     "name": "status",
+     "content": "origin.pea.dev",
+     "ttl": 60,
+     "priority": null,
+     "type": "CNAME",
+     "system_record": false
+    },
+    {
+     "id": 5069,
+     "name": "",
+     "content": "mx.pea.dev",
+     "ttl": 3600,
+     "priority": 10,
+     "type": "MX",
+     "system_record": false
+    }
+   ]
+  }
+ ],
+ "domains": [
+  {
+   "id": 100,
+   "name": "leaf-1.com",
+   "auto_renew": true,
+   "expires_at": "2027-03-01T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 101,
+   "name": "leaf-2.com",
+   "auto_renew": true,
+   "expires_at": "2026-10-02T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 102,
+   "name": "pea-3.shop",
+   "auto_renew": false,
+   "expires_at": "2027-06-03T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 103,
+   "name": "green-4.com",
+   "auto_renew": false,
+   "expires_at": "2026-08-04T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 104,
+   "name": "leaf-5.com",
+   "auto_renew": true,
+   "expires_at": "2027-06-05T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 105,
+   "name": "root-6.dev",
+   "auto_renew": false,
+   "expires_at": "2026-09-06T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 106,
+   "name": "pea-7.com",
+   "auto_renew": false,
+   "expires_at": "2026-11-07T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 107,
+   "name": "seed-8.shop",
+   "auto_renew": false,
+   "expires_at": "2026-06-08T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 108,
+   "name": "stem-9.shop",
+   "auto_renew": false,
+   "expires_at": "2027-04-09T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 109,
+   "name": "root-10.dev",
+   "auto_renew": true,
+   "expires_at": "2026-06-10T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 110,
+   "name": "green-11.shop",
+   "auto_renew": true,
+   "expires_at": "2026-12-11T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 111,
+   "name": "root-12.shop",
+   "auto_renew": false,
+   "expires_at": "2026-02-12T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 112,
+   "name": "green-13.dev",
+   "auto_renew": true,
+   "expires_at": "2026-04-13T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 113,
+   "name": "stem-14.com",
+   "auto_renew": true,
+   "expires_at": "2027-06-14T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 114,
+   "name": "seed-15.com",
+   "auto_renew": false,
+   "expires_at": "2027-04-15T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 115,
+   "name": "pea-16.net",
+   "auto_renew": false,
+   "expires_at": "2026-02-16T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 116,
+   "name": "root-17.net",
+   "auto_renew": false,
+   "expires_at": "2026-12-17T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 117,
+   "name": "pea-18.dev",
+   "auto_renew": true,
+   "expires_at": "2027-08-18T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 118,
+   "name": "stem-19.net",
+   "auto_renew": false,
+   "expires_at": "2026-03-19T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 119,
+   "name": "green-20.com",
+   "auto_renew": false,
+   "expires_at": "2027-11-20T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 120,
+   "name": "stem-21.dev",
+   "auto_renew": true,
+   "expires_at": "2026-04-21T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 121,
+   "name": "leaf-22.dev",
+   "auto_renew": true,
+   "expires_at": "2026-10-22T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 122,
+   "name": "leaf-23.net",
+   "auto_renew": false,
+   "expires_at": "2026-12-23T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 123,
+   "name": "root-24.net",
+   "auto_renew": false,
+   "expires_at": "2027-03-24T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 124,
+   "name": "stem-25.com",
+   "auto_renew": false,
+   "expires_at": "2026-10-25T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 125,
+   "name": "pea-26.dev",
+   "auto_renew": true,
+   "expires_at": "2027-12-26T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 126,
+   "name": "stem-27.com",
+   "auto_renew": true,
+   "expires_at": "2027-09-27T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 127,
+   "name": "green-28.com",
+   "auto_renew": true,
+   "expires_at": "2026-01-28T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 128,
+   "name": "stem-29.net",
+   "auto_renew": false,
+   "expires_at": "2026-08-01T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 129,
+   "name": "stem-30.dev",
+   "auto_renew": false,
+   "expires_at": "2026-09-02T00:00:00Z",
+   "renewal_price": "20.0"
+  },
+  {
+   "id": 130,
+   "name": "stem-31.dev",
+   "auto_renew": false,
+   "expires_at": "2026-09-03T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 131,
+   "name": "root-32.dev",
+   "auto_renew": true,
+   "expires_at": "2026-08-04T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 132,
+   "name": "green-33.dev",
+   "auto_renew": true,
+   "expires_at": "2026-11-05T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 133,
+   "name": "green-34.dev",
+   "auto_renew": false,
+   "expires_at": "2027-11-06T00:00:00Z",
+   "renewal_price": "42.25"
+  },
+  {
+   "id": 134,
+   "name": "pea-35.shop",
+   "auto_renew": false,
+   "expires_at": "2026-04-07T00:00:00Z",
+   "renewal_price": "15.0"
+  },
+  {
+   "id": 135,
+   "name": "root-36.net",
+   "auto_renew": true,
+   "expires_at": "2027-04-08T00:00:00Z",
+   "renewal_price": "18.5"
+  },
+  {
+   "id": 136,
+   "name": "seed-37.net",
+   "auto_renew": false,
+   "expires_at": "2026-06-09T00:00:00Z",
+   "renewal_price": "20.0"
+  }
+ ]
+}
