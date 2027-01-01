@@ -183,37 +183,38 @@ pub fn apply_policy(
   case returned {
     evaluation.Done(outcome) -> evaluation.Done(outcome)
     evaluation.Conclude(#(reason, meta, env, k) as debug, resume) -> {
+      // Reuse the continuation instead of wrapping it at every break.
+      let advance = fn(value) {
+        case block.resume(value, env, k) {
+          Ok(_) as result -> resume(result)
+          Error(next) -> evaluation.Conclude(next, resume)
+        }
+      }
       let continue = fn(outcome) {
         case outcome {
-          Ok(value) -> {
-            use outcome <- evaluation.then(apply_policy(
-              evaluation.await(block.resume(value, env, k)),
-              policy,
-              cwd,
-            ))
-            apply_policy(resume(outcome), policy, cwd)
-          }
+          Ok(value) -> apply_policy(advance(value), policy, cwd)
           Error(debug) -> apply_policy(resume(Error(debug)), policy, cwd)
         }
       }
       case reason {
         break.UnhandledEffect(label, lift) -> {
-          use action <- evaluation.then(decide_host(
-            policy,
-            label,
-            lift,
-            meta,
-            cwd,
-          ))
-          case action {
-            Perform(_, input) ->
-              evaluation.Conclude(
-                #(break.UnhandledEffect(label, input), meta, env, state.Empty),
-                continue,
-              )
-            Resume(value) -> continue(Ok(value))
-            Failed(debug) -> apply_policy(resume(Error(debug)), policy, cwd)
-            Unavailable -> apply_policy(resume(Error(debug)), policy, cwd)
+          let handle = fn(action) {
+            case action {
+              Perform(_, input) ->
+                evaluation.Conclude(
+                  #(break.UnhandledEffect(label, input), meta, env, state.Empty),
+                  continue,
+                )
+              Resume(value) -> continue(Ok(value))
+              Failed(debug) -> continue(Error(debug))
+              Unavailable -> continue(Error(debug))
+            }
+          }
+          case decide_host(policy, label, lift, meta, cwd) {
+            // Synchronous mocks never yield to the host. Keep this tail recursive.
+            evaluation.Done(Resume(value)) ->
+              apply_policy(advance(value), policy, cwd)
+            decision -> evaluation.then(decision, handle)
           }
         }
         break.UndefinedReference(_) ->
