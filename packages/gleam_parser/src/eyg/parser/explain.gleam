@@ -108,12 +108,17 @@ pub fn explain(reason: parser.Reason, source: String) -> Diagnostic {
     unterminated,
     capital_in_name,
     capital_name,
+    tag_colon,
+    package_path,
+    grouped_record,
     separator,
     quotes,
     comment,
     leading_word,
     if_else,
     fat_arrow,
+    bare_parameter,
+    named_function,
     dot,
     missing_braces,
     line_start,
@@ -641,8 +646,7 @@ fn capital_name(place: Place) {
 fn lower_case(place: Place, tok, name) {
   let new = unique(snake_case(name), place)
   let edits =
-    place.tokens
-    |> list.filter(fn(tok: Tok) { tok.token == t.Uppername(name) })
+    capital_names(place.tokens, t.Uppername(name), [])
     |> list.map(replace(_, new))
   Diagnostic(
     "names are lower case with underscores, a capital letter starts a tag",
@@ -652,6 +656,198 @@ fn lower_case(place: Place, tok, name) {
   )
 }
 
+/// Where a word is a name and not a tag. A call is of a tag if the word is a tag in a branch.
+fn capital_names(tokens: List(Tok), token, acc) {
+  let is_tag = is_branch_tag(tokens, token)
+  do_capital_names(tokens, token, is_tag, acc)
+}
+
+fn is_branch_tag(tokens: List(Tok), token) {
+  case tokens {
+    [
+      a,
+      Tok(t.LeftParen, ..),
+      _,
+      Tok(t.RightParen, ..),
+      Tok(t.RightArrow, ..),
+      ..
+    ]
+      if a.token == token
+    -> True
+    [_, ..rest] -> is_branch_tag(rest, token)
+    [] -> False
+  }
+}
+
+fn do_capital_names(tokens: List(Tok), token, is_tag, acc) {
+  case tokens {
+    [] -> list.reverse(acc)
+    [tok, Tok(t.LeftParen, ..), ..rest] if tok.token == token && is_tag ->
+      do_capital_names(rest, token, is_tag, acc)
+    [tok, ..rest] if tok.token == token ->
+      do_capital_names(rest, token, is_tag, [tok, ..acc])
+    [_, ..rest] -> do_capital_names(rest, token, is_tag, acc)
+  }
+}
+
+const tagged_rule = "a tagged value is a tag called with its value, `Add(5)`"
+
+/// `GET: {}` and `Ok: {exit, output} -> { ... }`, as types are written.
+fn tag_colon(place: Place) {
+  case place.at, place.before {
+    [Tok(t.Colon, ..), ..rest], [Tok(t.Uppername(name), ..) as tag, ..before] -> {
+      let #(value, after) = tagged(rest, 0, [])
+      use first <- result.try(list.first(value))
+      use last <- result.try(list.last(value))
+      let written = name <> "(" <> short(place, value, "...") <> ")"
+      let edits = [Edit(tag.end, first.start, "("), insert(last.end, ")")]
+      case place.open, before, after {
+        // All that is in the brackets, as in `[GET: {}]`
+        Some(Open(kind: Items, bracket:, ..)), [open, ..], [close, ..]
+        | Some(Open(kind: Parameters, bracket:, ..)), [open, ..], [close, ..]
+          if bracket == open && close.token != t.Comma
+        ->
+          simple(
+            tagged_rule,
+            [Label(open.start, close.end, "write `" <> written <> "`")],
+            list.flatten([[remove(open)], edits, [remove(close)]]),
+          )
+        Some(Open(kind: Branches(..), ..)), _, _ ->
+          simple(
+            "a branch is `Tag(value) -> { ... }`",
+            [Label(tag.start, last.end, "write `" <> written <> "`")],
+            edits,
+          )
+        _, _, _ ->
+          simple(
+            tagged_rule,
+            [Label(tag.start, last.end, "write `" <> written <> "`")],
+            edits,
+          )
+      }
+    }
+    _, _ -> Error(Nil)
+  }
+}
+
+/// The value after the colon.
+fn tagged(tokens: List(Tok), depth, acc) {
+  case tokens {
+    [] -> #(list.reverse(acc), [])
+    [tok, ..rest] ->
+      case is_opener(tok), is_closer(tok), tok.token {
+        True, _, _ -> tagged(rest, depth + 1, [tok, ..acc])
+        _, True, _ if depth == 0 -> #(list.reverse(acc), tokens)
+        _, True, _ -> tagged(rest, depth - 1, [tok, ..acc])
+        _, _, t.Comma
+        | _, _, t.RightArrow
+        | _, _, t.Bar
+        | _, _, t.Let
+          if depth == 0
+        -> #(list.reverse(acc), tokens)
+        _, _, _ if depth == 0 && tok.starts_line && acc != [] -> #(
+          list.reverse(acc),
+          tokens,
+        )
+        _, _, _ -> tagged(rest, depth, [tok, ..acc])
+      }
+  }
+}
+
+/// `@std/list`
+fn package_path(place: Place) {
+  case place.before, place.at {
+    [Tok(t.Name(_), ..), Tok(t.At, ..) as at, ..],
+      [Tok(t.UnexpectedGrapheme("/"), ..), Tok(t.Name(module), ..) as last, ..]
+    ->
+      Ok(
+        Diagnostic(
+          "a package is `@name` and its modules are fields, there are no paths",
+          [Label(at.start, last.end, "the standard library is `@standard`")],
+          Some(Write("let {" <> module <> "} = @standard")),
+          [],
+        ),
+      )
+    _, _ -> Error(Nil)
+  }
+}
+
+/// `f(({a: 1}))`, the record is taken for a pattern because of the brackets.
+fn grouped_record(place: Place) {
+  case place.open {
+    Some(Open(kind: Fields, before: [Tok(t.LeftParen, ..) as open, ..], ..)) -> {
+      let tokens =
+        list.drop_while(place.tokens, fn(tok) { tok.start < open.start })
+      case balanced(tokens) {
+        Ok(#(_, _, [Tok(t.RightArrow, ..), ..])) | Error(Nil) -> Error(Nil)
+        Ok(#(_, close, _)) ->
+          simple(group_rule, [on(open, "remove this"), on(close, "and this")], [
+            remove(open),
+            remove(close),
+          ])
+      }
+    }
+    _ -> Error(Nil)
+  }
+}
+
+/// `n -> { n }`
+fn bare_parameter(place: Place) {
+  let arrow = case place.at {
+    [Tok(t.RightArrow, ..), ..] -> True
+    _ -> False
+  }
+  use <- bool.guard(!arrow || in_branches(place), Error(Nil))
+  case place.before {
+    [Tok(t.Name(name), ..) as tok, previous, ..]
+      if previous.token == t.Equal
+      || previous.token == t.Comma
+      || previous.token == t.LeftParen
+      || previous.token == t.LeftBrace
+    ->
+      simple(
+        "the parameters of a function are in parentheses, `(a, b) -> { ... }`",
+        [on(tok, "write `(" <> name <> ")`")],
+        [insert(tok.start, "("), insert(tok.end, ")")],
+      )
+    _ -> Error(Nil)
+  }
+}
+
+/// `fn(x) -> { ... }` and `rec (x) -> { ... }`
+fn named_function(place: Place) {
+  case place.at, place.before {
+    [Tok(t.RightArrow, ..), ..], [Tok(t.RightParen, ..), ..before] ->
+      case enclosing(before) {
+        Some(Open(
+          kind: Arguments,
+          before: [Tok(t.Name(name), ..) as word, ..],
+          ..,
+        )) ->
+          case name {
+            "fn" | "fun" | "func" | "function" | "lambda" ->
+              simple(
+                "a function is only `(a, b) -> { ... }`",
+                [on(word, "remove this")],
+                [remove_word(place, word)],
+              )
+            "rec" ->
+              Ok(
+                Diagnostic(
+                  "a function is only `(a, b) -> { ... }`",
+                  [on(word, "remove this, recursion uses `!fix`")],
+                  Some(Write("let name = !fix((name, n) -> { ... })")),
+                  [remove_word(place, word)],
+                ),
+              )
+            _ -> Error(Nil)
+          }
+        _ -> Error(Nil)
+      }
+    _, _ -> Error(Nil)
+  }
+}
+
 /// `{Add: 5}` is used in other languages for a tagged value.
 fn tagged_record(place: Place, open: Open, tok, name) {
   case whole(open, place.at) {
@@ -659,7 +855,7 @@ fn tagged_record(place: Place, open: Open, tok, name) {
       case separate(inside) {
         [[_, _, first, ..]] ->
           simple(
-            "a tagged value is a tag called with its value, `Add(5)`",
+            tagged_rule,
             [
               Label(
                 open.bracket.start,
@@ -969,6 +1165,19 @@ fn leading_word(place: Place) {
           ))
         _ -> Error(Nil)
       }
+    [Tok(t.Name("letrec"), ..) as word, ..], [Tok(t.Name(name), ..), ..]
+    | [Tok(t.Name("rec"), ..) as word, ..], [Tok(t.Name(name), ..), ..]
+    ->
+      Ok(
+        Diagnostic(
+          bindings,
+          [on(word, "write `let`, recursion uses `!fix`")],
+          Some(Write(
+            "let " <> name <> " = !fix((" <> name <> ", n) -> { ... })",
+          )),
+          [replace(word, "let"), ..list.drop(recursive(place, word, name), 1)],
+        ),
+      )
     [Tok(t.Name(name), ..) as word, ..], [next, ..] ->
       case name {
         "in" ->
@@ -1719,10 +1928,14 @@ fn compare_each(
 /// `[] -> { ... }` and `[first, ..rest] -> { ... }`
 fn list_branches(place: Place) {
   use #(open, _, subject) <- result.try(at_branch(place))
-  case place.at {
-    [Tok(t.LeftSquare, ..), ..] -> {
-      let #(head, _) =
-        list.split_while(place.at, fn(tok) { tok.token != t.RightArrow })
+  let #(head, _) =
+    list.split_while(place.at, fn(tok) { tok.token != t.RightArrow })
+  let is_list = case place.at {
+    [Tok(t.LeftSquare, ..), ..] -> True
+    _ -> result.is_ok(first_and_rest(head, place))
+  }
+  case is_list {
+    True -> {
       let all = branches(place, open) |> result.map(fn(pair) { pair.0 })
       let heads = case all {
         Ok(branches) -> list.map(branches, fn(branch) { branch.head })
@@ -1738,7 +1951,7 @@ fn list_branches(place: Place) {
         <> popped(first, rest)
         <> ") -> { ... }\n  Error(_) -> { ... }\n}"
       let edits = case all, subject {
-        Ok([_, _] as branches), [_, ..] ->
+        Ok([_] as branches), [_, ..] | Ok([_, _] as branches), [_, ..] ->
           pop_each(place, subject, branches) |> result.unwrap([])
         _, _ -> []
       }
@@ -1749,7 +1962,7 @@ fn list_branches(place: Place) {
         edits,
       ))
     }
-    _ -> Error(Nil)
+    False -> Error(Nil)
   }
 }
 
@@ -1763,28 +1976,28 @@ fn popped(first, rest) {
   "{" <> field("head", first) <> ", " <> field("tail", rest) <> "}"
 }
 
-/// The names in `[first, ..rest]`
+/// The names in `[first, ..rest]`, `[first | rest]` and `first :: rest`
 fn first_and_rest(head: List(Tok), _place) {
-  case list.map(head, fn(tok) { tok.token }) {
-    [
-      t.LeftSquare,
-      t.Name(first),
-      t.Comma,
-      t.DotDot,
-      t.Name(rest),
-      t.RightSquare,
-    ]
-    | [
-        t.LeftSquare,
-        t.Name(first),
-        t.Comma,
-        t.DotDot,
-        t.Dot,
-        t.Name(rest),
-        t.RightSquare,
-      ] -> Ok(#(first, rest))
+  let head = list.map(head, fn(tok) { tok.token })
+  let #(in_list, inner) = case head, list.last(head) {
+    [t.LeftSquare, ..rest], Ok(t.RightSquare) -> #(True, without_last(rest))
+    [t.LeftParen, ..rest], Ok(t.RightParen) -> #(False, without_last(rest))
+    _, _ -> #(False, head)
+  }
+  case inner {
+    [t.Name(first), t.Comma, t.DotDot, t.Name(rest)]
+      | [t.Name(first), t.Comma, t.DotDot, t.Dot, t.Name(rest)]
+      | [t.Name(first), t.Bar, t.Name(rest)]
+      if in_list
+    -> Ok(#(first, rest))
+    [t.Name(first), t.Colon, t.Name(rest)]
+    | [t.Name(first), t.Colon, t.Colon, t.Name(rest)] -> Ok(#(first, rest))
     _ -> Error(Nil)
   }
+}
+
+fn without_last(items) {
+  list.take(items, list.length(items) - 1)
 }
 
 fn pop_each(place, subject, branches: List(Branch)) {
@@ -1864,6 +2077,20 @@ const default_rule =
 /// `_ -> { ... }`
 fn default_branch(place: Place) {
   case place.open, place.before, place.at {
+    Some(Open(kind: Branches(..), ..)),
+      _,
+      [Tok(t.Name("true" as name), ..) as tok, Tok(t.RightArrow, ..), ..]
+    | Some(Open(kind: Branches(..), ..)),
+      _,
+      [Tok(t.Name("false" as name), ..) as tok, Tok(t.RightArrow, ..), ..]
+    -> {
+      let new = string.capitalise(name) <> "(_)"
+      simple(
+        "a boolean is the tag `True` or `False`",
+        [on(tok, "write `" <> new <> "`")],
+        [replace(tok, new)],
+      )
+    }
     Some(Open(kind: Branches(..), ..)),
       [Tok(t.Bar, ..), ..],
       [Tok(t.Name(name), ..) as tok, Tok(t.RightArrow, ..), ..]
@@ -2705,12 +2932,20 @@ fn braces_group(place: Place) {
   }
   use first <- result.try(starts)
   case first.token, inside, separate(inside) {
-    t.String(key), [_, Tok(t.Colon, ..), ..], _ -> {
-      let name = unique_field(key)
+    t.String(key), [_, Tok(t.Colon, ..), ..], fields -> {
+      let edits =
+        list.filter_map(fields, fn(field) {
+          case field {
+            [Tok(t.String(key), ..) as tok, Tok(t.Colon, ..), ..] ->
+              Ok(replace(tok, unique_field(key)))
+            _ -> Error(Nil)
+          }
+        })
+      let label = on(first, "write `" <> unique_field(key) <> "`")
       simple(
         "the names of fields have no quotes, `{name: value}`",
-        [on(first, "write `" <> name <> "`")],
-        [replace(first, name)],
+        [label],
+        edits,
       )
     }
     _, _, [_] ->
@@ -2854,8 +3089,14 @@ fn effect(place: Place) {
 }
 
 fn handler(place: Place) {
-  case place.before {
-    [Tok(t.Handle, ..) as handle, ..] ->
+  case place.before, place.at {
+    [Tok(t.Handle, ..) as handle, ..], [Tok(t.Perform, ..), ..] ->
+      simple(
+        "`handle` answers effects in the program, `perform` alone asks the computer",
+        [on(handle, "remove this")],
+        [remove_word(place, handle)],
+      )
+    [Tok(t.Handle, ..) as handle, ..], _ ->
       Ok(
         Diagnostic(
           "`handle` has the name of one effect, and is called with the handler and then a function to run",
@@ -2866,7 +3107,7 @@ fn handler(place: Place) {
           [],
         ),
       )
-    _ -> Error(Nil)
+    _, _ -> Error(Nil)
   }
 }
 

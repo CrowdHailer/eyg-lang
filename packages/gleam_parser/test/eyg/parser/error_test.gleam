@@ -411,3 +411,74 @@ pub fn handler_test() {
   snap_error("handle work({}) with { Log(m) -> { m } }")
   |> birdie.snap(title: "handler for another language")
 }
+
+/// Types are written `[Ok: {exit: Integer}]`, this is copied into programs.
+pub fn tag_written_as_a_type_test() {
+  all_corrected([
+    #(
+      "{method: GET: {}, port: [None: {}], scheme: HTTPS: {}}",
+      "{method: GET({}), port: None({}), scheme: HTTPS({})}",
+    ),
+    #("[Some: x]", "Some(x)"),
+    #(
+      "match r { Ok: {exit} -> { exit } Error: _ -> { 1 } }",
+      "match r { Ok({exit}) -> { exit } Error(_) -> { 1 } }",
+    ),
+  ])
+}
+
+pub fn function_word_test() {
+  all_corrected([
+    #("let f = fn(x) -> { x }\nf", "let f = (x) -> { x }\nf"),
+    #("let f = x -> { x }\nf", "let f = (x) -> { x }\nf"),
+    #(
+      "letrec f = (n) -> { f(n) }\nf(3)",
+      "let f = !fix((f, n) -> { f(n) })\nf(3)",
+    ),
+  ])
+}
+
+pub fn list_patterns_from_other_languages_test() {
+  all_corrected([
+    #(
+      "match xs { x :: rest -> { x } [] -> { 0 } }",
+      "match !list_pop(xs) { Ok({head: x, tail: rest}) -> { x } Error(_) -> { 0 } }",
+    ),
+    #(
+      "match xs { [] -> { 0 } [h | t] -> { h } }",
+      "match !list_pop(xs) { Error(_) -> { 0 } Ok({head: h, tail: t}) -> { h } }",
+    ),
+  ])
+}
+
+pub fn boolean_branches_test() {
+  all_corrected([
+    #(
+      "match b { true -> { 1 } false -> { 2 } }",
+      "match b { True(_) -> { 1 } False(_) -> { 2 } }",
+    ),
+  ])
+}
+
+pub fn perform_after_handle_test() {
+  all_corrected([#("handle perform Log(1)", "perform Log(1)")])
+}
+
+pub fn record_in_two_brackets_test() {
+  all_corrected([#("f(({a: 1, b: 2}))", "f({a: 1, b: 2})")])
+}
+
+/// Only the name changes, `Ok` in the branch is still a tag.
+pub fn name_that_is_also_a_tag_test() {
+  all_corrected([
+    #(
+      "let Ok = 5\nmatch a { Ok(x) -> { Ok } Error(_) -> { Ok(1) } }",
+      "let ok = 5\nmatch a { Ok(x) -> { ok } Error(_) -> { Ok(1) } }",
+    ),
+  ])
+}
+
+pub fn path_of_a_package_test() {
+  snap_error("let list = @std/list\nlist.map")
+  |> birdie.snap(title: "the path of a package")
+}

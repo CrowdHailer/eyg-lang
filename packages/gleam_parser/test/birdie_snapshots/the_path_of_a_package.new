@@ -1,0 +1,9 @@
+---
+version: 2.0.3
+title: the path of a package
+---
+error: a package is `@name` and its modules are fields, there are no paths
+  1 | let list = @std/list
+    |            ^^^^^^^^^ the standard library is `@standard`
+help: write
+  let {list} = @standard
