@@ -20,6 +20,7 @@ gleam build
 
 bun build build/dev/javascript/eyg_cli/eyg_cli.mjs \
   --compile \
+  --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
   ${target:+--target="$target"} \
   --define EYG_VERSION="\"$version\"" \
   --footer="main();" \

@@ -196,6 +196,7 @@ jobs:
         if: matrix.package == 'gleam_cli'
         run: |
           packages/gleam_cli/bin/compile
+          bun test packages/gleam_cli/bin/workspace*.test.mjs
           packages/gleam_cli/dist/eyg script entry.eyg
   test-eyg-latest:
     runs-on: ubuntu-latest

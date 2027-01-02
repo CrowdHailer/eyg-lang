@@ -8,6 +8,8 @@ CLI for running EYG programs and interacting with the EYG hub.
 
 *Set the remote to use with env variable `EYG_ORIGIN`.*
 
+The standalone CLI ignores local `.env` and `bunfig.toml` files at startup. Export environment variables explicitly.
+
 ### Which subcommand do I want?
 
 The three "execute" subcommands are close but not interchangeable.
