@@ -267,10 +267,23 @@ fn scroll(app: App, lines, limit) {
   }
 }
 
+// Provider profiles and settings are host files. Workspace sessions only
+// expose the structural shell and workspace roles.
+fn available_commands(app: App) {
+  case app.runtime_context.host {
+    system.Local -> commands
+    system.Workspace(..) ->
+      list.filter(commands, fn(command) {
+        command.0 == "role" || command.0 == "quit"
+      })
+  }
+}
+
 fn open(app: App) -> App {
+  let commands = available_commands(app)
   let box =
     combobox.Combobox(..combobox.new(commands), validate: fn(typed) {
-      case command(typed) {
+      case command(app, typed) {
         Ok(_) -> Ok(Nil)
         Error(Nil) -> Error("Choose a command")
       }
@@ -279,11 +292,13 @@ fn open(app: App) -> App {
 }
 
 // The first command starting with what was typed.
-fn command(typed) {
+fn command(app, typed) {
   case typed {
     "" -> Error(Nil)
     _ ->
-      list.find(commands, fn(command) { string.starts_with(command.0, typed) })
+      list.find(available_commands(app), fn(command) {
+        string.starts_with(command.0, typed)
+      })
   }
 }
 
@@ -316,7 +331,7 @@ fn choose(app: App, title, box, input) {
 }
 
 fn execute(app: App, typed) {
-  case command(typed) {
+  case command(app, typed) {
     Ok(#("chat", _)) -> #(show_chat(app), [])
     Ok(#("shell", _)) -> #(App(..app, screen: Shell), [])
     Ok(#("quit", _)) -> #(App(..app, quit: True), [])
@@ -385,12 +400,11 @@ fn select(app: App, menu, value) {
       [],
     )
     _, "Commands", "role" -> {
-      let directory = roles.directory(app.dirs)
-      case roles.list(directory) {
+      case roles.list(app.runtime_context.host, app.dirs) {
         Error(reason) -> role_error(app, reason)
         Ok(names) -> {
           let items = list.map(names, fn(name) { #(name, "") })
-          let items = [#("user", "unrestricted access"), ..items]
+          let items = [#("user", "no additional policy"), ..items]
           #(picker(app, "Role", items), [])
         }
       }
@@ -398,7 +412,12 @@ fn select(app: App, menu, value) {
     _, "Role", name if name != "" -> {
       let ref = app.discovery + 1
       let task =
-        roles.try_load(roles.directory(app.dirs), name, app.execute_state)
+        roles.try_load(
+          app.runtime_context.host,
+          app.dirs,
+          name,
+          app.execute_state,
+        )
         |> system.map(RoleLoaded(ref, name, _))
       #(picker(App(..app, discovery: ref), "Loading role", []), [task])
     }

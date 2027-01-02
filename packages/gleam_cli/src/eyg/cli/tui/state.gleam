@@ -227,10 +227,18 @@ fn transition(
     Task(_) | ContextChanged | CacheChanged -> state
   }
   case state.mode, event {
-    _, ContextChanged -> #(
-      State(..state, buffer: buffer.invalidate(state.buffer), message: None),
-      [],
-    )
+    _, ContextChanged -> {
+      let next = case context.0.host {
+        system.Local ->
+          State(..state, buffer: buffer.invalidate(state.buffer), message: None)
+        system.Workspace(..) -> {
+          // Don't carry bindings, cached imports or pending reads across roles.
+          let fresh = init([], context.1, context.0)
+          State(..fresh, counter: state.counter)
+        }
+      }
+      #(next, [])
+    }
     _, Input(backend.KeyPress("ctrl+q")) -> #(State(..state, quit: True), [])
     _, CacheChanged -> cache_updated(state, context.1.cache)
     _, Task(ImportRead(id, key, result)) ->

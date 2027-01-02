@@ -13,6 +13,7 @@ import gleam/option.{None}
 import gleam/result
 import gleam/string
 import loam/os
+import loam/system
 import ogre/origin
 import overlay/llm/provider.{type Llm, Llm, Mistral, Ollama, OpenAI}
 import overlay/llm/provider/mistral
@@ -56,7 +57,7 @@ pub fn directory(dirs: os.Directories) {
 }
 
 pub fn list(directory: String) -> Result(List(String), String) {
-  config.file_names(directory, ".json")
+  config.file_names(system.Local, directory, ".json")
 }
 
 fn file_path(directory, name) {

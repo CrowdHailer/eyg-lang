@@ -14,10 +14,14 @@ pub fn execute(
   input: source.Input,
   config: config.Config,
 ) -> system.Effect(Result(Int, String)) {
+  execute_on(input, config, system.Local)
+}
+
+pub fn execute_on(input, config: config.Config, host) {
   use loaded <- system.then(source_io.load(input))
   use #(source, cwd) <- system.try(loaded)
 
-  let context = runtime.inference(runtime.Context(cwd, None))
+  let context = runtime.inference(runtime.Context(cwd, None, host))
   let state = execute.State(config.client.origin, cache.empty())
 
   use #(_poly, type_, errors, _) <- system.then(check.check_from(

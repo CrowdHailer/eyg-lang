@@ -1,6 +1,11 @@
+import gleam/dict
+import gleam/javascript/promise
 import gleam/list
+import gleam/option.{None, Some}
+import loam/system
 import loam/workspace_fs as fs
 import simplifile
+import touch_grass/exec
 
 @external(javascript, "node:fs", "mkdtempSync")
 fn temporary_directory(prefix: String) -> String
@@ -168,5 +173,22 @@ pub fn host_paths_reject_links_in_any_component_test() {
     simplifile.create_symlink(base <> "/hidden", base <> "/link")
   assert fs.read_external(root, base <> "/hidden") == Ok("secret")
   let assert Error(_) = fs.read_external(root, base <> "/link")
+  Nil
+}
+
+pub fn a_suspended_effect_keeps_the_same_workspace_test() {
+  let assert Ok(root) = fs.open("test")
+  let host = system.Workspace(root, dict.from_list([#("KEY", "value")]))
+  let task = {
+    use Nil <- system.then(system.wait(1))
+    use cwd <- system.then(system.cwd())
+    use home <- system.then(system.env("HOME"))
+    use key <- system.then(system.env("KEY"))
+    use outside <- system.then(system.read_file("/gleam.toml"))
+    use exec <- system.map(system.exec(exec.Input("true", [], "/", [])))
+    #(cwd, home, key, outside, exec)
+  }
+  use outcome <- promise.map(system.run_on(host, task))
+  let assert #(Ok("/"), None, Some("value"), Error(_), Error(_)) = outcome
   Nil
 }

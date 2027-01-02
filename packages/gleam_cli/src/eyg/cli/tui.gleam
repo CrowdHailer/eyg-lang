@@ -32,9 +32,10 @@ pub fn execute(
   state: execute.State,
   dirs: os.Directories,
 ) -> promise.Promise(Result(Int, String)) {
-  use #(scope, state) <- promise.try_await(
-    system.run(shell.read_input(input, context, state)),
-  )
+  use #(scope, state) <- promise.try_await(system.run_on(
+    context.host,
+    shell.read_input(input, context, state),
+  ))
 
   let assert Ok(global_process) = process.get()
   let stdin = tty.stdin(global_process)
@@ -45,7 +46,12 @@ pub fn execute(
   )
   let raw = tty.is_raw(stdin)
 
-  use preferences <- promise.try_await(promise.resolve(settings.load(dirs)))
+  use preferences <- promise.try_await(
+    promise.resolve(case context.host {
+      system.Local -> settings.load(dirs)
+      system.Workspace(..) -> Ok(settings.defaults())
+    }),
+  )
   let initial =
     app.init(
       initial_screen,
@@ -260,7 +266,7 @@ fn dispatch(events, state, draw, finish, guard, controller) {
       draw(events)
       list.each(effects, fn(effect) {
         let _ =
-          perform(effect, controller)
+          perform(effect, controller, next.runtime_context.host)
           |> promise.map(fn(message) {
             use <- guard
             dispatch([message], state, draw, finish, guard, controller)
@@ -279,14 +285,14 @@ fn cancel_provider(controller) {
   }
 }
 
-fn perform(task, controller) {
+fn perform(task, controller, host) {
   case task {
     system.FetchStream(req, resume) -> {
       cancel_provider(controller)
       let active = abort.create()
       let _ = mutable_reference.set(controller, Some(active))
-      system.run_stream(req, resume, abort.request(active, _))
+      system.run_stream(host, req, resume, abort.request(active, _))
     }
-    _ -> system.run(task)
+    _ -> system.run_on(host, task)
   }
 }

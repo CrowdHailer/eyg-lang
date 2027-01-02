@@ -63,7 +63,11 @@ fn context() {
   let assert evaluation.Done(Ok(gates)) =
     policy.prepare(input, source.Inline, rules)
   let context =
-    runtime.Context("/", Some(role.Role("limited", role.Cyan, gates)))
+    runtime.Context(
+      "/",
+      Some(role.Role("limited", role.Cyan, gates)),
+      system.Local,
+    )
   #(context, helpers.state())
 }
 
@@ -196,7 +200,7 @@ fn start_chat(dirs) {
 fn start(screen, dirs) {
   app.init(
     screen,
-    runtime.Context("/project", None),
+    runtime.Context("/project", None, system.Local),
     app.prepare(settings.defaults()),
     [],
     h.execute_state(),

@@ -46,11 +46,19 @@ pub fn directory(dirs: os.Directories) {
   path.join(dirs.config_dir, "eyg/roles")
 }
 
-pub fn list(directory: String) -> Result(List(String), String) {
+fn location(host, dirs) {
+  case host {
+    system.Local -> directory(dirs)
+    system.Workspace(..) -> "/.eyg/roles"
+  }
+}
+
+pub fn list(host, dirs) -> Result(List(String), String) {
+  let directory = location(host, dirs)
   case path.is_absolute(directory) {
     False -> Error("Expected an absolute configuration directory")
     True -> {
-      use names <- result.map(config.file_names(directory, ".eyg"))
+      use names <- result.map(config.file_names(host, directory, ".eyg"))
       list.filter(names, fn(name) { name != "user" })
     }
   }
@@ -58,27 +66,30 @@ pub fn list(directory: String) -> Result(List(String), String) {
 
 /// Only a discovered name can select a role. An invalid role never grants user access.
 pub fn load(
-  directory: String,
+  host: system.Host,
+  dirs: os.Directories,
   name: String,
   state: execute.State,
 ) -> system.Effect(Result(Option(Role), String)) {
-  try_load(directory, name, state) |> report_error
+  try_load(host, dirs, name, state) |> report_error
 }
 
 /// Keep missing references available to the TUI while it has fetches in flight.
 pub fn try_load(
-  directory: String,
+  host: system.Host,
+  dirs: os.Directories,
   name: String,
   state: execute.State,
 ) -> system.Effect(Result(Option(Role), LoadError)) {
   case name {
     "user" -> system.Done(Ok(None))
     _ -> {
-      use names <- system.try(result.map_error(list(directory), invalid))
+      use names <- system.try(result.map_error(list(host, dirs), invalid))
+      let directory = location(host, dirs)
       case list.contains(names, name) {
         False -> system.Done(Error(invalid("Choose a role from " <> directory)))
         True -> {
-          let file = path.join(directory, name <> ".eyg")
+          let file = directory <> "/" <> name <> ".eyg"
           load_file(file, directory, state, Some(name))
         }
       }

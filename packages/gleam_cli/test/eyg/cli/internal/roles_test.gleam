@@ -15,7 +15,7 @@ import touch_grass/source
 
 pub fn a_missing_role_directory_is_empty_test() {
   use dirs <- helpers.with_config_dir
-  assert roles.list(roles.directory(dirs)) == Ok([])
+  assert roles.list(system.Local, dirs) == Ok([])
 }
 
 pub fn only_named_role_files_in_the_user_directory_are_selectable_test() {
@@ -25,8 +25,8 @@ pub fn only_named_role_files_in_the_user_directory_are_selectable_test() {
     let assert Ok(_) = simplifile.write(path.join(directory, file), "{")
     Nil
   })
-  assert roles.list(directory) == Ok(["broken", "reader"])
-  let load = roles.load(directory, _, helpers.state())
+  assert roles.list(system.Local, dirs) == Ok(["broken", "reader"])
+  let load = roles.load(system.Local, dirs, _, helpers.state())
   let assert system.Done(Ok(None)) = load("user")
   let assert system.Done(Error(_)) = load("../reader")
   let assert #(sandbox.Returned(Error(_)), _) =
@@ -50,7 +50,8 @@ pub fn a_role_cannot_use_the_opening_directory_test() {
      {colour: Blue({}), policy: p.deny_all}",
     )
   let assert #(sandbox.Returned(Error(error)), _) =
-    roles.load(directory, "dynamic", helpers.state()) |> sandbox.run(sandbox)
+    roles.load(system.Local, dirs, "dynamic", helpers.state())
+    |> sandbox.run(sandbox)
   assert string.contains(error, "CWD")
 }
 
@@ -72,7 +73,7 @@ pub fn policy_initializers_capture_the_environment_at_role_selection_test() {
       "{colour: Blue({}), policy: import \"shared/init.eyg\"}",
     )
   let assert #(sandbox.Returned(Ok(Some(client))), _) =
-    roles.load(directory, "client", helpers.state())
+    roles.load(system.Local, dirs, "client", helpers.state())
     |> sandbox.run(sandbox.with_env(sandbox, "KEY", "first"))
   assert client.colour == role.Blue
   let assert #(sandbox.Returned(Ok(Some(direct))), _) =

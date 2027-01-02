@@ -12,6 +12,7 @@ import gleam/string
 import loam/execute
 import loam/ir
 import loam/sandbox
+import loam/system
 import multiformats/cid/v1
 import touch_grass/source
 
@@ -135,7 +136,7 @@ pub fn import_from_repl_working_directory_test() {
       "import \"./test/fixtures/source_relative/value.eyg\"",
       [],
       [],
-      runtime.Context("/project", None),
+      runtime.Context("/project", None, system.Local),
       state(),
     )
     |> sandbox.run(sandbox)

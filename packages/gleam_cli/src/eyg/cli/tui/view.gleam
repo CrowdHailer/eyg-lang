@@ -17,6 +17,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/set
 import gleam/string
+import loam/system
 import morph/buffer as morph_buffer
 import morph/lustre/render
 import morph/projection
@@ -40,8 +41,13 @@ pub fn render_app(
       }
       agent.render(buffer.buffer_new(screen), screen, current, cache, role)
     }
-    app.Shell ->
-      render(app.shell, screen, [info.role_span(role), span.span_plain(" · ")])
+    app.Shell -> {
+      let status = case app.runtime_context.host {
+        system.Local -> " · "
+        system.Workspace(..) -> " · workspace · "
+      }
+      render(app.shell, screen, [info.role_span(role), span.span_plain(status)])
+    }
   }
   case app.commands {
     Some(dialog) -> {

@@ -3,6 +3,7 @@ import eyg/cli/internal/roles
 import eyg/interpreter/block
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
+import gleam/dict
 import gleam/option.{type Option, None, Some}
 import loam/check
 import loam/execute
@@ -19,33 +20,36 @@ import touch_grass/source
 /// The runtime only really depends on the policy not role,
 /// however it is useful for presenting the policy to keep the role.
 pub type Context {
-  Context(cwd: String, role: Option(roles.Role))
+  Context(cwd: String, role: Option(roles.Role), host: system.Host)
 }
 
 /// Run a block with the CLI's effect handlers and return its scope and cache.
 pub fn block(source, scope, context: Context, state: execute.State) {
   let work = block.execute(source, scope) |> evaluation.await
   case context.role {
-    None -> execute.effectful(work, state, block.resume)
-    Some(role) ->
+    None -> execute.with_effects(work, state, block.resume, interfaces(context))
+    Some(_) ->
       work
-      |> policy.apply_policy(role.policy, context.cwd)
+      |> policy.apply_policy(policy(context), context.cwd)
       |> execute.effectful(state, expression.resume)
   }
 }
 
-// TODO remove this as we should pass around and optional policy for more efficient running of the unrestricted case
 pub fn policy(context: Context) {
-  case context.role {
+  let gates = case context.role {
     None -> policy.unrestricted(computer.effects())
     Some(role) -> role.policy
+  }
+  case context.host {
+    system.Local -> gates
+    system.Workspace(..) -> dict.delete(gates, "Exec")
   }
 }
 
 pub fn interfaces(context: Context) {
-  case context.role {
-    None -> computer.effects()
-    Some(role) -> policy.interfaces(role.policy)
+  case context.role, context.host {
+    None, system.Local -> computer.effects()
+    _, _ -> policy.interfaces(policy(context))
   }
 }
 

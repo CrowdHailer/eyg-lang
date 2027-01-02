@@ -44,7 +44,7 @@ pub fn initial_role_applies_before_shell_config_captures_scope_test() {
   use dirs, sandbox <- helpers.with_roles
   let state = h.execute_state()
   let assert #(sandbox.Returned(Ok(role)), _) =
-    roles.load(roles.directory(dirs), "reader", state) |> sandbox.run(sandbox)
+    roles.load(system.Local, dirs, "reader", state) |> sandbox.run(sandbox)
   let input =
     source.Code(
       "let secret = perform Env(\"SECRET\")

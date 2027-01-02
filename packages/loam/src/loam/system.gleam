@@ -1,7 +1,7 @@
 import envoy
 import gleam/crypto as gcrypto
+import gleam/dict.{type Dict}
 import gleam/fetch
-import gleam/fetchx
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
@@ -14,6 +14,7 @@ import input
 import kryptos/eddsa
 import loam/exec
 import loam/internal/crypto
+import loam/workspace_fs
 import midas/effect
 import shellout
 import simplifile
@@ -332,50 +333,86 @@ pub fn try(
 }
 
 pub fn run(effect: Effect(a)) -> Promise(a) {
-  case effect {
-    Done(value) -> promise.resolve(value)
-    Exit(status) -> {
+  run_on(Local, effect)
+}
+
+/// Host authority is fixed for the whole computation, including asynchronous
+/// continuations. Policies may narrow it but cannot switch hosts.
+pub type Host {
+  Local
+  Workspace(root: workspace_fs.Root, environment: Dict(String, String))
+}
+
+pub fn run_on(host: Host, effect: Effect(a)) -> Promise(a) {
+  case effect, host {
+    Done(value), _ -> promise.resolve(value)
+    Exit(status), _ -> {
       shellout.exit(status)
       panic as "the process did not stop"
     }
-    AppendFileBits(path, bytes, resume) ->
-      run(resume(simplifile.append_bits(path, bytes)))
-    DeleteFile(path, resume) -> run(resume(simplifile.delete(path)))
-    Env(name, resume) -> run(resume(envoy.get(name) |> option.from_result))
-    Exec(input, resume) -> run(resume(exec.run(input)))
-    FileInfo(path, resume) -> {
+    AppendFileBits(path, bytes, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.append_file_bits(root, path, bytes)))
+    AppendFileBits(path, bytes, resume), Local ->
+      run_on(host, resume(simplifile.append_bits(path, bytes)))
+    DeleteFile(path, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.delete_file(root, path)))
+    DeleteFile(path, resume), Local ->
+      run_on(host, resume(simplifile.delete(path)))
+    Env(name, resume), Workspace(environment:, ..) ->
+      run_on(host, resume(dict.get(environment, name) |> option.from_result))
+    Env(name, resume), Local ->
+      run_on(host, resume(envoy.get(name) |> option.from_result))
+    Exec(_, resume), Workspace(..) ->
+      run_on(host, resume(Error("Exec is unavailable in workspaces")))
+    Exec(input, resume), Local -> run_on(host, resume(exec.run(input)))
+    FileInfo(path, resume), Workspace(root:, ..) ->
+      run_on(
+        host,
+        resume(
+          workspace_fs.file_info(root, path)
+          |> result.map(fn(info) { Metadata(info.0, info.1) }),
+        ),
+      )
+    FileInfo(path, resume), Local -> {
       let result =
         simplifile.file_info(path)
         |> result.map(fn(info) {
           Metadata(simplifile.file_info_type(info), info.size)
         })
-      run(resume(result))
+      run_on(host, resume(result))
     }
-    Now(resume) -> {
+    Now(resume), _ -> {
       let #(seconds, nanos) =
         timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-      run(resume(seconds * 1000 + nanos / 1_000_000))
+      run_on(host, resume(seconds * 1000 + nanos / 1_000_000))
     }
-    Random(max, resume) -> run(resume(int.random(max)))
-    ReadFileRange(path, offset, limit, resume) -> {
+    Random(max, resume), _ -> run_on(host, resume(int.random(max)))
+    ReadFileRange(path, offset, limit, resume), Workspace(root:, ..) ->
+      run_on(
+        host,
+        resume(workspace_fs.read_file_range(root, path, offset, limit)),
+      )
+    ReadFileRange(path, offset, limit, resume), Local -> {
       let result = case offset < 0 || limit < 0 {
         True -> Error(simplifile.Einval)
         False -> read_at_offset(path, offset, limit)
       }
-      run(resume(result))
+      run_on(host, resume(result))
     }
-    WriteFileBits(path, bytes, resume) ->
-      run(resume(simplifile.write_bits(path, bytes)))
-    WriteStdout(text, resume) -> run(resume(io.print(text)))
-    WriteStderr(text, resume) -> run(resume(io.print_error(text)))
-    GenerateKey(resume) -> run(resume(crypto.generate_key()))
-    Fetch(request, resume) -> {
-      use response <- promise.await(do_fetch(request))
-      run(resume(response))
+    WriteFileBits(path, bytes, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.write_file_bits(root, path, bytes)))
+    WriteFileBits(path, bytes, resume), Local ->
+      run_on(host, resume(simplifile.write_bits(path, bytes)))
+    WriteStdout(text, resume), _ -> run_on(host, resume(io.print(text)))
+    WriteStderr(text, resume), _ -> run_on(host, resume(io.print_error(text)))
+    GenerateKey(resume), _ -> run_on(host, resume(crypto.generate_key()))
+    Fetch(request, resume), _ -> {
+      use response <- promise.await(do_fetch(host, request))
+      run_on(host, resume(response))
     }
-    FetchStream(request, resume) -> run_stream(request, resume, Ok)
+    FetchStream(request, resume), _ -> run_stream(host, request, resume, Ok)
 
-    ReadChunk(body, resume) -> {
+    ReadChunk(body, resume), _ -> {
       use chunk <- promise.await(case body {
         Arriving(reader) -> {
           use chunk <- promise.map(fetch.read_chunk(reader))
@@ -390,23 +427,41 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
         Arrived(bits) -> promise.resolve(Ok(Some(#(bits, Arrived(<<>>)))))
       })
 
-      run(resume(chunk))
+      run_on(host, resume(chunk))
     }
-    CreateDirectory(path, resume) -> run(resume(do_create_directory(path)))
-    Cwd(resume) -> run(resume(do_cwd()))
-    Hash(algorithm, bytes, resume) -> run(resume(do_hash(algorithm, bytes)))
-    ReadDirectory(path, resume) -> run(resume(simplifile.read_directory(path)))
-    ReadFile(path, resume) -> run(resume(do_read_file(path)))
-    WriteFile(path, contents, resume) ->
-      run(resume(do_write_file(path, contents)))
-    SetPermissions(path, permissions, resume) ->
-      run(resume(do_set_permissions(path, permissions)))
-    Stdin(resume) -> run(resume(read_stdin()))
-    Prompt(text, resume) -> run(resume(input.input(text)))
-    Stdout(text, resume) -> run(resume(io.println(text)))
-    Wait(duration, resume) -> {
+    CreateDirectory(path, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.create_directory(root, path)))
+    CreateDirectory(path, resume), Local ->
+      run_on(host, resume(do_create_directory(path)))
+    Cwd(resume), Workspace(root:, ..) ->
+      run_on(host, resume(Ok(workspace_fs.cwd(root))))
+    Cwd(resume), Local -> run_on(host, resume(do_cwd()))
+    Hash(algorithm, bytes, resume), _ ->
+      run_on(host, resume(do_hash(algorithm, bytes)))
+    ReadDirectory(path, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.read_directory(root, path)))
+    ReadDirectory(path, resume), Local ->
+      run_on(host, resume(simplifile.read_directory(path)))
+    ReadFile(path, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.read_file(root, path)))
+    ReadFile(path, resume), Local -> run_on(host, resume(do_read_file(path)))
+    WriteFile(path, contents, resume), Workspace(root:, ..) ->
+      run_on(host, resume(workspace_fs.write_file(root, path, contents)))
+    WriteFile(path, contents, resume), Local ->
+      run_on(host, resume(do_write_file(path, contents)))
+    SetPermissions(path, permissions, resume), Workspace(root:, ..) ->
+      run_on(
+        host,
+        resume(workspace_fs.set_permissions(root, path, permissions)),
+      )
+    SetPermissions(path, permissions, resume), Local ->
+      run_on(host, resume(do_set_permissions(path, permissions)))
+    Stdin(resume), _ -> run_on(host, resume(read_stdin()))
+    Prompt(text, resume), _ -> run_on(host, resume(input.input(text)))
+    Stdout(text, resume), _ -> run_on(host, resume(io.println(text)))
+    Wait(duration, resume), _ -> {
       use response <- promise.await(promise.wait(duration))
-      run(resume(response))
+      run_on(host, resume(response))
     }
   }
 }
@@ -431,29 +486,51 @@ pub fn do_hash(algorithm, bytes) {
   gcrypto.hash(algorithm, bytes)
 }
 
-fn do_fetch(request) {
-  use response <- promise.map(fetchx.send_bits(request))
+fn prepare_request(host, request) {
+  let build = fn() { fetch.bitarray_request_to_fetch_request(request) }
+  case host {
+    Local -> Ok(build())
+    Workspace(..) -> workspace_request(build)
+  }
+}
+
+// A redirect would send policy-injected headers to an unchecked destination.
+@external(javascript, "./system_ffi.mjs", "workspaceRequest")
+fn workspace_request(
+  build: fn() -> fetch.FetchRequest,
+) -> Result(fetch.FetchRequest, String)
+
+fn send(host, request, prepare) {
+  case prepare_request(host, request) |> result.try(prepare) {
+    Error(reason) -> promise.resolve(Error(effect.NetworkError(reason)))
+    Ok(request) -> {
+      use response <- promise.map(fetch.raw_send(request))
+      response
+      |> result.map(fetch.from_fetch_response)
+      |> result.map_error(fetch_error)
+    }
+  }
+}
+
+fn do_fetch(host, request) {
+  use response <- promise.try_await(send(host, request, Ok))
+  use response <- promise.map(fetch.read_bytes_body(response))
   result.map_error(response, fetch_error)
 }
 
 /// Run a stream with optional host request options such as an abort signal.
 pub fn run_stream(
+  host,
   request,
   resume,
   prepare: fn(fetch.FetchRequest) -> Result(fetch.FetchRequest, String),
 ) {
-  case prepare(fetch.bitarray_request_to_fetch_request(request)) {
-    Error(reason) -> run(resume(Error(effect.NetworkError(reason))))
-    Ok(request) -> {
-      use response <- promise.await(fetch.raw_send(request))
-      let response =
-        response
-        |> result.map(fetch.from_fetch_response)
-        |> result.try(stream_response)
-        |> result.map_error(fetch_error)
-      run(resume(response))
-    }
-  }
+  use response <- promise.await(send(host, request, prepare))
+  let response =
+    result.try(response, fn(response) {
+      stream_response(response) |> result.map_error(fetch_error)
+    })
+  run_on(host, resume(response))
 }
 
 fn stream_response(response: Response(fetch.FetchBody)) {

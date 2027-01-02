@@ -18,6 +18,7 @@ import gleam/option.{None}
 import loam/execute
 import loam/os
 import loam/sandbox
+import loam/system
 import midas/continuation
 import multiformats/cid/v1
 import ogre/origin
@@ -34,7 +35,7 @@ pub const config: config.Config =
     dirs: os.Directories(config_dir: "", cache_dir: "", data_dir: ""),
   )
 
-pub const user = runtime.Context("/", None)
+pub const user = runtime.Context("/", None, system.Local)
 
 pub fn state() {
   execute.State(eyg_origin, cache.empty())

@@ -12,3 +12,14 @@ export function readStdin() {
     return Result$Error(`failed to read stdin: ${error.message}`);
   }
 }
+
+export function workspaceRequest(build) {
+  try {
+    const request = build();
+    if (!/^https?:\/\//.test(request.url)) throw new Error();
+    return Result$Ok(new Request(request, { redirect: "manual" }));
+  } catch {
+    // Invalid header diagnostics may contain credentials.
+    return Result$Error("Invalid workspace request");
+  }
+}
