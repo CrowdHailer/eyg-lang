@@ -1,0 +1,4 @@
+let agent = import "./agent.eyg"
+// Include /plans itself so the agent can create it, but exclude /plans-old.
+let plans = (path) -> { !string_starts_with(!string_append(path, "/"), "/plans/") }
+agent(plans, (request) -> { Pass(request) })

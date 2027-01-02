@@ -1,0 +1,34 @@
+// Loam resolves file paths before consulting these gates.
+(allow_path, fetch) -> {
+  let pass = (input) -> { Pass(input) }
+  let deny = (_) -> { Mock(Error("denied by agent policy")) }
+  let check = (path, input) -> {
+    match allow_path(path) {
+      True(_) -> { pass(input) }
+      False(_) -> { deny(input) }
+    }
+  }
+  let file = (input) -> { check(input.path, input) }
+  let path = (input) -> { check(input, input) }
+  {
+    append_file: file,
+    create_key: deny,
+    cwd: pass,
+    delete_file: path,
+    env: (_) -> { Mock(None({})) },
+    exec: deny,
+    exit: pass,
+    fetch,
+    flip: pass,
+    make_directory: path,
+    now: pass,
+    random: pass,
+    read_directory: path,
+    read_file: file,
+    sleep: pass,
+    standard_error: pass,
+    standard_in: deny,
+    standard_out: pass,
+    write_file: file
+  }
+}

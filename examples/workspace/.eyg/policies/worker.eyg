@@ -1,0 +1,30 @@
+let agent = import "./agent.eyg"
+let hosts = ["docs.example.com", "search.example.com"]
+let fetch = (input) -> {
+  let deny = Mock(Error("denied by worker policy"))
+  match !string_starts_with(input.path, "/") {
+    False(_) -> { deny }
+    True(_) -> {
+      // Reject ambiguous paths, alternate ports, headers and bodies by
+      // comparing the entire request with a freshly constructed GET.
+      let path = !string_replace(!string_replace(input.path, "\\", "/"), "//", "/")
+      !list_fold(hosts, deny, (host, decision) -> {
+        let request = {
+          method: GET({}),
+          scheme: HTTPS({}),
+          host,
+          port: None({}),
+          path,
+          query: input.query,
+          headers: [],
+          body: !string_to_binary("")
+        }
+        match !equal(input, request) {
+          True(_) -> { Pass(request) }
+          False(_) -> { decision }
+        }
+      })
+    }
+  }
+}
+agent((_) -> { True({}) }, fetch)
