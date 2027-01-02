@@ -4,6 +4,7 @@
 //// A new effect will not compile until it has been decided what it can do in a workspace.
 
 import filepath
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
@@ -15,7 +16,7 @@ pub type Workspace {
   Workspace(
     /// The real path of the directory that programs see as `/`.
     root: String,
-    /// The real path of `/.eyg/env`, programs cannot use any file in it.
+    /// The real path of `/.eyg/env`, programs cannot use any file in it or in `.git`.
     env_directory: String,
   )
 }
@@ -55,14 +56,15 @@ pub fn confine(
       next(resume, workspace)(Error("programs cannot be run in a workspace"))
 
     system.AppendFileBits(path, bytes, resume) -> {
-      use path, next <- file(path, resume, workspace, same)
+      use path, next <- change(path, resume, workspace, same)
       system.AppendFileBits(path, bytes, next)
     }
     system.CreateDirectory(path, resume) ->
-      file(path, resume, workspace, describe, system.CreateDirectory)
+      change(path, resume, workspace, describe, system.CreateDirectory)
     system.DeleteFile(path, resume) -> {
       // Deleting a link deletes the link, so only the links before it are followed.
       locate(path, workspace, real_parent)
+      |> outside_repository(workspace)
       |> at(resume, workspace, same, system.DeleteFile)
     }
     system.FileInfo(path, resume) ->
@@ -83,15 +85,15 @@ pub fn confine(
       next(resume, workspace)(path)
     }
     system.SetPermissions(path, permissions, resume) -> {
-      use path, next <- file(path, resume, workspace, describe)
+      use path, next <- change(path, resume, workspace, describe)
       system.SetPermissions(path, permissions, next)
     }
     system.WriteFile(path, contents, resume) -> {
-      use path, next <- file(path, resume, workspace, describe)
+      use path, next <- change(path, resume, workspace, describe)
       system.WriteFile(path, contents, next)
     }
     system.WriteFileBits(path, bytes, resume) -> {
-      use path, next <- file(path, resume, workspace, same)
+      use path, next <- change(path, resume, workspace, same)
       system.WriteFileBits(path, bytes, next)
     }
 
@@ -138,6 +140,19 @@ fn file(
   |> at(resume, workspace, describe, perform)
 }
 
+/// The same as `file`, for effects that change it.
+fn change(
+  path: String,
+  resume: fn(Result(b, e)) -> system.Effect(a),
+  workspace: Workspace,
+  describe: fn(FileError) -> e,
+  perform: fn(String, fn(Result(b, e)) -> system.Effect(a)) -> system.Effect(a),
+) -> system.Effect(a) {
+  locate(path, workspace, system.real_path)
+  |> outside_repository(workspace)
+  |> at(resume, workspace, describe, perform)
+}
+
 fn at(
   located: system.Effect(Result(String, FileError)),
   resume: fn(Result(b, e)) -> system.Effect(a),
@@ -158,12 +173,51 @@ fn locate(path, workspace: Workspace, follow) {
   use path <- system.try(result.replace_error(path, simplifile.Einval))
   use path <- system.map(follow(workspace.root <> path))
   use path <- result.try(path)
-  // Some filesystems ignore case, `/.EYG/ENV` is the same directory there.
   let hidden =
     within(string.lowercase(path), string.lowercase(workspace.env_directory))
+    || list.contains(names(path, workspace), ".git")
   case contains(workspace, path) && !hidden {
     True -> Ok(path)
     False -> Error(simplifile.Eacces)
+  }
+}
+
+/// The names in a path after the root.
+/// Some filesystems ignore case, `/.EYG/ENV` is the same directory there.
+fn names(path, workspace: Workspace) {
+  string.drop_start(path, string.length(workspace.root))
+  |> string.lowercase
+  |> string.split("/")
+}
+
+/// Git runs the programs in the config and hooks of a repository, and they are never part of a clone.
+/// So a program that changes them could run anything the next time you use git.
+fn outside_repository(located, workspace: Workspace) {
+  use path <- system.then(located)
+  use path <- system.try(path)
+  use repository <- system.map(
+    case list.last(names(path, workspace)) == Ok("head") {
+      True -> system.Done(True)
+      False -> has_head(filepath.directory_name(path), workspace)
+    },
+  )
+  case repository {
+    True -> Error(simplifile.Eacces)
+    False -> Ok(path)
+  }
+}
+
+/// Git can use a directory that is not called `.git` as a repository, but not without a `HEAD`.
+fn has_head(directory, workspace) {
+  case contains(workspace, directory) {
+    True -> {
+      use info <- system.then(system.file_info(directory <> "/HEAD"))
+      case info {
+        Ok(system.Metadata(kind: simplifile.File, ..)) -> system.Done(True)
+        _ -> has_head(filepath.directory_name(directory), workspace)
+      }
+    }
+    False -> system.Done(False)
   }
 }
 

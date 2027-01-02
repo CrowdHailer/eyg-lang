@@ -115,6 +115,61 @@ pub fn deleting_a_link_keeps_its_target_test() {
   assert simplifile.read(directory <> "/outside") == Ok("outside")
 }
 
+fn run_in(workspace, sandbox, program) {
+  let confined = workspace.confine(program, workspace)
+  let assert #(sandbox.Returned(result), _) = sandbox.run(confined, sandbox)
+  result
+}
+
+pub fn git_repositories_are_for_the_computer_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_file("/project/.git/config", "[core]")
+    |> sandbox.with_file("/project/nested/.git", "gitdir: ../.git/modules/a")
+    |> sandbox.with_file("/project/bare/HEAD", "ref: refs/heads/main")
+    |> sandbox.with_file("/project/bare/config", "[core]")
+    |> sandbox.with_file("/project/docs/HEAD/index", "")
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  list.each(
+    [
+      "/.git", "/.git/config", "/.git/hooks/pre-commit", "/.GIT/config",
+      "/nested/.git", "/docs/.git/config", "/docs/new/HEAD", "/docs/new/head",
+      "/bare/HEAD", "/bare/config", "/bare/hooks/pre-commit",
+    ],
+    fn(path) {
+      let denied = Error(simplifile.Eacces)
+      let described = Error("Permission denied")
+      assert run_in(workspace, sandbox, system.append_file_bits(path, <<>>))
+        == denied
+      assert run_in(workspace, sandbox, system.write_file_bits(path, <<>>))
+        == denied
+      assert run_in(workspace, sandbox, system.delete_file(path)) == denied
+      assert run_in(workspace, sandbox, system.write_file(path, ""))
+        == described
+      assert result.replace(
+          run_in(workspace, sandbox, system.create_directory(path)),
+          Nil,
+        )
+        == described
+      assert run_in(workspace, sandbox, system.set_permissions(path, 0o755))
+        == described
+    },
+  )
+  list.each(["/.git/config", "/nested/.git", "/.GIT/config"], fn(path) {
+    let assert Error(_) =
+      run_in(workspace, sandbox, system.read_file_range(path, 0, 1))
+    let assert Error(_) = run_in(workspace, sandbox, system.file_info(path))
+  })
+  assert run_in(workspace, sandbox, system.read_file("/bare/config"))
+    == Ok("[core]")
+  use path <- list.each([
+    "/.gitignore", "/.github", "/docs/a.git", "/docs/HEAD/index",
+    "/docs/HEAD.md",
+  ])
+  assert run_in(workspace, sandbox, system.write_file(path, "")) == Ok(Nil)
+}
+
 pub fn the_environment_and_programs_are_not_available_test() {
   let sandbox =
     sandbox.sandbox()
