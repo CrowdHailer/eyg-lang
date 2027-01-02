@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { dirname, join, basename } from 'node:path';
 import { Result$Ok, Result$Error, BitArray$BitArray } from "../../gleam.mjs";
 import * as $simplifile from "../../../simplifile/simplifile.mjs";
 
@@ -16,6 +17,26 @@ export function readAtOffset(path, offset, limit) {
     }
   } catch (error) {
     return Result$Error(cast_error(error.code));
+  }
+}
+
+export function realPath(path) {
+  try {
+    return Result$Ok(followLinks(path));
+  } catch (error) {
+    return Result$Error(cast_error(error.code));
+  }
+}
+
+function followLinks(path) {
+  try {
+    return fs.realpathSync.native(path);
+  } catch (error) {
+    // A link to a missing file is not itself missing. Creating the file would follow the link.
+    const missing =
+      error.code === "ENOENT" && !fs.lstatSync(path, { throwIfNoEntry: false });
+    if (!missing) throw error;
+    return join(followLinks(dirname(path)), basename(path));
   }
 }
 

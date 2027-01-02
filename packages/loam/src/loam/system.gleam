@@ -72,6 +72,7 @@ pub type Effect(a) {
     limit: Int,
     resume: fn(Result(BitArray, simplifile.FileError)) -> Effect(a),
   )
+  RealPath(String, fn(Result(String, simplifile.FileError)) -> Effect(a))
   SetPermissions(String, Int, fn(Result(Nil, String)) -> Effect(a))
   Stdin(fn(Result(String, String)) -> Effect(a))
   Stdout(String, fn(Nil) -> Effect(a))
@@ -133,6 +134,12 @@ pub fn random(max) {
 /// negative offsets or limits return `Einval` when the effect runs.
 pub fn read_file_range(path, offset, limit) {
   ReadFileRange(path, offset, limit, Done)
+}
+
+/// The absolute path of a file once every symbolic link is followed.
+/// The end of the path may be missing, so that the path of a new file can be found.
+pub fn real_path(path) {
+  RealPath(path, Done)
 }
 
 pub fn write_file_bits(path, contents) {
@@ -248,6 +255,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       ReadFileRange(path, offset, limit, fn(result) {
         then(resume(result), func)
       })
+    RealPath(path, resume) ->
+      RealPath(path, fn(result) { then(resume(result), func) })
     WriteFileBits(path, bytes, resume) ->
       WriteFileBits(path, bytes, fn(result) { then(resume(result), func) })
     WriteStdout(text, resume) ->
@@ -364,6 +373,7 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
       }
       run(resume(result))
     }
+    RealPath(path, resume) -> run(resume(do_real_path(path)))
     WriteFileBits(path, bytes, resume) ->
       run(resume(simplifile.write_bits(path, bytes)))
     WriteStdout(text, resume) -> run(resume(io.print(text)))
@@ -524,3 +534,6 @@ fn read_at_offset(
   offset: Int,
   limit: Int,
 ) -> Result(BitArray, simplifile.FileError)
+
+@external(javascript, "./internal/file_ffi.mjs", "realPath")
+fn do_real_path(path: String) -> Result(String, simplifile.FileError)

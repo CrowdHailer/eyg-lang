@@ -233,6 +233,13 @@ pub fn run(
         })
       run(resume(contents), sandbox)
     }
+    // There are no links in this filesystem.
+    system.RealPath(path, resume) -> {
+      let path =
+        file_system.resolve_path(option.Some(sandbox.cwd), path)
+        |> result.replace_error(simplifile.Einval)
+      run(resume(path), sandbox)
+    }
     system.WriteFileBits(path, bytes, resume) -> {
       let #(outcome, sandbox) =
         mutate_file_system(sandbox, path, fn(fs, path) {

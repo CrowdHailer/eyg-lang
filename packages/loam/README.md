@@ -10,6 +10,12 @@ Run the resulting effect with `system.run` or `sandbox.run`.
 `loam/check` type checks EYG, loading references in the same way.
 `loam/source.normalize_input` resolves file inputs against an explicit working directory.
 
+## Workspaces
+
+`loam/workspace.confine` turns an effect into one that can only use a directory of the computer.
+Paths are found in that directory as if it was `/`.
+Links out of it are refused, the environment is empty and programs cannot be run.
+
 ## Development
 
 ```sh
