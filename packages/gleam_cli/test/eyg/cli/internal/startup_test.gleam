@@ -37,7 +37,8 @@ fn computer() {
     #("/home/.config/eyg/roles/personal.eyg", reader),
     #(
       "/home/.config/eyg/workspace/home/granted.json",
-      "{\"env\": [\"TOKEN\", \"UNSET\"]}",
+      "{\"env\": [\"TOKEN\", \"UNSET\"],
+        \"local\": [\"localhost:3000\"]}",
     ),
     #("/home/.config/eyg/workspace/home/invalid.json", "{\"env\": \"TOKEN\"}"),
     #("/home/granted/env", "TOKEN=test"),
@@ -157,6 +158,17 @@ pub fn the_configuration_grants_a_workspace_variables_from_the_host_test() {
   assert run(context, "perform Env(\"TOKEN\")") == "None({})"
   let invalid = args.Options(..project, place: args.Workspace("invalid"))
   let assert Error("invalid workspace grants: " <> _) = start(invalid)
+}
+
+pub fn the_configuration_grants_a_workspace_local_hosts_test() {
+  let local = fn(options) {
+    let assert Ok(runtime.Context(workspace: Some(workspace), ..)) =
+      start(options)
+    workspace.local
+  }
+  assert local(args.Options(..project, place: args.Workspace("granted")))
+    == ["localhost:3000"]
+  assert local(project) == []
 }
 
 pub fn an_env_file_cannot_be_a_link_test() {

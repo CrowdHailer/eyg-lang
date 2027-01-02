@@ -72,7 +72,7 @@ Programs, and anything they import, see the workspace as the whole computer:
   The config of a repository can make the next `git status` on your computer run any program.
   So any other directory that git would use as a repository cannot be changed.
 
-You can [grant](#workspace-grants) a workspace variables from your computer.
+You can [grant](#workspace-grants) a workspace variables and local hosts from your computer.
 
 The env file has a `KEY=value` on each line.
 Its path is on your computer and not in the workspace, so it can be a file the project cannot read.
@@ -99,11 +99,18 @@ For `/home/me/project` it is `~/.config/eyg/workspace/home/me/project.json`.
 On macOS `~/.config` is `~/Library/Application Support`, unless `XDG_CONFIG_HOME` is set.
 
 ```json
-{"env": ["EDITOR"]}
+{
+  "env": ["EDITOR"],
+  "local": ["localhost:3000"]
+}
 ```
 
 `env` lists variables the workspace can read.
 Variables in an env file replace granted ones.
+
+`local` lists hosts on your computer or its networks that `Fetch` can reach.
+Each is written as it is in a URL, with the port unless it is the default.
+List a host here if you need an HTTP proxy that does not accept IP addresses, as it is otherwise asked for the address that was checked.
 
 ### Run a script
 

@@ -58,8 +58,8 @@ fn open_workspace(options: args.Options, dirs: os.Directories) {
       use config <- system.then(system.real_path(config))
       case result.map(config, workspace.contains(workspace, _)) {
         Ok(False) -> {
-          use names <- system.then(read_grants(dirs, workspace))
-          use names <- system.try(names)
+          use grants <- system.then(read_grants(dirs, workspace))
+          use #(names, workspace) <- system.try(grants)
           use granted <- system.then(host_env(names))
           use env <- system.map(read_env(options.env_file))
           use env <- result.map(env)
@@ -76,7 +76,7 @@ fn open_workspace(options: args.Options, dirs: os.Directories) {
   }
 }
 
-/// The host variables that the user lets a workspace use.
+/// The host variables and local hosts that the user lets a workspace use.
 /// They are listed in the user's configuration, where the project cannot change them.
 fn read_grants(dirs: os.Directories, workspace: workspace.Workspace) {
   let file =
@@ -90,7 +90,9 @@ fn read_grants(dirs: os.Directories, workspace: workspace.Workspace) {
   json.parse(contents, {
     let names = decode.list(decode.string)
     use env <- decode.optional_field("env", [], names)
-    decode.success(env)
+    use local <- decode.optional_field("local", [], names)
+    let workspace = workspace.Workspace(..workspace, local:)
+    decode.success(#(env, workspace))
   })
   |> result.replace_error("invalid workspace grants: " <> file)
 }
