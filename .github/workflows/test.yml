@@ -197,6 +197,13 @@ jobs:
         run: |
           packages/gleam_cli/bin/compile
           packages/gleam_cli/dist/eyg script entry.eyg
+      - name: The CLI does not run code configured by the directory it starts in
+        if: matrix.package == 'gleam_cli'
+        run: |
+          eyg="$PWD/packages/gleam_cli/dist/eyg"
+          cd "$(mktemp -d)"
+          echo 'preload = ["./missing.js"]' > bunfig.toml
+          "$eyg" version
   test-eyg-latest:
     runs-on: ubuntu-latest
     steps:

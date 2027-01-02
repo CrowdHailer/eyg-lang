@@ -18,8 +18,12 @@ version="${version:-dev}"
 
 gleam build
 
+# Bun loads .env and runs preloads from bunfig.toml in the directory where the binary starts.
+# That directory can be an untrusted project, so neither is loaded.
 bun build build/dev/javascript/eyg_cli/eyg_cli.mjs \
   --compile \
+  --no-compile-autoload-dotenv \
+  --no-compile-autoload-bunfig \
   ${target:+--target="$target"} \
   --define EYG_VERSION="\"$version\"" \
   --footer="main();" \
