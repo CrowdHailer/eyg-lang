@@ -21,7 +21,7 @@ export function readAtOffset(path, offset, limit) {
 
 // copied from simplifile
 // Can be removed if a read_bytes_range function is added to simplifile
-function cast_error(error_code) {
+export function cast_error(error_code) {
   switch (error_code) {
     case "EACCES":
       return new $simplifile.Eacces();
