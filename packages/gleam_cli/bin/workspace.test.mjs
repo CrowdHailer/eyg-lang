@@ -1,7 +1,7 @@
 // Run after ./bin/compile to exercise the standalone binary, including startup.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true }));
 
+function run(...args) {
+  return invoke(home, "run", "--workspace", root, ...args);
+}
+
 function invoke(cwd, ...args) {
   const result = spawnSync(eyg, args, {
     cwd,
@@ -26,6 +30,24 @@ function invoke(cwd, ...args) {
   return result;
 }
 
+function output(...args) {
+  const { status, stdout, stderr } = run(...args);
+  expect(status, stderr).toBe(0);
+  return stdout;
+}
+
+test("linked and malformed markers fail closed, explicit escape skips discovery", () => {
+  writeFileSync(join(home, "outside.eyg"), 'perform StandardOut("ok")');
+  const marker = join(root, ".eyg");
+  writeFileSync(marker, "");
+  expect(invoke(root, "run", "../outside.eyg").stderr).toContain("Cannot discover");
+  rmSync(marker);
+  mkdirSync(join(home, "other"));
+  symlinkSync(join(home, "other"), marker, "junction");
+  expect(invoke(root, "run", "../outside.eyg").stderr).toContain("Cannot discover");
+  expect(invoke(root, "--escape", "run", "../outside.eyg").stdout).toBe("ok");
+});
+
 test("Bun ignores local startup files even before workspace selection", () => {
   writeFileSync(join(root, "bunfig.toml"), 'logLevel = "bogus"');
   writeFileSync(join(root, ".env"), 'FROM_DOTENV=bad');
@@ -33,4 +55,70 @@ test("Bun ignores local startup files even before workspace selection", () => {
   expect(invoke(root, "run", "-c", code).stdout).toBe("absent");
   mkdirSync(join(root, ".eyg"));
   expect(invoke(root, "run", "-c", code).stdout).toBe("absent");
+});
+
+test("absolute source, relative imports and file effects share a virtual root", () => {
+  const fixtures = join(import.meta.dir, "../test/fixtures/source_relative");
+  cpSync(fixtures, join(root, "src"), { recursive: true });
+  // main and its imported helper each assert the content of their own data.txt.
+  expect(output("/src/main.eyg")).toBe("");
+  expect(output("-c", `
+    let _ = match perform CWD({}) {
+      Ok(dir) -> { perform StandardOut(dir) }
+      Error(_) -> { perform StandardOut("no cwd") }
+    }
+    match !equal(perform ReadDirectory("/"), Ok([{name: "src", type: Directory({})}])) {
+      True(_) -> { perform StandardOut("src") }
+      False(_) -> { perform StandardOut("wrong directory") }
+    }`)).toBe("/src");
+});
+
+test("user cannot import hidden files or reach the parent through a link", () => {
+  mkdirSync(join(root, ".eyg/env"), { recursive: true });
+  writeFileSync(join(root, ".eyg/env/private.eyg"), '"private"');
+  writeFileSync(join(home, "outside.eyg"), '"outside"');
+  symlinkSync("../outside.eyg", join(root, "link.eyg"));
+  for (const path of ["/.eyg/env/private.eyg", "../outside.eyg", "./link.eyg"]) {
+    const result = run("--role", "user", "-c", `perform StandardOut(import "${path}")`);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).not.toContain(home);
+  }
+});
+
+test("user cannot execute host programs", () => {
+  const result = run("-c", `
+    perform Exec({program: "/bin/true", arguments: [], directory: "/", environment: []})`);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("unhandled effect Exec");
+});
+
+test("env files grant values without expansion, including after an asynchronous effect", () => {
+  const dir = join(root, ".eyg/env");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "local"), 'API_KEY="literal $HOME"\nOTHER=hello=world\n');
+  const code = `
+    let _ = perform Sleep(1)
+    let show = (name) -> {
+      match perform Env(name) {
+        Some(value) -> { perform StandardOut(value) }
+        None(_) -> { perform StandardOut("-") }
+      }
+    }
+    let _ = show("API_KEY")
+    let _ = show("OTHER")
+    show("HOME")`;
+  expect(output("-c", code)).toBe("---");
+  for (const file of [".eyg/env/local", join(dir, "local")]) {
+    expect(output("--env-file", file, "-c", code)).toBe("literal $HOMEhello=world-");
+  }
+  writeFileSync(join(home, "host.env"), "API_KEY=outside");
+  expect(output("--env-file", "host.env", "-c", code)).toBe("outside--");
+  symlinkSync(join(home, "host.env"), join(dir, "link"));
+  writeFileSync(join(root, "visible"), "API_KEY=visible");
+  for (const file of [".eyg/env/link", ".eyg/env/missing", join(root, "visible")]) {
+    const result = run("--env-file", file, "-c", code);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+  }
 });

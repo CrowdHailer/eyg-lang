@@ -1,0 +1,2 @@
+# main.eyg compares the exact bytes including a single LF.
+data.txt text eol=lf

@@ -9,7 +9,18 @@ pub type RoleSource {
 
 pub const user = Named("user")
 
-const role_flags = " [--role <name> | --policy <path>]"
+const role_flags =
+  " [--workspace <path> | --escape] [--env-file <file>] [--role <name> | --policy <path>]"
+
+pub type Mode {
+  Discover
+  Workspace(String)
+  Escape
+}
+
+pub type Launch {
+  Launch(mode: Mode, env_file: Option(String), command: Args)
+}
 
 pub type Args {
   Shell(input: Option(source.Input), role: RoleSource)
@@ -32,70 +43,100 @@ pub type Args {
 }
 
 pub fn parse(args) {
+  options(args, "", Discover, None, None)
+}
+
+// Stop parsing options at the first program. Everything after it belongs to
+// the script, including any flags that happen to have the same spelling.
+fn options(args, command, root, env_file, role) {
+  let invalid = Launch(Discover, None, usage(command <> role_flags))
   case args {
-    [] -> Shell(None, user)
-    // TODO move to proper args parser
-    ["shell", ..rest] -> {
-      use role, rest <- with_role("shell", rest)
-      optional("shell" <> role_flags, rest, Shell(_, role))
-    }
-    ["tui", ..rest] -> {
-      use role, rest <- with_role("tui", rest)
-      optional("tui" <> role_flags, rest, Tui(app.Shell, _, role))
-    }
-    // TODO should chat have the same options as TUI?
-    ["chat", ..rest] -> {
-      use role, rest <- with_role("chat", rest)
+    ["--escape", ..rest] ->
+      case root, env_file {
+        Discover, None -> options(rest, command, Escape, None, role)
+        _, _ -> invalid
+      }
+    [flag, ..rest]
+      if flag == "--role"
+      || flag == "--policy"
+      || flag == "--workspace"
+      || flag == "--env-file"
+    -> {
       case rest {
-        [] -> Tui(app.Chat, None, role)
-        _ -> usage("chat" <> role_flags)
+        [] | ["", ..] | ["-" <> _, ..] -> invalid
+        [value, ..rest] ->
+          case flag, root, env_file, role {
+            "--workspace", Discover, _, _ ->
+              options(rest, command, Workspace(value), env_file, role)
+            "--env-file", _, None, _ if root != Escape ->
+              options(rest, command, root, Some(value), role)
+            "--role", _, _, None ->
+              options(rest, command, root, env_file, Some(Named(value)))
+            "--policy", _, _, None ->
+              options(rest, command, root, env_file, Some(PolicyFile(value)))
+            _, _, _, _ -> invalid
+          }
       }
     }
-    ["run", ..rest] -> {
-      use role, rest <- with_role("run", rest)
-      required("run" <> role_flags, rest, Run(_, role))
-    }
-    ["script", ..rest] -> with_role("script", rest, script)
-    ["eval", ..rest] -> required("eval", rest, Eval)
-    ["check", ..rest] -> required("check", rest, Check)
-    ["compile", ..rest] -> required("compile", rest, Compile)
-    ["parse", ..rest] -> required("parse", rest, Parse)
-    ["share", ..rest] -> required("share", rest, Share)
-    ["fetch", cid] -> Fetch(cid:)
-    ["publish", package, file] -> Publish(package:, file:)
-    ["signatory", "initial", name] -> SignatoryInitial(name:)
-    ["signatory", "list"] -> SignatoryList
-    ["signatory", "show", alias] -> SignatoryShow(alias:)
-    ["signatory", ..] ->
+    [name, ..rest]
+      if command == ""
+      && {
+        name == "shell"
+        || name == "tui"
+        || name == "chat"
+        || name == "run"
+        || name == "script"
+        || name == "eval"
+        || name == "check"
+        || name == "compile"
+        || name == "parse"
+        || name == "share"
+        || name == "fetch"
+        || name == "publish"
+        || name == "signatory"
+      }
+    -> options(rest, name, root, env_file, role)
+    _ -> Launch(root, env_file, command_args(command, args, role))
+  }
+}
+
+fn command_args(command, args, selection) {
+  let role = option.unwrap(selection, user)
+  case command, args {
+    "", [] -> Shell(None, role)
+    "shell", rest -> optional("shell" <> role_flags, rest, Shell(_, role))
+    "tui", rest -> optional("tui" <> role_flags, rest, Tui(app.Shell, _, role))
+    "chat", [] -> Tui(app.Chat, None, role)
+    "chat", _ -> usage("chat" <> role_flags)
+    "run", rest -> required("run" <> role_flags, rest, Run(_, role))
+    "script", rest -> script(role, rest)
+    "", ["help"] | "", ["--help"] | "", ["-h"] -> Help
+    "", ["version"] | "", ["--version"] | "", ["-V"] -> Version
+    "", _ -> script(role, args)
+    _, _ if selection != None ->
+      usage(command <> " does not accept --role or --policy")
+    "eval", rest -> required("eval", rest, Eval)
+    "check", rest -> required("check", rest, Check)
+    "compile", rest -> required("compile", rest, Compile)
+    "parse", rest -> required("parse", rest, Parse)
+    "share", rest -> required("share", rest, Share)
+    "fetch", [cid] -> Fetch(cid:)
+    "publish", [package, file] -> Publish(package:, file:)
+    "signatory", ["initial", name] -> SignatoryInitial(name:)
+    "signatory", ["list"] -> SignatoryList
+    "signatory", ["show", alias] -> SignatoryShow(alias:)
+    "signatory", _ ->
       usage(
         "signatory initial <name> | eyg signatory list | eyg signatory show <name>",
       )
-    ["fetch", ..] -> usage("fetch <cid>")
-    ["publish", ..] -> usage("publish <package> <file>")
-    ["help"] | ["--help"] | ["-h"] -> Help
-    ["version"] | ["--version"] | ["-V"] -> Version
-    _ -> script(user, args)
+    "fetch", _ -> usage("fetch <cid>")
+    "publish", _ -> usage("publish <package> <file>")
+    _, _ -> usage(command)
   }
 }
 
 fn usage(command) {
   InvalidArguments("usage: eyg " <> command)
-}
-
-fn with_role(command, args, parse) {
-  case args {
-    ["--role", ..rest] -> role_argument(command, rest, Named, parse)
-    ["--policy", ..rest] -> role_argument(command, rest, PolicyFile, parse)
-    _ -> parse(user, args)
-  }
-}
-
-fn role_argument(command, args, wrap, parse) {
-  case args {
-    [] | ["", ..] | ["-" <> _, ..] | [_, "--role", ..] | [_, "--policy", ..] ->
-      usage(command <> role_flags)
-    [value, ..rest] -> parse(wrap(value), rest)
-  }
 }
 
 fn script(role, args) {
@@ -131,6 +172,8 @@ fn program(args) {
     ["-", ..rest] | ["--stdin", ..rest] -> Ok(#(source.Stdin, rest))
     ["#" <> _ as code, ..rest] | ["@" <> _ as code, ..rest] ->
       Ok(#(source.Code(code), rest))
+    // A mistyped workspace flag must never select a local script.
+    ["-" <> _, ..] -> Error(Nil)
     [file, ..rest] -> Ok(#(source.File(file), rest))
     [] -> Error(Nil)
   }
@@ -193,7 +236,11 @@ commands:
   signatory show <name>  show signatory metadata and complete hub event history
   help, --help, -h       show this message
   version, --version, -V show the eyg version
-options (choose one before the program or shell configuration):
+options (before the program or shell configuration):
+  By default the nearest .eyg directory selects a workspace rooted at its parent.
+  --workspace <path>     explicitly use this directory as / with an empty env and no Exec
+  --escape               bypass discovery and allow host files, environment and Exec
+  --env-file <file>      load workspace variables from .eyg/env or a host file outside the root
   --role <name>          use a named role (default: user)
   --policy <path>        use a policy file and show its path as the role name
 environment:

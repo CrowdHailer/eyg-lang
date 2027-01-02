@@ -6,6 +6,7 @@ import eyg/cli/eval
 import eyg/cli/fetch
 import eyg/cli/internal/config
 import eyg/cli/internal/roles
+import eyg/cli/internal/workspace
 import eyg/cli/parse
 import eyg/cli/publish
 import eyg/cli/run
@@ -15,13 +16,16 @@ import eyg/cli/share
 import eyg/cli/shell
 import eyg/cli/signatory
 import eyg/cli/tui
+import eyg/cli/tui/app
 import eyg/cli/version
 import eyg/hub/cache
 import gleam/javascript/promise
 import gleam/javascript/promisex
+import gleam/option.{None, Some}
 import gleam/result
 import loam/execute
 import loam/system
+import loam/workspace_fs
 
 pub fn main() -> promise.Promise(Nil) {
   start(argv.load().arguments)
@@ -40,14 +44,42 @@ pub fn start(arguments: List(String)) -> promise.Promise(Nil) {
   |> system.run
 }
 
-fn execute(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
-  case parsed {
+fn execute(launch: args.Launch) -> promise.Promise(Result(Int, String)) {
+  case launch.command {
     args.Help -> help() |> system.run()
     args.Version -> version() |> system.run()
-    args.InvalidArguments(message) ->
-      system.Done(Error(message)) |> system.run()
-
-    _ -> with_config(parsed)
+    args.InvalidArguments(message) -> promise.resolve(Error(message))
+    command -> {
+      use root <- promisex.try_sync(case launch.mode {
+        args.Discover -> workspace_fs.discover()
+        args.Workspace(directory) ->
+          workspace_fs.open(directory) |> result.map(Some)
+        args.Escape -> Ok(None)
+      })
+      case root, command {
+        None, _ if launch.env_file != None ->
+          promise.resolve(Error("--env-file requires a workspace"))
+        None, _ -> {
+          use config <- promise.await(config.load() |> system.run())
+          use config <- promisex.try_sync(
+            config |> result.replace_error("failed to load config"),
+          )
+          dispatch(command, config, system.Local)
+        }
+        Some(_), args.Tui(app.Chat, ..)
+        | Some(_), args.Publish(..)
+        | Some(_), args.SignatoryInitial(_)
+        | Some(_), args.SignatoryList
+        | Some(_), args.SignatoryShow(_)
+        -> promise.resolve(Error("This command is unavailable in a workspace"))
+        Some(root), _ -> {
+          use host <- promise.try_await(
+            system.run(workspace.load(root, launch.env_file)),
+          )
+          dispatch(command, config.workspace(), host)
+        }
+      }
+    }
   }
 }
 
@@ -59,14 +91,6 @@ fn help() {
 fn version() {
   use Nil <- system.map(system.stdout("eyg " <> version.string()))
   Ok(0)
-}
-
-fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
-  use config <- promise.await(config.load() |> system.run())
-  use config <- promisex.try_sync(
-    config |> result.replace_error("failed to load config"),
-  )
-  dispatch(parsed, config, system.Local)
 }
 
 fn dispatch(parsed: args.Args, config: config.Config, host) {
