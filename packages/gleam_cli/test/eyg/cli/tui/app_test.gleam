@@ -359,7 +359,9 @@ pub fn connect_rejects_an_oversized_paste_instead_of_saving_a_partial_token_test
 }
 
 fn choose_role(app, name, sandbox) {
-  let assert #(app, []) = keys(app, ["/", "r", "enter"])
+  let assert #(app, [list]) = keys(app, ["/", "r", "enter"])
+  let assert #(sandbox.Returned(listed), _) = sandbox.run(list, sandbox)
+  let assert #(app, []) = app.update(app, listed)
   let assert #(app, [load]) =
     keys(app, list.append(string.to_graphemes(name), ["enter"]))
   let assert #(sandbox.Returned(loaded), _) = sandbox.run(load, sandbox)
@@ -452,8 +454,9 @@ pub fn shell_records_only_the_output_passed_by_the_role_test() {
 pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() {
   use dirs, sandbox <- helpers.with_roles
   let directory = roles.directory(dirs)
-  let assert Ok(_) =
-    simplifile.write(
+  let sandbox =
+    sandbox
+    |> sandbox.with_file(
       path.join(directory, "prefix.eyg"),
       "let p = import \"./shared/policy.eyg\"
        let standard_out = (text) -> {
@@ -461,12 +464,7 @@ pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() 
        }
        {colour: Blue({}), policy: {standard_out, ..p.deny_all}}",
     )
-  let sandbox =
-    sandbox.with_file(
-      sandbox,
-      path.join(directory, "shared/prefix.eyg"),
-      "\"ok: \"",
-    )
+    |> sandbox.with_file(path.join(directory, "shared/prefix.eyg"), "\"ok: \"")
   let app = choose_role(start(app.Shell, dirs), "prefix", sandbox)
   let assert #(sandbox.Returned(code.Wrote("ok: hi", _)), _) =
     h.run(app.runtime_context, "perform StandardOut(\"hi\")", app.execute_state)
@@ -555,8 +553,9 @@ pub fn role_selection_waits_for_the_shells_pending_module_test() {
   use dirs, sandbox <- helpers.with_roles
   let module = ir.integer(3)
   let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))
-  let assert Ok(_) =
-    simplifile.write(
+  let sandbox =
+    sandbox.with_file(
+      sandbox,
       path.join(roles.directory(dirs), "joined.eyg"),
       "let _ = " <> reference <> "
        let p = import \"shared/policy.eyg\"

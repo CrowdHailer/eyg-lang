@@ -57,6 +57,7 @@ pub type Screen {
 pub type Event {
   Input(backend.InputEvent, scroll_limit: fn(agent.Agent) -> Int)
   Models(Int, List(#(String, String)))
+  RolesListed(Int, Result(List(String), String))
   RoleLoaded(Int, String, Result(Option(roles.Role), roles.LoadError))
   CacheUpdated(cache.ActionCompleted)
   ShellTask(state.Message)
@@ -132,6 +133,19 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
 fn transition(app: App, event: Event) {
   case event, app.commands, app.screen {
     Input(backend.KeyPress("ctrl+q"), ..), _, _ -> #(App(..app, quit: True), [])
+    RolesListed(ref, result), Some(Picker("Role", box)), _
+      if ref == app.discovery
+    ->
+      case result {
+        Error(reason) -> role_error(App(..app, commands: None), reason)
+        Ok(names) -> {
+          let items = list.map(names, fn(name) { #(name, "") })
+          let box =
+            combobox.Combobox(..box, items: list.append(box.items, items))
+          #(App(..app, commands: Some(Picker("Role", box))), [])
+        }
+      }
+    RolesListed(..), _, _ -> #(app, [])
     RoleLoaded(ref, name, result), Some(Picker("Loading role", _)), _
       if ref == app.discovery
     -> {
@@ -385,15 +399,11 @@ fn select(app: App, menu, value) {
       [],
     )
     _, "Commands", "role" -> {
-      let directory = roles.directory(app.dirs)
-      case roles.list(directory) {
-        Error(reason) -> role_error(app, reason)
-        Ok(names) -> {
-          let items = list.map(names, fn(name) { #(name, "") })
-          let items = [#("user", "unrestricted access"), ..items]
-          #(picker(app, "Role", items), [])
-        }
-      }
+      let ref = app.discovery + 1
+      let task =
+        roles.list(roles.directory(app.dirs)) |> system.map(RolesListed(ref, _))
+      let items = [#("user", "unrestricted access")]
+      #(picker(App(..app, discovery: ref), "Role", items), [task])
     }
     _, "Role", name if name != "" -> {
       let ref = app.discovery + 1

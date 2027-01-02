@@ -54,22 +54,18 @@ pub fn with_config_dir(run) {
 pub fn with_roles(run) {
   use dirs <- with_config_dir
   let directory = roles.directory(dirs)
-  let assert Ok(_) = simplifile.create_directory_all(directory)
-  let assert Ok(_) =
-    simplifile.write(
-      path.join(directory, "reader.eyg"),
-      "let p = import \"./shared/policy.eyg\"
-     {colour: Green({}), policy: p.read_only([\"/library\"])}",
-    )
-  let assert Ok(_) = simplifile.write(path.join(directory, "broken.eyg"), "{")
-  // The CLI discovers role files on disk and resolves their imports via Loam.
   let assert Ok(policy) =
     simplifile.read("../../eyg_packages/overlay/policy.eyg")
-  let sandbox =
-    sandbox.sandbox()
-    |> sandbox.with_cwd("/project")
-    |> sandbox.with_file(path.join(directory, "shared/policy.eyg"), policy)
-  run(dirs, sandbox)
+  sandbox.sandbox()
+  |> sandbox.with_cwd("/project")
+  |> sandbox.with_file(path.join(directory, "shared/policy.eyg"), policy)
+  |> sandbox.with_file(path.join(directory, "broken.eyg"), "{")
+  |> sandbox.with_file(
+    path.join(directory, "reader.eyg"),
+    "let p = import \"./shared/policy.eyg\"
+     {colour: Green({}), policy: p.read_only([\"/library\"])}",
+  )
+  |> run(dirs, _)
 }
 
 pub fn vacant_cid_response() {

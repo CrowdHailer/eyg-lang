@@ -2,7 +2,6 @@
 
 import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding/error
-import eyg/cli/internal/config
 import eyg/hub/cache
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
@@ -11,12 +10,13 @@ import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import loam/check
 import loam/execute
 import loam/os
 import loam/system
-import plinthx/node/fs
 import plinthx/node/path
+import simplifile
 import touch_grass/file_system
 import touch_grass/harness/computer
 import touch_grass/policy
@@ -41,13 +41,20 @@ pub fn directory(dirs: os.Directories) {
   path.join(dirs.config_dir, "eyg/roles")
 }
 
-pub fn list(directory: String) -> Result(List(String), String) {
-  case path.is_absolute(directory) {
-    False -> Error("Expected an absolute configuration directory")
-    True -> {
-      use names <- result.map(config.file_names(directory, ".eyg"))
-      list.filter(names, fn(name) { name != "user" })
-    }
+pub fn list(directory: String) -> system.Effect(Result(List(String), String)) {
+  use files <- system.map(system.read_directory(directory))
+  case files {
+    Ok(files) ->
+      list.filter_map(files, role_name) |> list.sort(string.compare) |> Ok
+    Error(simplifile.Enoent) -> Ok([])
+    Error(_) -> Error("Cannot list " <> directory)
+  }
+}
+
+fn role_name(file) {
+  case string.ends_with(file, ".eyg"), file {
+    False, _ | _, "." <> _ | _, "user.eyg" -> Error(Nil)
+    True, _ -> Ok(string.drop_end(file, 4))
   }
 }
 
@@ -69,7 +76,8 @@ pub fn try_load(
   case name {
     "user" -> system.Done(Ok(None))
     _ -> {
-      use names <- system.try(result.map_error(list(directory), invalid))
+      use names <- system.then(list(directory))
+      use names <- system.try(result.map_error(names, invalid))
       case list.contains(names, name) {
         False -> system.Done(Error(invalid("Choose a role from " <> directory)))
         True -> {
@@ -123,7 +131,8 @@ fn evaluate(file, directory, state, expected) {
     file_system.resolve_path(Some(directory), file)
     |> result.replace_error(invalid("invalid file path")),
   )
-  use code <- system.try(result.map_error(fs.read_utf8(file), invalid))
+  use code <- system.then(system.read_file(file))
+  use code <- system.try(result.map_error(code, invalid))
   use node <- system.try(
     source.parse(code, source.Host(file)) |> result.map_error(invalid),
   )
