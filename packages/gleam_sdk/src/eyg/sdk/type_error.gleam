@@ -11,6 +11,7 @@ import eyg/analysis/type_/isomorphic as t
 import eyg/ir/tree as ir
 import eyg/parser/explain.{type Diagnostic, type Label, Diagnostic, Label}
 import gleam/bool
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -304,7 +305,7 @@ fn error(title, labels) {
 }
 
 fn error_with_example(title, labels, example) {
-  Diagnostic(title, labels, Some(example), [])
+  Diagnostic(title, labels, Some(explain.Write(example)), [])
 }
 
 fn explain_site(site: Site, program: Program) -> Diagnostic {
@@ -401,20 +402,31 @@ fn missing_builtin(name, site: Site, program: Program) {
     _, _, Ok(#(function, code)) -> define(function, code, site)
     _, _, _ ->
       case function_in(name, modules), closest(name, builtins) {
-        Ok(found), _ -> here(from_module(found, scope))
+        Ok(found), _ ->
+          here(from_module(found, scope) <> ", functions have no `!`")
         _, Ok(found) -> write("!" <> found)
         _, _ -> {
-          let same =
-            list.filter(builtins, fn(builtin) {
-              prefix(builtin) == prefix(name)
-            })
-          case same {
-            [] -> here("remove `!` and define this function with `let`")
-            _ -> here("the ones like it are " <> names(same, "!"))
-          }
+          let found = here("use one of these, or define a function with `let`")
+          Diagnostic(..found, help: Some(explain.Exists(all_builtins(name))))
         }
       }
   }
+}
+
+/// The builtins with types for the same kind of value and the names of the others.
+fn all_builtins(name) {
+  let #(same, others) =
+    list.partition(infer.builtins(), fn(builtin) {
+      prefix(builtin.0) == prefix(name) && prefix(name) != Error(Nil)
+    })
+  let same =
+    list.map(same, fn(builtin) {
+      let #(type_, _) = binding.instantiate(builtin.1, 0, dict.new())
+      "!" <> builtin.0 <> show(type_)
+    })
+  let others = list.map(others, fn(builtin) { "!" <> builtin.0 })
+  list.append(same, [string.join(others, " ")])
+  |> string.join("\n")
 }
 
 fn prefix(name) {
@@ -572,7 +584,7 @@ fn function_in(name, modules: List(#(String, List(String)))) {
 fn from_module(found, scope: infer.Env) {
   let module = string.split(found, ".") |> list.first |> result.unwrap("")
   case list.key_find(scope, module) {
-    Ok(_) -> "write `" <> found <> "`, without `!`"
+    Ok(_) -> "write `" <> found <> "`"
     Error(Nil) ->
       "write `"
       <> found
@@ -788,7 +800,7 @@ fn missing_row(name, site: Site, program: Program) {
     Ok(Lacking(is_union: False, is_given: True, has:)), _ ->
       no_field(name, has, site, program)
     Ok(Lacking(is_union: True, is_given: False, has:)), Chosen(all, value) ->
-      no_branch(name, has, all, value, site)
+      no_branch(name, has, all, value, site, program)
     Ok(Lacking(is_union: True, is_given: True, has:)), Chosen(all, value) ->
       no_tag(name, has, all, value, program)
     Ok(Lacking(is_union:, is_given:, has:)), _ -> {
@@ -868,11 +880,29 @@ fn no_field(name, has, site: Site, program: Program) {
     }
     Error(Nil) ->
       case site.node {
-        #(ir.Apply(#(ir.Select(_), at), record), _) ->
-          error(title, [
-            Label(at.start, at.end, fields),
-            label(record, "this is " <> quote(type_of(record, program))),
-          ])
+        #(ir.Apply(#(ir.Select(_), at), record), _) -> {
+          let elsewhere =
+            list.filter(program.available.modules, fn(module) {
+              list.contains(module.1, name)
+            })
+          case is_module(type_of(record, program)), snippet(name), elsewhere {
+            True, Ok(#(function, code)), _ -> define(function, code, site)
+            True, _, [#(module, _), ..] ->
+              error(title, [
+                Label(
+                  at.start,
+                  at.end,
+                  from_module(module <> "." <> name, { site.node.1 }.scope),
+                ),
+              ])
+            True, _, [] -> error(title, [Label(at.start, at.end, fields)])
+            False, _, _ ->
+              error(title, [
+                Label(at.start, at.end, fields),
+                label(record, "this is " <> quote(type_of(record, program))),
+              ])
+          }
+        }
         #(ir.Apply(_, argument), _) ->
           error(title, [
             label(argument, "there is no `" <> name <> "`, " <> fields),
@@ -883,6 +913,20 @@ fn no_field(name, has, site: Site, program: Program) {
           ])
         _ -> error(title, [label(site.node, fields)])
       }
+  }
+}
+
+fn is_module(type_) {
+  case type_ {
+    t.Record(row) ->
+      row != t.Empty
+      && list.all(fields(row).0, fn(field) {
+        case field.1 {
+          t.Fun(..) -> True
+          _ -> False
+        }
+      })
+    _ -> False
   }
 }
 
@@ -921,7 +965,14 @@ fn taken(node: Node) -> List(#(String, String, At)) {
   }
 }
 
-fn no_branch(name, has, all: List(Branch), value: Node, site: Site) {
+fn no_branch(
+  name,
+  has,
+  all: List(Branch),
+  value: Node,
+  site: Site,
+  program: Program,
+) {
   use <- option.lazy_unwrap(repeated_branch(
     all,
     [],
@@ -933,6 +984,10 @@ fn no_branch(name, has, all: List(Branch), value: Node, site: Site) {
     ]
     Error(Nil) -> []
   }
+  let tags = case type_of(value, program) {
+    t.Union(row) -> names(labels(row), "")
+    _ -> "`" <> name <> "`"
+  }
   error("every tag that the value can have needs a branch", [
     Label(
       { site.node.1 }.start,
@@ -941,7 +996,7 @@ fn no_branch(name, has, all: List(Branch), value: Node, site: Site) {
         <> name
         <> "(_) -> { ... }` or end with `| (_) -> { ... }` for all others",
     ),
-    ..list.append(branches, [label(value, "this can be `" <> name <> "`")])
+    ..list.append(branches, [label(value, "this can be " <> tags)])
   ])
 }
 

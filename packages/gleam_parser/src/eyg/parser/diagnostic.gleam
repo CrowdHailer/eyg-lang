@@ -210,20 +210,21 @@ fn render_group(group, lines) {
     True -> ["and in " <> int.to_string(hidden) <> " more places"]
     False -> []
   }
-  let example = case
+  let help = case
     list.find_map(diagnostics, fn(diagnostic: Diagnostic) {
-      option.to_result(diagnostic.example, Nil)
+      option.to_result(diagnostic.help, Nil)
     })
   {
-    Ok(example) -> [
-      "help: write",
-      ..string.split(example, "\n")
-      |> list.map(fn(line) { "  " <> line })
-    ]
+    Ok(explain.Write(code)) -> ["help: write", ..indented(code)]
+    Ok(explain.Exists(names)) -> ["help: these exist", ..indented(names)]
     Error(Nil) -> []
   }
-  list.flatten([["error: " <> title], places, more, example])
+  list.flatten([["error: " <> title], places, more, help])
   |> string.join("\n")
+}
+
+fn indented(text) {
+  string.split(text, "\n") |> list.map(fn(line) { "  " <> line })
 }
 
 /// Longer lines are cut so that the place is visible and the message stays small.

@@ -39,13 +39,16 @@ pub fn names_test() {
   says("!int_mul(1, 2)", ["write `!int_multiply`"])
   says("!int_lt(1, 2)", ["match !int_compare(a, b)", "`Lt(_)`"])
   says("!string_apend(\"a\", \"b\")", ["write `!string_append`"])
-  says("!binary_slice(1)", ["`!binary_size`", "`!binary_fold`"])
+  says("!binary_slice(1)", ["!binary_size(Binary) -> Integer", "!int_add"])
   says("let total = 1\ntotl", ["write `total`"])
   says("let f = (a) -> { a }\n!f(1)", ["write `f`"])
   says("int_add(1, 2)", ["write `!int_add`"])
   says("!int_mod(1, 2)", ["let modulo = (a, b) -> {"])
   says("Ok(_)", ["write `{}`"])
   says("something", ["give `something` a value"])
+  says("match !int_compare(1, 2) { Less(_) -> { 1 } More(_) -> { 2 } }", [
+    "this can be `Lt`, `Eq` and `Gt`",
+  ])
 }
 
 pub fn scope_test() {
@@ -61,6 +64,7 @@ pub fn record_test() {
     ["write `{head: first, tail: rest}`"],
   )
   says("let p = {name: \"a\"}\np.age", ["the fields are `name`"])
+  says("let list = {map: (x) -> { x }}\nlist.sort([1])", ["let sort = ("])
   says("let p = {name: \"a\"}\n{age: 1, ..p}", ["a new record with all"])
   says("let {head, tail} = !list_pop([1])\nhead", [
     "match !list_pop([1]) {\n    Ok({head, tail}) -> { ... }\n    Error(_) -> { ... }",

@@ -24,11 +24,17 @@ pub type Diagnostic {
     title: String,
     /// What to do in this program, the first label is where the mistake is.
     labels: List(Label),
-    /// The correct form, using names from the program.
-    example: Option(String),
+    help: Option(Help),
     /// Edits in order that correct the mistake, empty if that needs a decision.
     edits: List(Edit),
   )
+}
+
+pub type Help {
+  /// The correct form, using names from the program.
+  Write(code: String)
+  /// What can be used in place of something that does not exist, one on each line.
+  Exists(names: String)
 }
 
 pub type Label {
@@ -459,7 +465,7 @@ fn remove_word(place: Place, tok: Tok) {
 }
 
 fn simple(title, labels, edits) {
-  Ok(Diagnostic(title:, labels:, example: None, edits:))
+  Ok(Diagnostic(title:, labels:, help: None, edits:))
 }
 
 // Characters
@@ -956,7 +962,9 @@ fn leading_word(place: Place) {
           Ok(Diagnostic(
             bindings,
             [on(word, "remove this, recursion uses `!fix`")],
-            Some("let " <> name <> " = !fix((" <> name <> ", n) -> { ... })"),
+            Some(Write(
+              "let " <> name <> " = !fix((" <> name <> ", n) -> { ... })",
+            )),
             recursive(place, word, name),
           ))
         _ -> Error(Nil)
@@ -1055,11 +1063,11 @@ fn dot(place: Place) {
         Diagnostic(
           "the value inside of a tag is only available in a branch of `match`",
           [Label(a.start, b.end, "match on this value instead")],
-          Some(
+          Some(Write(
             "match value {\n  "
             <> tag
             <> "(inner) -> { ... }\n  | (_) -> { ... }\n}",
-          ),
+          )),
           [],
         ),
       )
@@ -1114,7 +1122,7 @@ fn operator(place: Place) {
             Diagnostic(
               operator_rule,
               [label("call a builtin and match on what it returns")],
-              Some(compared(operator, left_side, build(right, rest))),
+              Some(Write(compared(operator, left_side, build(right, rest)))),
               [],
             ),
           )
@@ -1326,13 +1334,13 @@ fn if_else(place: Place) {
   Ok(Diagnostic(
     "there is no `if`, `match` chooses by the tag that a comparison returns",
     [on(word, "write `match`")],
-    Some(
+    Some(Write(
       "match "
       <> choice.subject
       <> " {\n  "
       <> string.join(branches, "\n  ")
       <> "\n}",
-    ),
+    )),
     edits,
   ))
 }
@@ -1652,7 +1660,7 @@ fn value_branches(place: Place) {
       over(value, "this is a value and not a tag"),
       on(start, "in this `match`"),
     ],
-    Some(example),
+    Some(Write(example)),
     edits,
   ))
 }
@@ -1737,7 +1745,7 @@ fn list_branches(place: Place) {
       Ok(Diagnostic(
         branch_rule <> ". Take a list apart with `!list_pop`",
         [over(head, "this is a list and not a tag")],
-        Some(example),
+        Some(Write(example)),
         edits,
       ))
     }
@@ -1842,7 +1850,7 @@ fn record_branch(place: Place) {
           Label(first.start, close.end, "this is a record and not a tag"),
           on(start, "write a `let` and no `match`"),
         ],
-        Some(binding <> short(place, subject, "value")),
+        Some(Write(binding <> short(place, subject, "value"))),
         edits,
       ))
     }
@@ -2001,7 +2009,7 @@ fn nested_pattern(place: Place) {
       Diagnostic(
         pattern_rule,
         [over(value, "give this value a name, it can not be matched here")],
-        Some(tag <> "(inner) -> {\n" <> example <> "\n}"),
+        Some(Write(tag <> "(inner) -> {\n" <> example <> "\n}")),
         [],
       )
     }
@@ -2077,7 +2085,7 @@ fn record_pattern(place: Place) {
           }
           let example = case inner_match(place, next, value) {
             Ok(example) ->
-              Some(string.replace(example, "inner", field) |> dedent)
+              Some(Write(string.replace(example, "inner", field) |> dedent))
             Error(Nil) -> None
           }
           Ok(
@@ -2244,13 +2252,13 @@ fn list_pattern(place: Place) {
         Diagnostic(
           "a list can be empty so it has no pattern, take it apart with `!list_pop`",
           [Label(open.start, close.end, "this can not be a pattern")],
-          Some(
+          Some(Write(
             "match !list_pop("
             <> value
             <> ") {\n  Ok("
             <> popped(first, tail)
             <> ") -> { ... }\n  Error(_) -> { ... }\n}",
-          ),
+          )),
           [],
         ),
       )
@@ -2317,11 +2325,11 @@ fn no_index(place: Place, label) {
   Diagnostic(
     "there is no index, take the first item of a list with `!list_pop`",
     [label],
-    Some(
+    Some(Write(
       "match !list_pop("
       <> items
       <> ") {\n  Ok({head, tail}) -> { ... }\n  Error(_) -> { ... }\n}",
-    ),
+    )),
     [],
   )
 }
@@ -2796,9 +2804,9 @@ fn builtin(place: Place) {
             Diagnostic(
               "`!` starts the name of a builtin, it does not mean not",
               [on(bang, "choose the other branch for the opposite")],
-              Some(
+              Some(Write(
                 "match condition {\n  True(_) -> { ... }\n  False(_) -> { ... }\n}",
-              ),
+              )),
               [],
             ),
           )
@@ -2852,9 +2860,9 @@ fn handler(place: Place) {
         Diagnostic(
           "`handle` has the name of one effect, and is called with the handler and then a function to run",
           [on(handle, "write the name of the effect after this")],
-          Some(
+          Some(Write(
             "handle Log((message, resume) -> { resume({}) }, (_) -> { ... })",
-          ),
+          )),
           [],
         ),
       )
@@ -3177,7 +3185,7 @@ fn other(reason, place: Place) {
       list.append(labels, [on(bracket, "inside of this")])
     None -> labels
   }
-  Diagnostic(title:, labels:, example: None, edits: [])
+  Diagnostic(title:, labels:, help: None, edits: [])
 }
 
 fn without_position(text) {
