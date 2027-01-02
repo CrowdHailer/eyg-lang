@@ -1,0 +1,56 @@
+// Let the workspace in the current directory send your API_KEY to the API, without reading it.
+// This runs on your computer with all your permissions, so read it before you run it.
+
+let grants = "{\"secrets\": {\"API_KEY\": [\"api.example.com\"]}}\n"
+
+let join = (strings) -> {
+  !list_fold(strings, "", (string, joined) -> { !string_append(joined, string) })
+}
+
+let finish = (code, lines) -> {
+  let _ = perform StandardOut(join(lines))
+  code
+}
+
+// The EYG configuration is in the library on macOS.
+let configuration = (_) -> {
+  match perform Env("XDG_CONFIG_HOME") {
+    Some(directory) -> { directory }
+    None(_) -> {
+      let home = match perform Env("HOME") {
+        Some(home) -> { home }
+        None(_) -> { !never(perform Abort("HOME is not set, run this with --host")) }
+      }
+      let library = join([home, "/Library/Application Support"])
+      match perform ReadDirectory(library) {
+        Ok(_) -> { library }
+        Error(_) -> { join([home, "/.config"]) }
+      }
+    }
+  }
+}
+
+{
+  script: (_) -> {
+    let project = match perform CWD({}) {
+      Ok(project) -> { project }
+      Error(_) -> { !never(perform Abort("there is no current directory")) }
+    }
+    let path = join([configuration({}), "/eyg/workspace", project])
+    let file = join([path, ".json"])
+    match perform ReadFile({path: file, offset: 0, limit: 1}) {
+      Ok(_) -> { finish(1, [file, " already exists, add these to it:\n", grants]) }
+      Error(_) -> {
+        match perform MakeDirectory(join([path, "/.."])) {
+          Ok(_) -> {
+            match perform WriteFile({path: file, contents: !string_to_binary(grants)}) {
+              Ok(_) -> { finish(0, ["Wrote ", file, "\n", grants]) }
+              Error(reason) -> { finish(1, [reason, "\n"]) }
+            }
+          }
+          Error(reason) -> { finish(1, [reason, "\n"]) }
+        }
+      }
+    }
+  }
+}

@@ -119,6 +119,24 @@ The hosts are trusted not to send the value back.
 Each is written as it is in a URL, with the port unless it is the default.
 List a host here if you need an HTTP proxy that does not accept IP addresses, as it is otherwise asked for the address that was checked.
 
+#### Install scripts
+
+A project can suggest grants with a script that writes them, such as [`install.eyg`](../../examples/workspace/install.eyg) in the example workspace.
+
+```sh
+cd project
+eyg script --host install.eyg
+```
+
+It runs on your computer with all your permissions.
+Read it first, including when you run it again because a program in the workspace can change it.
+
+To write one for your project:
+
+- Keep it short enough to read, without imports.
+- Only write the grants, and do not replace ones that exist.
+- Grant as little as possible, for example a secret for one host and not a variable.
+
 ### Run a script
 
 The `script` command will execute the a `script` function.

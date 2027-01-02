@@ -8,6 +8,7 @@ import gleam/http/request
 import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
+import loam/os
 import loam/sandbox
 import simplifile
 import touch_grass/source
@@ -52,6 +53,38 @@ const script = "import \"/entry.eyg\".script([])"
 fn authorization(requests: List(request.Request(_))) {
   let assert [request] = requests
   request.get_header(request, "authorization")
+}
+
+pub fn the_install_script_makes_the_key_a_secret_test() {
+  let assert Ok(install) =
+    simplifile.read("../../examples/workspace/install.eyg")
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_cwd("/home/project")
+    |> sandbox.with_env("HOME", "/home")
+    |> sandbox.with_env("API_KEY", "your-key")
+    |> sandbox.with_file("/home/project/.eyg/roles/client.eyg", "")
+    |> sandbox.with_file("/home/project/install.eyg", install)
+  let evaluate = fn(options, code, sandbox) {
+    let assert #(sandbox.Returned(Ok(dirs)), sandbox) =
+      sandbox.run(os.directories(), sandbox)
+    let assert #(sandbox.Returned(Ok(context)), sandbox) =
+      startup.context(options, dirs, helpers.state()) |> sandbox.run(sandbox)
+    let assert Ok(source) = source.parse(code, source.Inline)
+    let assert #(sandbox.Returned(#(Ok(#(Some(value), _)), _)), sandbox) =
+      runtime.block(source, [], context, helpers.state())
+      |> runtime.confine(context.workspace)
+      |> sandbox.run(sandbox)
+    #(value, sandbox)
+  }
+  let host = args.Options(..args.user, place: args.Host)
+  let script = "import \"/home/project/install.eyg\".script([])"
+  let key = "perform Env(\"API_KEY\")"
+  assert evaluate(args.user, key, sandbox).0 == v.none()
+  let assert #(v.Integer(0), sandbox) = evaluate(host, script, sandbox)
+  assert evaluate(args.user, key, sandbox).0 == v.some(v.String("<API_KEY>"))
+  // Grants that exist are not replaced
+  let assert #(v.Integer(1), _) = evaluate(host, script, sandbox)
 }
 
 pub fn the_user_has_the_key_test() {
