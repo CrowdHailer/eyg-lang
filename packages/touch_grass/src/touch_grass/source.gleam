@@ -54,13 +54,24 @@ pub fn strip_shebang(code: String) -> String {
   }
 }
 
+/// A serialised program is always an object.
+/// The list `["u"]` is JSON too, and would be read as a program from its first item.
+fn parse_json(code, origin) {
+  case string.trim_start(code) {
+    "{" <> _ ->
+      json.parse(code, dag_json.decoder(Location(origin, Json)))
+      |> result.replace_error(Nil)
+    _ -> Error(Nil)
+  }
+}
+
 /// parse the code adding it's span to an origin identifier
 pub fn parse(
   code: String,
   origin: Origin,
 ) -> Result(ir.Node(Location), String) {
   let code = strip_shebang(code)
-  case json.parse(code, dag_json.decoder(Location(origin, Json))) {
+  case parse_json(code, origin) {
     Ok(source) -> Ok(source)
     Error(_) ->
       case parser.all_from_string(code) {
@@ -78,7 +89,7 @@ pub fn parse(
 
 pub fn parse_block(code, origin) {
   let code = strip_shebang(code)
-  case json.parse(code, dag_json.decoder(Location(origin, Json))) {
+  case parse_json(code, origin) {
     Ok(source) -> Ok(source)
     Error(_) ->
       case parser.block_from_string(code) {
