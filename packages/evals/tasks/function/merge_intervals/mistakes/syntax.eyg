@@ -1,0 +1,52 @@
+let {list} = @standard
+let insert_sorted = !fix((ins, sorted, item) -> {
+  match !list_pop(sorted) {
+    Ok({head, tail}) -> {
+      match !int_compare(item.from, head.from) {
+        Lt(_) -> { list.append([item], sorted) }
+        Eq(_) -> { list.append([item], sorted) }
+        Gt(_) -> { let new_tail = ins(tail, item); list.append([head], new_tail) }
+      }
+    }
+    Error(_) -> { [item] }
+  }
+})
+let sort_intervals = (xs) -> { list.fold(xs, [], (acc, i) -> { insert_sorted(acc, i) }) }
+let merge = (intervals) -> {
+  let sorted = sort_intervals(intervals)
+  let go = !fix((self, remaining, merged) -> {
+    match !list_pop(remaining) {
+      Ok({head, tail}) -> {
+        match !list_pop(merged) {
+          Error(_) -> { self(tail, [head]) }
+          Ok({head: last, tail: rest}) -> {
+            match !int_compare(head.from, last.to) {
+              Lt(_) -> {
+                let new_to = match !int_compare(head.to, last.to) {
+                  Gt(_) -> { head.to }
+                  Lt(_) -> { last.to }
+                  Eq(_) -> { last.to }
+                }
+                let new_last = {from: last.from, to: new_to}
+                self(tail, list.append([new_last], rest))
+              }
+              Eq(_) -> {
+                let new_to = match !int_compare(head.to, last.to) {
+                  Gt(_) -> { head.to }
+                  Lt(_) -> { last.to }
+                  Eq(_) -> { last.to }
+                }
+                let new_last = {from: last.from, to: new_to}
+                self(tail, list.append([new_last], rest))
+              }
+              Gt(_) -> { self(tail, list.append([head], merged)) }
+            }
+          }
+        }
+      }
+      Error(_) -> { list.reverse(merged) }
+    }
+  })
+  go(sorted, [])
+}
+merge

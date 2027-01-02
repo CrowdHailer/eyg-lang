@@ -1,0 +1,80 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (cond) -> { match cond { True(_) -> { False({}) } False(_) -> { True({}) } } }
+
+let split = (text, sep) -> { let {head, tail} = !string_split(text, sep) [head, ..tail] }
+let lines = (t) -> { split(t, "\n") }
+let fields = (row) -> { split(row, ",") }
+
+let read_file = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(txt) -> { txt }
+        Error(_) -> {
+          let _ = perform StandardError("not text")
+          perform Exit(1)
+        }
+      }
+    }
+    Error(_) -> {
+      let _ = perform StandardError("read error")
+      perform Exit(1)
+    }
+  }
+}
+
+let parse_int = (s) -> { match !int_parse(s) { Ok(i) -> { i } Error(_) -> { 0 } } }
+
+let row_to_record = (row) -> {
+  let step0 = fields(row)
+  let {head: _, tail: step1} = match !list_pop(step0) { Ok({head, tail}) -> { head, tail } Error(_) -> { let _ = perform StandardError("bad csv") perform Exit(1) } }
+  let {head: region, tail: step2} = match !list_pop(step1) { Ok({head, tail}) -> { head, tail } Error(_) -> { let _ = perform StandardError("bad csv") perform Exit(1) } }
+  let {head: _, tail: step3} = match !list_pop(step2) { Ok({head, tail}) -> { head, tail } Error(_) -> { let _ = perform StandardError("bad csv") perform Exit(1) } }
+  let {head: qty_str, tail: step4} = match !list_pop(step3) { Ok({head, tail}) -> { head, tail } Error(_) -> { let _ = perform StandardError("bad csv") perform Exit(1) } }
+  let {head: price_str, tail: _} = match !list_pop(step4) { Ok({head, tail}) -> { head, tail } Error(_) -> { let _ = perform StandardError("bad csv") perform Exit(1) } }
+  let qty = parse_int(qty_str)
+  let price = parse_int(price_str)
+  let rev = !int_multiply(qty, price)
+  {region, revenue: rev}
+}
+
+let add_to_agg = (agg, rec) -> {
+  match keylist.find(agg, rec.region) {
+    Ok({value}) -> {
+      list.map((e) -> {
+        match equal(e.key, rec.region) {
+          True(_) -> { {key: e.key, value: !int_add(e.value, rec.revenue)} }
+          False(_) -> { e }
+        }
+      }, agg)
+    }
+    Error(_) -> { list.append(agg, {key: rec.region, value: rec.revenue}) }
+  }
+}
+
+let sort = (items, compare) -> {
+  let insert = !fix((ins, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..ins(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (it, sorted) -> { ins(sorted, it) })
+}
+
+let content = read_file("sales.csv")
+let all_lines = lines(content)
+let data_lines = match !list_pop(all_lines) { Ok({head: _, tail}) -> { tail } Error(_) -> { let _ = perform StandardError("empty file") perform Exit(1) } }
+let records = list.map(row_to_record, data_lines)
+let agg0 = []
+let aggregated = list.fold(records, agg0, (rec, agg) -> { add_to_agg(agg, rec) })
+let region_rev = list.map((e) -> { {region: e.key, revenue: e.value} }, aggregated)
+let sorted = sort(region_rev, (a, b) -> { !int_compare(b.revenue, a.revenue) })
+sorted

@@ -7,6 +7,7 @@
 //// - `world.eyg` answers the program's requests, see `workspace.World`.
 //// - `inputs.eyg` is a list. When it exists the program returns a function and the expected
 ////   value is a list of what the function returns for each input.
+//// - `mistakes` are programs that models wrote for the task which do not parse or type check.
 
 import filepath
 import gleam/list
@@ -25,6 +26,8 @@ pub type Task {
     files: List(#(String, String)),
     has_world: Bool,
     has_inputs: Bool,
+    /// The name and code of each program.
+    mistakes: List(#(String, String)),
   )
 }
 
@@ -67,6 +70,8 @@ pub fn load(root: String, name: String) -> system.Effect(Result(Task, String)) {
   use prompt <- system.try(prompt)
   use files <- system.then(read_all(filepath.join(directory, "files"), ""))
   use files <- system.try(files)
+  use mistakes <- system.then(read_all(filepath.join(directory, "mistakes"), ""))
+  use mistakes <- system.try(mistakes)
   let exists = fn(name) {
     system.file_info(filepath.join(directory, name)) |> system.map(result.is_ok)
   }
@@ -79,6 +84,7 @@ pub fn load(root: String, name: String) -> system.Effect(Result(Task, String)) {
     files:,
     has_world:,
     has_inputs:,
+    mistakes:,
   ))
 }
 

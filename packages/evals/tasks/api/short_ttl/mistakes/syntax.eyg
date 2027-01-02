@@ -1,0 +1,139 @@
+let {list, string, boolean, result, keylist} = @standard
+let {parse_bytes, decode, encode} = @json
+
+let token = "dnsimple_a_evaltoken"
+let auth_header = [{key: "Authorization", value: string.append("Bearer ", token)}]
+let base_request = {
+  method: GET({}),
+  scheme: HTTPS({}),
+  host: "api.dnsimple.com",
+  port: None({}),
+  headers: auth_header,
+  body: !string_to_binary("")
+}
+
+let whoami = (_) -> {
+  let req = {path: "/v2/whoami", query: None({}), ..base_request}
+  match perform Fetch(req) {
+    Ok({status, body}) -> {
+      match parse_bytes(body, decode.object((f) -> {
+        let data = decode.field("data", decode.object((d) -> {
+          decode.field("account", decode.object((a) -> {
+            decode.field("id", decode.integer, a)
+          }), d)
+        }), f)
+        {data}
+      })) {
+        Ok({data}) -> { data }
+        Error(_) -> { 0 }
+      }
+    }
+    Error(_) -> { 0 }
+  }
+}
+let account_id = whoami({})
+
+let zone_decoder = decode.object((f) -> {
+  let id = decode.field("id", decode.integer, f)
+  let name = decode.field("name", decode.string, f)
+  {id, name}
+})
+let pagination_decoder = decode.object((f) -> {
+  let current_page = decode.field("current_page", decode.integer, f)
+  let total_pages = decode.field("total_pages", decode.integer, f)
+  {current_page, total_pages}
+})
+let zones_page_decoder = decode.object((f) -> {
+  let data = decode.field("data", decode.list(zone_decoder), f)
+  let pagination = decode.field("pagination", pagination_decoder, f)
+  {data, pagination}
+})
+
+let fetch_all_zones = !fix((self, page, acc) -> {
+  let query = string.append(string.append("sort=name:asc&page=", !int_to_string(page)), "&per_page=100")
+  let path = string.append("/v2/", !int_to_string(account_id), "/zones")
+  let req = {path, query: Some(query), ..base_request}
+  match perform Fetch(req) {
+    Ok({status, body}) -> {
+      match parse_bytes(body, zones_page_decoder) {
+        Ok({data, pagination}) -> {
+          let new_acc = list.append(acc, data)
+          match !equal(pagination.current_page, pagination.total_pages) {
+            True(_) -> { new_acc }
+            False(_) -> { self(!int_add(page, 1), new_acc) }
+          }
+        }
+        Error(_) -> { acc }
+      }
+    }
+    Error(_) -> { acc }
+  }
+})
+let all_zones = fetch_all_zones(1, [])
+
+let record_decoder = decode.object((f) -> {
+  let id = decode.field("id", decode.integer, f)
+  let name = decode.field("name", decode.string, f)
+  let ttl = decode.field("ttl", decode.integer, f)
+  let type = decode.field("type", decode.string, f)
+  {id, name, ttl, type}
+})
+let records_page_decoder = decode.object((f) -> {
+  let data = decode.field("data", decode.list(record_decoder), f)
+  let pagination = decode.field("pagination", pagination_decoder, f)
+  {data, pagination}
+})
+
+let fetch_records_for_zone = !fix((self, zone_name, page, acc) -> {
+  let query = string.append(string.append("type=A&sort=id:asc&page=", !int_to_string(page)), "&per_page=100")
+  let path = string.append(string.append(string.append("/v2/", !int_to_string(account_id), "/zones/"), zone_name), "/records")
+  let req = {path, query: Some(query), ..base_request}
+  match perform Fetch(req) {
+    Ok({status, body}) -> {
+      match parse_bytes(body, records_page_decoder) {
+        Ok({data, pagination}) -> {
+          let filtered = list.filter((rec) -> {
+            match !equal(rec.type, "A") {
+              True(_) -> {
+                match !int_compare(rec.ttl, 600) {
+                  Lt(_) -> { True({}) }
+                  _ -> { False({}) }
+                }
+              }
+              False(_) -> { False({}) }
+            }
+          }, data)
+          let new_acc = list.append(acc, filtered)
+          match !equal(pagination.current_page, pagination.total_pages) {
+            True(_) -> { new_acc }
+            False(_) -> { self(zone_name, !int_add(page, 1), new_acc) }
+          }
+        }
+        Error(_) -> { acc }
+      }
+    }
+    Error(_) -> { acc }
+  }
+})
+
+let process_zones = !fix((self, zones, acc) -> {
+  match !list_pop(zones) {
+    Ok({head, tail}) -> {
+      let zone_name = head.name
+      let records = fetch_records_for_zone(zone_name, 1, [])
+      let fqdn = list.map(records, (rec) -> {
+        match !equal(rec.name, "") {
+          True(_) -> { zone_name }
+          False(_) -> { string.append(string.append(rec.name, "."), zone_name) }
+        }
+      })
+      let new_acc = list.append(acc, fqdn)
+      self(tail, new_acc)
+    }
+    Error(_) -> { acc }
+  }
+})
+let all_hosts_nested = process_zones(all_zones, [])
+let all_hosts = list.flatten(all_hosts_nested)
+let count = list.length(all_hosts)
+{count, hosts: all_hosts}

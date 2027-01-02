@@ -204,6 +204,28 @@ pub fn correct_branches_test() {
   ])
 }
 
+pub fn correct_default_branch_on_a_line_test() {
+  all_corrected([
+    #(
+      "match x {\n  A({}) -> { 1 }\n  (_) -> { 2 }\n}",
+      "match x {\n  A({}) -> { 1 }\n  | (_) -> { 2 }\n}",
+    ),
+    #(
+      "let f = (x) -> {\n  match x {\n    A(_) -> { 1 }\n    (other) -> { g(other) }\n  }\n}\nf",
+      "let f = (x) -> {\n  match x {\n    A(_) -> { 1 }\n    | (other) -> { g(other) }\n  }\n}\nf",
+    ),
+  ])
+}
+
+pub fn correct_extra_bracket_inside_another_test() {
+  all_corrected([
+    #("f({a: [1, 2]), b: 2})", "f({a: [1, 2], b: 2})"),
+    #("g([f(1)), 2])", "g([f(1), 2])"),
+    // This is closed too early and not too often.
+    #("g([f(1), 2)", "g([f(1), 2])"),
+  ])
+}
+
 pub fn correct_branches_for_values_test() {
   all_corrected([
     #(

@@ -9,6 +9,7 @@ import eyg/sdk/agent
 import filepath
 import gleam/bit_array
 import gleam/crypto
+import gleam/dict
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
@@ -105,6 +106,13 @@ fn path(directory, sample, body) {
 
 fn reply(body) {
   response.new(200) |> response.set_body(<<body:utf8>>)
+}
+
+/// A completion that runs a program, for an attempt that starts from it.
+pub fn program(code: String) -> Response(BitArray) {
+  let arguments = dict.from_list([#("code", utils.String(code))])
+  let call = tool.Call("given", tool.FunctionCall("run", arguments))
+  encode(chat.Completion("", "", [call]), stream.zero, 0) |> reply
 }
 
 /// One event in the format of Ollama, `ms` is not read by the provider.

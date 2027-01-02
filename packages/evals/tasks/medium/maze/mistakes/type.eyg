@@ -1,0 +1,8 @@
+let r = perform ReadFile({path: "maze.txt", offset: 0, limit: 1000000})
+match r {
+  Ok(bytes) -> { match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(reason) -> { reason }
+  } }
+  Error(reason) -> { reason }
+}

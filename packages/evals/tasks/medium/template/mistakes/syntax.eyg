@@ -1,0 +1,20 @@
+let read = (path) -> { match perform ReadFile({path: path, offset: 0, limit: 4096}) { Ok(bytes) -> { !string_from_binary(bytes) } Error(_) -> { "" } } };
+let letter = read("letter.txt");
+let valuesText = read("values.txt");
+let lines = !string_split(valuesText, "\n");
+let result = let rec replaceAll(txt, lst) -> {
+  match lst {
+    [] -> { txt }
+    [head | tail] -> {
+      let parts = !string_split(head, "=");
+      match parts {
+        [key, val] -> {
+          let newtxt = !string_replace(txt, "{{" ++ key ++ "}}", val);
+          replaceAll(newtxt, tail)
+        }
+        _ -> { replaceAll(txt, tail) }
+      }
+    }
+  }
+} in replaceAll(letter, lines);
+result

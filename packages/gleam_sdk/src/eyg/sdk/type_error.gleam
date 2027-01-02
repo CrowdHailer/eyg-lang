@@ -390,7 +390,13 @@ fn missing_builtin(name, site: Site, program: Program) {
   let in_scope = list.key_find(scope, name) |> result.is_ok
   let builtins = list.map(infer.builtins(), fn(builtin) { builtin.0 })
   case in_scope, alias(name), snippet(name) {
-    True, _, _ -> write(name)
+    True, _, _ -> {
+      let text = case site.above {
+        [#(ir.Apply(#(ir.Select(field), _), _), _), ..] -> name <> "." <> field
+        _ -> name
+      }
+      here("write `" <> text <> "`, `!` is only for builtins")
+    }
     _, Ok(text), _ -> here(text)
     _, _, Ok(#(function, code)) -> define(function, code, site)
     _, _, _ ->
@@ -566,7 +572,7 @@ fn function_in(name, modules: List(#(String, List(String)))) {
 fn from_module(found, scope: infer.Env) {
   let module = string.split(found, ".") |> list.first |> result.unwrap("")
   case list.key_find(scope, module) {
-    Ok(_) -> "write `" <> found <> "`"
+    Ok(_) -> "write `" <> found <> "`, without `!`"
     Error(Nil) ->
       "write `"
       <> found
@@ -1287,7 +1293,10 @@ fn branch_uses(all: List(Branch), value: Node, type_, program: Program) {
   let title = "a branch uses the value as another type"
   let is = label(value, "this is " <> quote(type_))
   let found = difference(t.Union(row), type_, [])
-  use #(path, expected, given) <- result_or(found, error(title, [is]))
+  let other = fn() { error(title, [is]) }
+  use #(path, expected, given) <- result_or(found, fn() {
+    inside_branches(all, program) |> option.lazy_unwrap(other)
+  })
   let tag = list.last(path) |> result.unwrap("")
   let branch = list.find(all, fn(branch) { branch.tag == Some(tag) })
   case branch, result.try(branch, returns_its_value) {
@@ -1304,6 +1313,27 @@ fn branch_uses(all: List(Branch), value: Node, type_, program: Program) {
       error(title, [Label(at.start, at.end, here <> used), is])
     }
     _, _ -> error(title, [is])
+  }
+}
+
+/// The value is right for the branches, but what they do with it is not.
+fn inside_branches(all: List(Branch), program: Program) {
+  let conflict =
+    list.find_map(all, fn(branch) {
+      type_of(branch.function, program)
+      |> effect_conflict(branch.function, program)
+      |> option.to_result(Nil)
+    })
+  let returns = fn(branch) { returned(branch, program) }
+  case conflict, all {
+    Ok(diagnostic), _ -> Some(diagnostic)
+    Error(Nil), [first, ..rest] ->
+      list.find(rest, fn(branch) {
+        difference(returns(first), returns(branch), []) != Error(Nil)
+      })
+      |> option.from_result
+      |> option.map(different_branches(_, [first], program))
+    Error(Nil), [] -> None
   }
 }
 
@@ -1383,18 +1413,11 @@ fn different_items(item: Node, rest: Node, program: Program) {
 fn wrong_effect(name, value: Node, site: Site, program: Program) {
   let given = type_of(value, program)
   let effect = list.key_find(program.available.effects, name)
-  use #(lift, reply) <- result_or(effect, no_effect(name, site, program))
+  use #(lift, reply) <- result_or(effect, fn() {
+    no_effect(name, site, program)
+  })
   case difference(lift, given, []) {
-    Ok(#(path, expected, found)) -> {
-      let start = case path {
-        [] -> "this"
-        _ -> place(path)
-      }
-      let text = is_needs(start, found, name, expected)
-      error("the value given to an effect has another type", [
-        label(value, text),
-      ])
-    }
+    Ok(found) -> effect_value(name, value, found, program)
     Error(Nil) -> {
       let takes = "`" <> name <> "` takes " <> quote(lift)
       error("the reply of an effect is used as another type", [
@@ -1404,10 +1427,55 @@ fn wrong_effect(name, value: Node, site: Site, program: Program) {
   }
 }
 
+/// The value given to an effect, or one of its fields, is not what the effect needs.
+fn effect_value(name, value: Node, found, program: Program) {
+  let #(path, expected, given) = found
+  let #(node, start) = case path {
+    [field] ->
+      case field_value(value, field) {
+        Ok(node) -> #(node, "`" <> field <> "`")
+        Error(Nil) -> #(value, place(path))
+      }
+    [] -> #(value, "this")
+    _ -> #(value, place(path))
+  }
+  let more = case node == value && path != [] {
+    True -> ""
+    False -> conversion(expected, given, brief(node, program))
+  }
+  error("the value given to an effect has another type", [
+    label(node, is_needs(start, given, name, expected) <> more),
+  ])
+}
+
+fn field_value(record: Node, field) -> Result(Node, Nil) {
+  case record.0 {
+    ir.Apply(#(ir.Apply(#(ir.Extend(found), _), value), _), rest) ->
+      case found == field {
+        True -> Ok(value)
+        False -> field_value(rest, field)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+/// What to write if there is a function from the type a value has to the type that is needed.
+fn conversion(needed, given, text) {
+  case needed, given {
+    t.String, t.Integer -> ", write `!int_to_string(" <> text <> ")`"
+    t.Integer, t.String ->
+      ", use `!int_parse` and match `Ok(number)` and `Error(_)`"
+    t.Binary, t.String -> ", write `!string_to_binary(" <> text <> ")`"
+    t.String, t.Binary ->
+      ", use `!string_from_binary` and match `Ok(text)` and `Error(_)`"
+    _, _ -> ""
+  }
+}
+
 fn result_or(result, default, then) {
   case result {
     Ok(value) -> then(value)
-    Error(Nil) -> default
+    Error(Nil) -> default()
   }
 }
 
@@ -1496,43 +1564,75 @@ fn arguments_count(count) {
 
 /// The function performs an effect with another type than it has.
 fn effect_conflict(type_, function: Node, program: Program) {
-  let conflict =
-    list.find_map(performs(type_), fn(effect) {
-      let #(name, #(lift, reply)) = effect
-      use real <- result.try(list.key_find(program.available.effects, name))
-      let given = difference(real.0, lift, [])
-      case given, difference(reply, real.1, []) {
-        Ok(#(path, expected, found)), _ ->
-          Ok(#(name, path, "needs", found, expected))
-        _, Ok(#(path, expected, found)) ->
-          Ok(#(name, path, "returns", expected, found))
-        _, _ -> Error(Nil)
-      }
-    })
-  case conflict {
-    Error(Nil) -> None
-    Ok(#(name, path, verb, used, real)) -> {
-      let node =
-        find(program.root, fn(node) {
-          case node.0 {
-            ir.Perform(found) if found == name -> Ok(node)
-            _ -> Error(Nil)
-          }
-        })
-        |> result.unwrap(function)
-      let start = case path {
-        [] -> "this"
-        _ -> place(path)
-      }
-      let used = start <> " is used as " <> quote(used)
-      let real = ", `" <> name <> "` " <> verb <> " " <> quote(real)
-      Some(
-        error("an effect is used with another type than it has", [
-          label(node, used <> real),
-        ]),
-      )
+  list.find_map(performs(type_), fn(effect) {
+    let #(name, #(lift, reply)) = effect
+    use real <- result.try(list.key_find(program.available.effects, name))
+    let given = difference(real.0, lift, [])
+    case given, difference(reply, real.1, []) {
+      Ok(found), _ -> Ok(wrong_lift(name, found, real.0, function, program))
+      _, Ok(found) -> Ok(wrong_reply(name, found, function, program))
+      _, _ -> Error(Nil)
+    }
+  })
+  |> option.from_result
+}
+
+fn wrong_lift(name, found, lift, function: Node, program: Program) {
+  let value = fn(node: Node) {
+    case node.0 {
+      ir.Apply(#(ir.Perform(used), _), value) if used == name ->
+        difference(lift, type_of(value, program), [])
+        |> result.map(fn(found) { #(value, found) })
+      _ -> Error(Nil)
     }
   }
+  case
+    result.lazy_or(find(function, value), fn() { find(program.root, value) })
+  {
+    Ok(#(value, found)) -> effect_value(name, value, found, program)
+    Error(Nil) -> {
+      let #(path, expected, used) = found
+      used_as(name, path, used, "needs", expected, function, program)
+    }
+  }
+}
+
+fn wrong_reply(name, found, function: Node, program: Program) {
+  let #(path, used, returned) = found
+  case returned {
+    t.Never ->
+      error("an effect that does not return has no value", [
+        label(
+          performed(name, function, program),
+          "write `!never(perform " <> name <> "(...))`, this can be any type",
+        ),
+      ])
+    _ -> used_as(name, path, used, "returns", returned, function, program)
+  }
+}
+
+fn used_as(name, path, used, verb, real, function: Node, program: Program) {
+  let start = case path {
+    [] -> "this"
+    _ -> place(path)
+  }
+  let used = start <> " is used as " <> quote(used)
+  let real = ", `" <> name <> "` " <> verb <> " " <> quote(real)
+  error("an effect is used with another type than it has", [
+    label(performed(name, function, program), used <> real),
+  ])
+}
+
+fn performed(name, function: Node, program: Program) {
+  let matching = fn(node: Node) {
+    case node.0 {
+      ir.Perform(found) if found == name -> Ok(node)
+      _ -> Error(Nil)
+    }
+  }
+  find(function, matching)
+  |> result.lazy_or(fn() { find(program.root, matching) })
+  |> result.unwrap(function)
 }
 
 fn performs(type_) {
@@ -1616,12 +1716,11 @@ fn argument_type(argument, given, parameter, function, name, program: Program) {
         [this("")],
         match_example(text, row, "value"),
       )
-    t.String, t.Integer -> convert(", write `!int_to_string(" <> text <> ")`")
-    t.Integer, t.String ->
-      convert(", use `!int_parse` and match `Ok(number)` and `Error(_)`")
-    t.Binary, t.String -> convert(", write `!string_to_binary(" <> text <> ")`")
-    t.String, t.Binary ->
-      convert(", use `!string_from_binary` and match `Ok(text)` and `Error(_)`")
+    t.String, t.Integer
+    | t.Integer, t.String
+    | t.Binary, t.String
+    | t.String, t.Binary
+    -> convert(conversion(parameter, given, text))
     t.List(_), t.Record(row) ->
       case labels(row) {
         ["head", "tail"] | ["tail", "head"] ->

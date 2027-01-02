@@ -10,7 +10,6 @@ import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import eyg/ir/utils.{push_new} as _
 import eyg/parser
-import eyg/parser/debug
 import eyg/parser/parser.{type Reason} as _
 import gleam/list
 import gleam/result
@@ -36,7 +35,7 @@ pub type Meta =
 
 /// The running state of a given tool call
 pub type Call {
-  InvalidCode(Reason)
+  InvalidCode(reason: Reason, code: String)
   Pulling(ir.Node(Meta))
   Fetching(cids: List(v1.Cid), source: ir.Node(Meta))
   Successful(state.Value(Meta))
@@ -98,7 +97,7 @@ fn run_code(ctx: Context, ref: Int, code: String) -> #(Context, Progress) {
         }
       }
     }
-    Error(reason) -> #(ctx, failed(ref, InvalidCode(reason)))
+    Error(reason) -> #(ctx, failed(ref, InvalidCode(reason, code)))
   }
 }
 
@@ -269,7 +268,7 @@ pub fn any_running(tool_calls: Calls) {
 pub fn result(progress: Progress) -> Result(String, Nil) {
   let Progress(output:, call:, ..) = progress
   let text = case call {
-    InvalidCode(reason) -> Ok(debug.describe(reason))
+    InvalidCode(reason, code) -> Ok(parser.format_error(reason, code))
     Successful(value) -> Ok(agent.inspect_result(value))
     Errored(errors) -> {
       list.map(errors, fn(error) { analysis_debug.reason(error.1) })

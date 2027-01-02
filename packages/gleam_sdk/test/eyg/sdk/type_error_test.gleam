@@ -130,10 +130,34 @@ pub fn effect_test() {
   ])
 }
 
+/// The type of the matched value is right, so the mistake is in what the branches do.
+pub fn inside_branches_test() {
+  let program = fn(ok, error) {
+    "let result = perform ReadFile({path: \"a\", offset: 0, limit: 1})
+match result {
+  Ok(bytes) -> { " <> ok <> " }
+  Error(reason) -> { " <> error <> " }
+}"
+  }
+  says(program("\"a\"", "perform Exit(1)"), [
+    "write `!never(perform Exit(...))`",
+  ])
+  says(
+    program(
+      "let _ = perform WriteFile({path: \"a\", contents: \"b\"})\n\"a\"",
+      "reason",
+    ),
+    ["`contents` is `String`", "write `!string_to_binary(\"b\")`"],
+  )
+  says(program("\"a\"", "!string_length(reason)"), [
+    "all branches of a `match` return the same type", "`Integer`",
+  ])
+}
+
 pub fn effect_in_function_test() {
   "let read = (path) -> { perform ReadFile({path, offset: \"0\", limit: 1}) }
 match read(\"a\") { Ok(_) -> { 1 } Error(_) -> { 2 } }"
-  |> says(["`offset` is used as `String`, `ReadFile` needs `Integer`"])
+  |> says(["`offset` is `String`, `ReadFile` needs `Integer`"])
   "let read = (_) -> {
   match perform ReadFile({path: \"a\", offset: 0, limit: 1}) {
     Ok(text) -> { !string_append(text, \"\") }

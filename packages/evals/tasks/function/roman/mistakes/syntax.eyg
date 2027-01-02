@@ -1,0 +1,53 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let roman = (n) -> {
+  match !int_compare(n, 1) {
+    Lt(_) -> { Error({}) }
+    | (_) -> {
+      match !int_compare(n, 3999) {
+        Gt(_) -> { Error({}) }
+        | (_) -> {
+          let pairs = [
+            {value: 1000, sym: "M"},
+            {value: 900, sym: "CM"},
+            {value: 500, sym: "D"},
+            {value: 400, sym: "CD"},
+            {value: 100, sym: "C"},
+            {value: 90, sym: "XC"},
+            {value: 50, sym: "L"},
+            {value: 40, sym: "XL"},
+            {value: 10, sym: "X"},
+            {value: 9, sym: "IX"},
+            {value: 5, sym: "V"},
+            {value: 4, sym: "IV"},
+            {value: 1, sym: "I"}
+          ]
+          let build = !fix((build, num, remaining, acc) -> {
+            match remaining {
+              [] -> { acc }
+              [head, ..tail] -> {
+                match !int_divide(num, head.value) {
+                  Ok(q) -> {
+                    let add_symbols = !fix((add, times, s) -> {
+                      match !int_compare(times, 0) {
+                        Gt(_) -> { add(!int_subtract(times, 1), !string_append(s, head.sym)) }
+                        | (_) -> { s }
+                      }
+                    })
+                    let new_acc = add_symbols(q, acc)
+                    let new_num = !int_subtract(num, !int_multiply(q, head.value))
+                    build(new_num, tail, new_acc)
+                  }
+                  Error(_) -> { acc }
+                }
+              }
+            }
+          })
+          let result_str = build(n, pairs, "")
+          Ok(result_str)
+        }
+      }
+    }
+  }
+}
+roman

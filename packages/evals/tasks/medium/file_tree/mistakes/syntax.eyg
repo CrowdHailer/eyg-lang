@@ -1,0 +1,44 @@
+let {list, string, result, keylist} = @standard
+let get_ext = (name) -> {
+  let parts = string.split(name, ".")
+  let len = list.length(parts)
+  match !int_compare(len, 1) {
+    Eq(_) -> { "none" }
+    | (_) -> { list.last(parts) }
+  }
+}
+let walk = !fix((walk, path) -> {
+  match perform ReadDirectory({path: path}) {
+    Ok(entries) -> {
+      list.fold(entries, [], (acc, entry) -> {
+        match entry.type {
+          Directory(_) -> {
+            let sub_path = !string_concat(!string_concat(path, "/"), entry.name)
+            let sub = walk(sub_path)
+            list.concat(acc, sub)
+          }
+          | File({size}) -> {
+            let ext = get_ext(entry.name)
+            list.append(acc, {extension: ext, size: size})
+          }
+        }
+      })
+    }
+    Error(_) -> { [] }
+  }
+})
+let files = walk("project")
+let grouped = list.fold(files, [], (acc, f) -> {
+  let key = f.extension
+  match list.find(acc, (r) -> { r.extension == key }) {
+    Some(rec) -> {
+      let newRec = {extension: key, files: !int_add(rec.files, 1), bytes: !int_add(rec.bytes, f.size)}
+      list.map(acc, (r) -> { if r.extension == key { newRec } else { r } })
+    }
+    | None -> {
+      list.append(acc, {extension: key, files: 1, bytes: f.size})
+    }
+  }
+})
+let sorted = list.sort_by(grouped, (a, b) -> { string.compare(a.extension, b.extension) })
+sorted

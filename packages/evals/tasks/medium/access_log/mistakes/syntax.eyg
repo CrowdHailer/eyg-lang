@@ -1,0 +1,97 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (c) -> { match c { True(_) -> { False({}) } False(_) -> { True({}) } } }
+
+let split = (text, sep) -> {
+  let {head, tail} = !string_split(text, sep)
+  [head, ..tail]
+}
+
+let read_file = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(txt) -> txt
+        Error(_) -> ""
+      }
+    }
+    Error(_) -> ""
+  }
+}
+
+let parse_line = (line) -> {
+  match !string_split_once(line, "\"") {
+    Ok({pre, post}) -> {
+      match !string_split_once(post, "\"") {
+        Ok({pre: request, post: rest}) -> {
+          let parts = split(request, " ")
+          let {head: _, tail: rest1} = !list_pop(parts) // discard method
+          let {head: path, tail: _} = !list_pop(rest1)
+          let rest_parts = split(rest, " ")
+          let clean = list.filter((w) -> { not(equal(w, "")) }, rest_parts)
+          let {head: status_str, tail: tail2} = !list_pop(clean)
+          let {head: size_str, tail: _} = !list_pop(tail2)
+          let status = match !int_parse(status_str) {
+            Ok(s) -> s
+            Error(_) -> 0
+          }
+          let size = match !int_parse(size_str) {
+            Ok(s) -> s
+            Error(_) -> 0
+          }
+          {path, status, size}
+        }
+        Error(_) -> {path: "", status: 0, size: 0}
+      }
+    }
+    Error(_) -> {path: "", status: 0, size: 0}
+  }
+}
+
+let update_acc = (acc, line) -> {
+  let parsed = parse_line(line)
+  let reqs = !int_add(acc.requests, 1)
+  let err_inc = match !int_compare(parsed.status, 400) {
+    Lt(_) -> 0
+    | (_) -> 1
+  }
+  let errs = !int_add(acc.errors, err_inc)
+  let byts = !int_add(acc.bytes, parsed.size)
+  // update counts
+  let find_res = list.find((e) -> { equal(e.path, parsed.path) }, acc.counts)
+  match find_res {
+    Ok(entry) -> {
+      let new_entry = {path: entry.path, count: !int_add(entry.count, 1)}
+      let new_counts = list.map((e) -> {
+        match equal(e.path, parsed.path) {
+          True(_) -> new_entry
+          False(_) -> e
+        }
+      }, acc.counts)
+      {requests: reqs, errors: errs, bytes: byts, counts: new_counts}
+    }
+    Error(_) -> {
+      let new_counts = [{path: parsed.path, count: 1}, ..acc.counts]
+      {requests: reqs, errors: errs, bytes: byts, counts: new_counts}
+    }
+  }
+}
+
+let content = read_file("access.log")
+let lines = split(content, "\n")
+let initial = {requests: 0, errors: 0, bytes: 0, counts: []}
+let acc = !list_fold(lines, initial, (line, a) -> { update_acc(a, line) })
+let busiest_entry = !list_fold(acc.counts, {path: "", count: 0}, (e, b) -> {
+  match !int_compare(e.count, b.count) {
+    Gt(_) -> e
+    Eq(_) -> {
+      match !binary_compare(!string_to_binary(e.path), !string_to_binary(b.path)) {
+        Lt(_) -> e
+        _ -> b
+      }
+    }
+    Lt(_) -> b
+  }
+})
+{requests: acc.requests, errors: acc.errors, bytes: acc.bytes, busiest: busiest_entry.path}

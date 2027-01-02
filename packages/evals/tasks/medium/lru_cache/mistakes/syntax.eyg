@@ -1,0 +1,61 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (cond) -> {
+  match cond {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let split = (text, sep) -> {
+  let {head, tail} = !string_split(text, sep)
+  [head, ..tail]
+}
+
+let read_keys = (_) -> {
+  match perform ReadFile({path: "requests.txt", offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(txt) -> { split(txt, " ") }
+        Error(_) -> { [] }
+      }
+    }
+    Error(_) -> { [] }
+  }
+}
+
+let update = (key, cache, hits) -> {
+  match list.contains(cache, key) {
+    True(_) -> {
+      let without = list.filter((k) -> { not(equal(k, key)) }, cache)
+      let new_cache = [key, ..without]
+      {cache: new_cache, hits: !int_add(hits, 1)}
+    }
+    False(_) -> {
+      let added = [key, ..cache]
+      match !int_compare(list.length(added), 3) {
+        Gt(_) -> {
+          let rev = list.reverse(added)
+          match !list_pop(rev) {
+            Ok({head, tail}) -> { {cache: list.reverse(tail), hits: hits} }
+            Error(_) -> { {cache: added, hits: hits} }
+          }
+        }
+        | (_) -> { {cache: added, hits: hits} }
+      }
+    }
+  }
+}
+
+let process = !fix((proc, keys, cache, hits) -> {
+  match !list_pop(keys) {
+    Ok({head, tail}) -> {
+      let res = update(head, cache, hits)
+      proc(tail, res.cache, res.hits)
+    }
+    Error(_) -> { {hits, cache} }
+  }
+})
+
+let result_record = process(read_keys(), [], 0)
+result_record

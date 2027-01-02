@@ -2,6 +2,7 @@
 ////
 //// - `one_shot` grades the first program the model writes. It measures the prompt.
 //// - `agentic` lets the model see results and try again. It measures the agent.
+//// - `repair` is the same after a program with a mistake. It measures the error messages.
 
 import eyg/evals/grade.{type Verdict}
 import eyg/evals/workspace.{type Ready, type Workspace}
@@ -102,6 +103,27 @@ pub fn agentic(
 ) -> system.Effect(Attempt) {
   agent.start(config, [], message(ready, until_done))
   |> work(ready, complete, Progress(ready.workspace, None, "", [], stream.zero))
+}
+
+/// Start with a completion that was written before, its program has a mistake.
+/// The loops and tokens are only for what the model does when it has read the error.
+pub fn repair(
+  config: agent.Config,
+  ready: Ready,
+  written: Response(BitArray),
+  complete: Complete,
+) -> system.Effect(Attempt) {
+  let assert agent.Complete(reply:, ..) =
+    agent.start(config, [], message(ready, until_done))
+  use attempt <- system.map(
+    reply(Ok(written))
+    |> work(
+      ready,
+      complete,
+      Progress(ready.workspace, None, "", [], stream.zero),
+    ),
+  )
+  Attempt(..attempt, loops: list.drop(attempt.loops, 1))
 }
 
 fn work(turn, ready, complete: Complete, progress: Progress) {

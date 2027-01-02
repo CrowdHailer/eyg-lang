@@ -1,0 +1,18 @@
+match perform Fetch({
+  method: GET,
+  scheme: HTTPS,
+  host: "eyg.run",
+  port: None,
+  path: "/llms.txt",
+  query: None,
+  headers: [],
+  body: !string_to_binary("")
+}) {
+  Ok(response) -> {
+    match !string_from_binary(response.body) {
+      Ok(text) -> { text }
+      Error(e) -> { e }
+    }
+  }
+  Error(e) -> { e }
+}

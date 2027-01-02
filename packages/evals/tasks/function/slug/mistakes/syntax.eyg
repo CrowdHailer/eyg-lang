@@ -1,0 +1,38 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+
+let alphabet = characters("abcdefghijklmnopqrstuvwxyz0123456789")
+let is_alnum = (c) -> { list.contains(alphabet, c) }
+
+let step = (c, state) -> {
+  let {acc, pending, has} = state
+  match is_alnum(c) {
+    True(_) -> {
+      match pending {
+        True(_) -> { {acc: [c, "-", ..acc], pending: False({}), has: True({})} }
+        False(_) -> { {acc: [c, ..acc], pending: False({}), has: True({})} }
+      }
+    }
+    False(_) -> {
+      match has {
+        True(_) -> { {acc, pending: True({}), has} }
+        False(_) -> { {acc, pending: False({}), has} }
+      }
+    }
+  }
+}
+
+let slug = (text) -> {
+  let chars = characters(!string_lowercase(text))
+  let final = !list_fold(chars, {acc: [], pending: False({}), has: False({})}, step)
+  string.concat(list.reverse(final.acc))
+}
+
+{slug("  Hello, World! 2x "), slug("--"), slug("a--b"), slug("A1_b"), slug(""), slug("  "), slug("abc")}

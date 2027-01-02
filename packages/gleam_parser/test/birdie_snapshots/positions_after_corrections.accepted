@@ -12,9 +12,9 @@ error: names are lower case with underscores, a capital letter starts a tag
 
 error: nothing separates bindings, write each `let` on its own line
   1 | let aB = 1;
-    |           ^ remove this
+    |           ^ remove this `;`
   2 | let cD = [aB aB];
-    |                 ^ remove this
+    |                 ^ remove this `;`
 
 error: items, fields, parameters and arguments are separated by `,`
   2 | let cD = [aB aB];
@@ -22,7 +22,7 @@ error: items, fields, parameters and arguments are separated by `,`
 
 error: the branch for all other tags is last and written `| (_) -> { ... }`
   4 |   _ -> { xs[0] }
-    |   ^ write `| (_)`
+    |   ^ write `| (_)`, with the `|`
 
 error: there is no index, take the first item of a list with `!list_pop`
   4 |   _ -> { xs[0] }

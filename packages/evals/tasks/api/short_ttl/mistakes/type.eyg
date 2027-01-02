@@ -1,0 +1,126 @@
+let {list, string, boolean, result, keylist} = @standard
+let {parse_bytes, decode, encode} = @json
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let request = (path, query) -> {
+  let headers = [
+    {key: "authorization", value: "Bearer dnsimple_a_evaltoken"},
+    {key: "accept", value: "application/json"}
+  ]
+  let request = {method: GET({}), scheme: HTTPS({}), host: "api.dnsimple.com", port: None({}), path, query, headers, body: !string_to_binary("")}
+  match perform Fetch(request) {
+    Ok({body}) -> { Ok({body}) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+let zone_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  let name = decode.field("name", decode.string, fields)
+  {id, name}
+})
+
+let record_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  let name = decode.field("name", decode.string, fields)
+  let ttl = decode.field("ttl", decode.integer, fields)
+  let type_ = decode.field("type", decode.string, fields)
+  {id, name, ttl, type: type_}
+})
+
+let page_info = decode.object((fields) -> {
+  let total_pages = decode.field("total_pages", decode.integer, fields)
+  {total_pages}
+})
+
+let zones_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(zone_decoder), fields)
+  let pagination = decode.field("pagination", page_info, fields)
+  {data, total_pages: pagination.total_pages}
+})
+
+let records_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(record_decoder), fields)
+  let pagination = decode.field("pagination", page_info, fields)
+  {data, total_pages: pagination.total_pages}
+})
+
+let zones = !fix((zones, page, acc) -> {
+  let query = !string_append("sort=name:asc&per_page=100&page=", !int_to_string(page))
+  match request("/v2/1010/zones", Some(query)) {
+    Ok({body}) -> {
+      match parse_bytes(body, zones_decoder) {
+        Ok({data, total_pages}) -> {
+          let acc2 = list.append(acc, data)
+          match !int_compare(page, total_pages) {
+            Lt(_) -> { zones(!int_add(page, 1), acc2) }
+            | (_) -> { Ok(acc2) }
+          }
+        }
+        Error(reason) -> { Error(reason) }
+      }
+    }
+    Error(reason) -> { Error(reason) }
+  }
+})
+
+let records_for = !fix((records_for, zone, page, acc) -> {
+  let path = !string_append(!string_append("/v2/1010/zones/", zone), "/records")
+  let query = !string_append("type=A&sort=id:asc&per_page=100&page=", !int_to_string(page))
+  match request(path, Some(query)) {
+    Ok({body}) -> {
+      match parse_bytes(body, records_decoder) {
+        Ok({data, total_pages}) -> {
+          let acc2 = list.append(acc, data)
+          match !int_compare(page, total_pages) {
+            Lt(_) -> { records_for(zone, !int_add(page, 1), acc2) }
+            | (_) -> { Ok(acc2) }
+          }
+        }
+        Error(reason) -> { Error(reason) }
+      }
+    }
+    Error(reason) -> { Error(reason) }
+  }
+})
+
+let collect = !fix((collect, remaining, acc) -> {
+  match !list_pop(remaining) {
+    Error(_) -> { Ok(acc) }
+    Ok({head, tail}) -> {
+      match records_for(head.name, 1, []) {
+        Ok(records) -> {
+          let low = list.filter((r) -> {
+            let is_a = match equal(r.type, "A") {
+              True(_) -> { True({}) }
+              False(_) -> { False({}) }
+            }
+            match is_a {
+              False(_) -> { False({}) }
+              True(_) -> {
+                match !int_compare(r.ttl, 600) {
+                  Lt(_) -> { True({}) }
+                  | (_) -> { False({}) }
+                }
+              }
+            }
+          }, records)
+          let named = list.map(low, (r) -> { {zone: head.name, id: r.id, name: r.name, ttl: r.ttl} })
+          collect(tail, list.append(acc, named))
+        }
+        Error(reason) -> { Error(reason) }
+      }
+    }
+  }
+})
+
+match zones(1, []) {
+  Ok(zs) -> {
+    match collect(zs, []) {
+      Ok(found) -> { {found: list.flatten(found), error: ""} }
+      Error(reason) -> { {found: [], error: reason} }
+    }
+  }
+  Error(reason) -> { {found: [], error: reason} }
+}

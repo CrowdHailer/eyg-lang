@@ -25,7 +25,7 @@ error: there are no operators, call a builtin or function
 
 error: nothing separates bindings, write each `let` on its own line
   3 |   if order.count > 10 { order.price * 9 } else { order.price * 10 };
-    |                                                                    ^ remove this
+    |                                                                    ^ remove this `;`
 
 error: `match` chooses by the tag of a value, the branches are `Tag(value) -> { ... }`. Take a list apart with `!list_pop`
   7 |     [] -> None

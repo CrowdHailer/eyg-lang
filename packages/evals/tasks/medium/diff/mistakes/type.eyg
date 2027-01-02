@@ -1,0 +1,7 @@
+match perform ReadFile({path: "new.txt", offset: 0, limit: 1048576}) {
+  Ok(bytes) -> { match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(e) -> { e }
+  } }
+  Error(reason) -> { reason }
+}

@@ -1,0 +1,7 @@
+match perform ReadFile({path: "tasks.txt", offset: 0, limit: 100000}) {
+  Ok(bytes) -> { match !string_from_binary(bytes) {
+    Ok(text) -> { text }
+    Error(reason) -> { reason }
+  } }
+  Error(reason) -> { reason }
+}

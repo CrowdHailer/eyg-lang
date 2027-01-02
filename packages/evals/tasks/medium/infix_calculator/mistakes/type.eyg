@@ -1,0 +1,191 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let is_space = (ch) -> {
+  match !equal(ch, " ") {
+    True(_) -> { True({}) }
+    False(_) -> {
+      match !equal(ch, "\t") {
+        True(_) -> { True({}) }
+        False(_) -> { False({}) }
+      }
+    }
+  }
+}
+
+let skip_spaces = !fix((skip_spaces, chars) -> {
+  match !list_pop(chars) {
+    Ok({head, tail}) -> {
+      match is_space(head) {
+        True(_) -> { skip_spaces(tail) }
+        False(_) -> { [head, ..tail] }
+      }
+    }
+    Error(_) -> { [] }
+  }
+})
+
+let digit_value = (ch) -> {
+  match !equal(ch, "0") {
+    True(_) -> { 0 }
+    False(_) -> {
+      match !equal(ch, "1") {
+        True(_) -> { 1 }
+        False(_) -> {
+          match !equal(ch, "2") {
+            True(_) -> { 2 }
+            False(_) -> {
+              match !equal(ch, "3") {
+                True(_) -> { 3 }
+                False(_) -> {
+                  match !equal(ch, "4") {
+                    True(_) -> { 4 }
+                    False(_) -> {
+                      match !equal(ch, "5") {
+                        True(_) -> { 5 }
+                        False(_) -> {
+                          match !equal(ch, "6") {
+                            True(_) -> { 6 }
+                            False(_) -> {
+                              match !equal(ch, "7") {
+                                True(_) -> { 7 }
+                                False(_) -> {
+                                  match !equal(ch, "8") {
+                                    True(_) -> { 8 }
+                                    False(_) -> {
+                                      match !equal(ch, "9") {
+                                        True(_) -> { 9 }
+                                        False(_) -> { -1 }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+let parse_number = !fix((parse_number, chars, acc) -> {
+  match !list_pop(chars) {
+    Ok({head, tail}) -> {
+      let dv = digit_value(head)
+      match !equal(dv, -1) {
+        True(_) -> { {value: acc, rest: [head, ..tail]} }
+        False(_) -> { parse_number(tail, !int_add(!int_multiply(acc, 10), dv)) }
+      }
+    }
+    Error(_) -> { {value: acc, rest: []} }
+  }
+})
+
+let parse_factor = (chars) -> {
+  let chars2 = skip_spaces(chars)
+  match !list_pop(chars2) {
+    Ok({head, tail}) -> {
+      match !equal(head, "(") {
+        True(_) -> {
+          let expr_res = parse_expr(tail)
+          let after = skip_spaces(expr_res.rest)
+          match !list_pop(after) {
+            Ok({head2, tail2}) -> {
+              match !equal(head2, ")") {
+                True(_) -> { {value: expr_res.value, rest: tail2} }
+                False(_) -> { {value: 0, rest: []} }
+              }
+            }
+            Error(_) -> { {value: 0, rest: []} }
+          }
+        }
+        False(_) -> {
+          let num_res = parse_number(chars2, 0)
+          {value: num_res.value, rest: num_res.rest}
+        }
+      }
+    }
+    Error(_) -> { {value: 0, rest: []} }
+  }
+}
+
+let parse_term_tail = !fix((parse_term_tail, acc, chars) -> {
+  let chars2 = skip_spaces(chars)
+  match !list_pop(chars2) {
+    Ok({head, tail}) -> {
+      match !equal(head, "*") {
+        True(_) -> {
+          let f = parse_factor(tail)
+          let new_acc = !int_multiply(acc, f.value)
+          parse_term_tail(new_acc, f.rest)
+        }
+        False(_) -> {
+          match !equal(head, "/") {
+            True(_) -> {
+              let f = parse_factor(tail)
+              match !int_divide(acc, f.value) {
+                Ok(q) -> { parse_term_tail(q, f.rest) }
+                Error(_) -> { {value: 0, rest: []} }
+              }
+            }
+            False(_) -> { {value: acc, rest: chars2} }
+          }
+        }
+      }
+    }
+    Error(_) -> { {value: acc, rest: []} }
+  }
+})
+
+let parse_term = (chars) -> {
+  let f = parse_factor(chars)
+  parse_term_tail(f.value, f.rest)
+}
+
+let parse_expr_tail = !fix((parse_expr_tail, acc, chars) -> {
+  let chars2 = skip_spaces(chars)
+  match !list_pop(chars2) {
+    Ok({head, tail}) -> {
+      match !equal(head, "+") {
+        True(_) -> {
+          let t = parse_term(tail)
+          let new_acc = !int_add(acc, t.value)
+          parse_expr_tail(new_acc, t.rest)
+        }
+        False(_) -> {
+          match !equal(head, "-") {
+            True(_) -> {
+              let t = parse_term(tail)
+              let new_acc = !int_subtract(acc, t.value)
+              parse_expr_tail(new_acc, t.rest)
+            }
+            False(_) -> { {value: acc, rest: chars2} }
+          }
+        }
+      }
+    }
+    Error(_) -> { {value: acc, rest: []} }
+  }
+})
+
+let parse_expr = (chars) -> {
+  let t = parse_term(chars)
+  parse_expr_tail(t.value, t.rest)
+}
+
+let evaluate = (text) -> {
+  let chars = !string_split(text, "")
+  let res = parse_expr(chars)
+  res.value
+}
+
+let expressions = ["2 + 3 * 4", "(2 + 3) * 4", "100 - 20 - 5 * (6 - 2)", "2 * (3 + 4) - 18 / (1 + 2) / 2", "((7))"]
+list.map(expressions, (e) -> { evaluate(e) })

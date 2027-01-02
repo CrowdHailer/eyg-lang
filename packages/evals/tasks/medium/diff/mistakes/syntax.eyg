@@ -1,0 +1,47 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 9000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "ERRBIN" }
+      }
+    }
+    Error(reason) -> { "ERRREAD" }
+  }
+}
+
+let old_text = read("old.txt")
+let new_text = read("new.txt")
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let drop_trailing_empty = (items) -> {
+  let rev = list.reverse(items)
+  match !list_pop(rev) {
+    Error(_) -> { [] }
+    Ok({head, tail}) -> {
+      match equal(head, "") {
+        True(_) -> { list.reverse(tail) }
+        False(_) -> { items }
+      }
+    }
+  }
+}
+let lines = (text) -> { drop_trailing_empty(split(text, "\n")) }
+
+let old_lines = lines(old_text)
+let new_lines = lines(new_text)
+
+{old_len: !string_length(old_text), new_len: !string_length(new_text), old_count: list.length(old_lines), new_count: list.length(new_lines), old_first: at(old_lines, 0), at(old_lines, 1)}

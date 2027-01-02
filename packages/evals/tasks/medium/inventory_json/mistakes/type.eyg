@@ -1,0 +1,7 @@
+match perform ReadFile({path: "inventory.json", offset: 0, limit: 65536}) {
+  Ok(bytes) -> { match perform DecodeJSON(bytes) {
+    Ok(terms) -> { terms }
+    Error(reason) -> { reason }
+  } }
+  Error(reason) -> { reason }
+}

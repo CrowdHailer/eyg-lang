@@ -1,0 +1,34 @@
+
+let {list, string, result, boolean} = @standard
+let events = ["open", "lock", "close", "lock", "open", "unlock", "open", "close", "open"]
+let state0 = Closed({})
+let process = !fix((proc, evs, state, ignored) -> {
+  match !list_pop(evs) {
+    Ok({head, tail}) -> {
+      let new = match state {
+        Closed(_) -> {
+          match head {
+            "open" -> { state: Open({}), inc: 0 }
+            "lock" -> { state: Locked({}), inc: 0 }
+            _ -> { state: Closed({}), inc: 1 }
+          }
+        }
+        Open(_) -> {
+          match head {
+            "close" -> { state: Closed({}), inc: 0 }
+            _ -> { state: Open({}), inc: 1 }
+          }
+        }
+        Locked(_) -> {
+          match head {
+            "unlock" -> { state: Closed({}), inc: 0 }
+            _ -> { state: Locked({}), inc: 1 }
+          }
+        }
+      }
+      proc(tail, new.state, !int_add(ignored, new.inc))
+    }
+    Error(_) -> { {state: state, ignored: ignored} }
+  }
+})
+process(events, state0, 0)

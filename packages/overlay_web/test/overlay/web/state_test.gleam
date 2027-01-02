@@ -536,13 +536,13 @@ pub fn invalid_source_code_test() {
   let assert [chat.ToolResultMessage(tool_call_id:, text:, images:)] =
     returned(state)
   assert id == tool_call_id
-  assert "invalid character '$' at position 0" == text
+  assert string.contains(text, "invalid character '$'")
   assert [] == images
   let assert [system.FetchStreamResponse(request:, resume: _)] = actions
   assert "eyg.test" == request.host
   let assert Ok([_system, _prompt, _agent_message, message]) =
     json.parse_bits(request.body, helpers.ollama_messages_decoder())
-  let assert #("tool", "invalid character '$' at position 0") = message
+  let assert #("tool", "error: invalid character '$'" <> _) = message
 }
 
 pub fn malformed_tool_arguments_test() {

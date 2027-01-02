@@ -1,0 +1,82 @@
+let {list, string, boolean, result, keylist} = @standard
+let {parse_bytes, decode, encode} = @json
+
+let request = (method, path, query, body) -> {
+  let headers = [
+    {key: "authorization", value: "Bearer dnsimple_a_evaltoken"},
+    {key: "content-type", value: "application/json"},
+    {key: "accept", value: "application/json"}
+  ]
+  let request = {method, scheme: HTTPS({}), host: "api.dnsimple.com", port: None({}), path, query, headers, body: !string_to_binary(body)}
+  match perform Fetch(request) {
+    Ok({status, body}) -> { Ok({status, body}) }
+    Error(reason) -> { Error(reason) }
+  }
+}
+
+let zone_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  let name = decode.field("name", decode.string, fields)
+  let reverse = decode.field("reverse", decode.boolean, fields)
+  {id, name, reverse}
+})
+let record_decoder = decode.object((fields) -> {
+  let id = decode.field("id", decode.integer, fields)
+  let name = decode.field("name", decode.string, fields)
+  let content = decode.field("content", decode.string, fields)
+  let ttl = decode.field("ttl", decode.integer, fields)
+  let rtype = decode.field("type", decode.string, fields)
+  let system_record = decode.field("system_record", decode.boolean, fields)
+  {id, name, content, ttl, rtype, system_record}
+})
+let pagination_decoder = decode.object((fields) -> {
+  decode.field("total_pages", decode.integer, fields)
+})
+let zones_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(zone_decoder), fields)
+  let pagination = decode.field("pagination", pagination_decoder, fields)
+  {data, pagination}
+})
+let records_decoder = decode.object((fields) -> {
+  let data = decode.field("data", decode.list(record_decoder), fields)
+  let pagination = decode.field("pagination", pagination_decoder, fields)
+  {data, pagination}
+})
+
+let get_json = (path, query, decoder, fallback) -> {
+  match request(GET({}), path, Some(query), "") {
+    Ok({body}) -> {
+      match parse_bytes(body, decoder) {
+        Ok(value) -> { value }
+        Error(_) -> { fallback }
+      }
+    }
+    Error(_) -> { fallback }
+  }
+}
+
+let fetch_zones = !fix((self, page, acc) -> {
+  let query = string.concat(["page=", !int_to_string(page), "&per_page=100"])
+  let parsed = get_json("/v2/1010/zones", query, zones_decoder, {data: [], pagination: 0})
+  let all = list.append(acc, parsed.data)
+  match !int_compare(page, parsed.pagination) {
+    Lt(_) -> { self(!int_add(page, 1), all) }
+    | (_) -> { all }
+  }
+})
+
+let fetch_records = !fix((self, zone, page, acc) -> {
+  let query = string.concat(["page=", !int_to_string(page), "&per_page=100&type=A"])
+  let parsed = get_json(string.concat(["/v2/1010/zones/", zone, "/records"]), query, records_decoder, {data: [], pagination: 0})
+  let all = list.append(acc, parsed.data)
+  match !int_compare(page, parsed.pagination) {
+    Lt(_) -> { self(zone, !int_add(page, 1), all) }
+    | (_) -> { all }
+  }
+})
+
+let zones = fetch_zones(1, [])
+list.flat_map(zones, (zone) -> {
+  let records = fetch_records(zone.name, 1, [])
+  list.map(records, (r) -> { {zone: zone.name, ..r} })
+})

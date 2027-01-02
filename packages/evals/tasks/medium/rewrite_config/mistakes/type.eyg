@@ -1,0 +1,11 @@
+match perform ReadFile({path: "config.ini", offset: 0, limit: 65536}) {
+  Ok(bytes) -> {
+    match !string_from_binary(bytes) {
+      Ok(text) -> {
+        !string_replace(!string_replace(text, "port = 8080", "port = 9090"), "timeout = 30", "timeout = 60")
+      }
+      Error(e) -> { e }
+    }
+  }
+  Error(e) -> { e }
+}

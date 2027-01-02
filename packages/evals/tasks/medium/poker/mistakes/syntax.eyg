@@ -1,0 +1,201 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+
+let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "" }
+      }
+    }
+    Error(_) -> { "" }
+  }
+}
+
+let rank_of = (c) -> {
+  match c {
+    "2" -> { 2 }
+    "3" -> { 3 }
+    "4" -> { 4 }
+    "5" -> { 5 }
+    "6" -> { 6 }
+    "7" -> { 7 }
+    "8" -> { 8 }
+    "9" -> { 9 }
+    "T" -> { 10 }
+    "J" -> { 11 }
+    "Q" -> { 12 }
+    "K" -> { 13 }
+    "A" -> { 14 }
+    | (_) -> { 0 }
+  }
+}
+
+let parse_hand = (hand_str) -> {
+  let cards = split(hand_str, " ")
+  let ranks = list.map(cards, (c) -> { rank_of(string.slice(c, 0, 1)) })
+  let suits = list.map(cards, (c) -> { string.slice(c, 1, 2) })
+  {ranks, suits}
+}
+
+let is_flush = (suits) -> {
+  match list.length(suits) {
+    0 -> { False({}) }
+    _ -> {
+      let first = list.head(suits)
+      let all_same = list.fold(suits, True({}), (s, acc) -> {
+        match acc {
+          True(_) -> { equal(s, first) }
+          False(_) -> { False({}) }
+        }
+      })
+      all_same
+    }
+  }
+}
+
+let sorted_desc = (list_in) -> {
+  // simple insertion sort using list.fold
+  let insert = !fix((insert, sorted, item) -> {
+    match sorted {
+      [] -> { [item] }
+      [head, ..tail] -> {
+        match !int_compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(list_in), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let count_ranks = (ranks) -> {
+  // produce list of records {rank, count}
+  let uniq = []
+  let rec = !fix((rec, remaining, acc) -> {
+    match !list_pop(remaining) {
+      Ok({head, tail}) -> {
+        let cnt = list.length(list.filter((r) -> { equal(r, head) }, ranks))
+        let already = list.find((e) -> { equal(e.rank, head) }, acc)
+        let acc2 = match already {
+          Ok(_) -> { acc }
+          Error(_) -> { [{rank: head, count: cnt}, ..acc] }
+        }
+        rec(tail, acc2)
+      }
+      Error(_) -> { acc }
+    }
+  })
+  rec(ranks, uniq)
+}
+
+let hand_value = (hand_str) -> {
+  let {ranks, suits} = parse_hand(hand_str)
+  let rank_counts = count_ranks(ranks)
+  let sorted_counts = sorted_desc(list.map(rank_counts, (rc) -> { rc.count * 100 + rc.rank }))
+  // extract sorted ranks by frequency then rank
+  let tiebreak = list.map(sorted_counts, (v) -> { v % 100 })
+  // category detection
+  let is_flush_h = is_flush(suits)
+  let uniq_ranks = list.fold(ranks, [], (r, acc) -> {
+    match list.find((x) -> { equal(x, r) }, acc) {
+      Ok(_) -> { acc }
+      Error(_) -> { [r, ..acc] }
+    }
+  })
+  let sorted_uniq = sorted_desc(uniq_ranks)
+  let straight = match list.length(sorted_uniq) {
+    5 -> {
+      let high = list.head(sorted_uniq)
+      let low = list.last(sorted_uniq)
+      match !int_compare(high, !int_add(low, 4)) {
+        Eq(_) -> { True({}) }
+        _ -> { False({}) }
+      }
+    }
+    _ -> { False({}) }
+  }
+  let category = match is_flush_h {
+    True(_) -> {
+      match straight {
+        True(_) -> { 8 }
+        False(_) -> { 5 }
+      }
+    }
+    False(_) -> {
+      match straight {
+        True(_) -> { 4 }
+        False(_) -> {
+          // check multiples
+          let counts = list.map(rank_counts, (rc) -> { rc.count })
+          match list.max(counts) {
+            4 -> { 7 }
+            3 -> {
+              match list.contains(counts, 2) {
+                True(_) -> { 6 }
+                False(_) -> { 3 }
+              }
+            }
+            2 -> {
+              let pair_count = list.length(list.filter((c) -> { equal(c, 2) }, counts))
+              match pair_count {
+                2 -> { 2 }
+                1 -> { 1 }
+                _ -> { 0 }
+              }
+            }
+            _ -> { 0 }
+          }
+        }
+      }
+    }
+  }
+  {category, tiebreak}
+}
+
+let compare_lists = (a, b) -> {
+  match a {
+    [] -> { 0 }
+    [ah, ..at] -> {
+      match b {
+        [] -> { 0 }
+        [bh, ..bt] -> {
+          match !int_compare(ah, bh) {
+            Gt(_) -> { 1 }
+            Lt(_) -> { -1 }
+            Eq(_) -> { compare_lists(at, bt) }
+          }
+        }
+      }
+    }
+  }
+}
+
+let compare_hands = (h1, h2) -> {
+  match !int_compare(h1.category, h2.category) {
+    Gt(_) -> { 1 }
+    Lt(_) -> { -1 }
+    Eq(_) -> { compare_lists(h1.tiebreak, h2.tiebreak) }
+  }
+}
+
+let lines = list.filter(split(read("hands.txt"), "\n"), (l) -> { not(equal(l, "")) })
+let winners = list.map(lines, (line) -> {
+  let parts = split(line, " | ")
+  let hand1 = list.head(parts)
+  let hand2 = list.last(parts)
+  let v1 = hand_value(hand1)
+  let v2 = hand_value(hand2)
+  match compare_hands(v1, v2) {
+    1 -> { 1 }
+    -1 -> { 2 }
+    0 -> { 0 }
+  }
+})
+winners

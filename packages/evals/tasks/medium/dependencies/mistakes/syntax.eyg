@@ -1,0 +1,54 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let words = (text) -> { list.filter((word) -> { not(equal(word, "")) }, split(text, " ")) }
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+let by_name = (a, b) -> { !binary_compare(!string_to_binary(a.name), !string_to_binary(b.name)) }
+
+let parse_line = (line) -> {
+  match !string_split_once(line, ":") {
+    Ok({pre, post}) -> { {name: pre, deps: words(post)} }
+    Error(_) -> { {name: line, deps: []} }
+  }
+}
+let text = "deploy: build test\nbuild: compile assets\ntest: compile fixtures\ncompile: fetch\nassets: fetch\nfixtures:\nfetch:\nlint: fetch"
+let tasks = list.filter((t) -> { not(equal(t.name, "")) }, list.map(words(text), (line) -> { parse_line(line) }))
+
+let all_done = (deps, done) -> {
+  list.fold(deps, True({}), (dep, acc) -> { boolean.and(acc, list.contains(done, dep)) })
+}
+let order = !fix((order, remaining, done) -> {
+  let candidates = list.filter((t) -> { all_done(t.deps, done) }, remaining)
+  match !list_pop(sort(candidates, by_name)) {
+    Error(_) -> { done }
+    Ok({head, tail}) -> {
+      let rest = list.filter((t) -> { not(equal(t.name, head.name)) }, remaining)
+      order(rest, list.append(done, [head.name]))
+    }
+  }
+})
+{order(tasks, []), tasks}

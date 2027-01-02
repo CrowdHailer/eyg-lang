@@ -1,0 +1,17 @@
+let resp = perform Fetch({
+  method: GET: {},
+  scheme: HTTPS: {},
+  host: "api.dnsimple.com",
+  port: None: {},
+  path: "/v2/whoami",
+  query: None: {},
+  headers: [{key: "Authorization", value: "Bearer dnsimple_a_evaltoken"}, {key: "Accept", value: "application/json"}],
+  body: !string_to_binary("")
+})
+match resp {
+  Ok(r) -> { match !string_from_binary(r.body) {
+    Ok(t) -> { t }
+    Error(_) -> { "decode error" }
+  } }
+  Error(reason) -> { reason }
+}

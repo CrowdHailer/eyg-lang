@@ -1,0 +1,79 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+
+let extension = (filename) -> {
+  let {head, tail} = !string_split(filename, ".")
+  match !list_pop(tail) {
+    Error(_) -> { "none" }
+    Ok({head: _, tail: _}) -> {
+      let ext = !list_fold(tail, "", (item, _) -> { item })
+      ext
+    }
+  }
+}
+
+let list_files = !fix((list_files, path) -> {
+  match perform ReadDirectory(path) {
+    Ok(items) -> {
+      let process = (item, acc) -> {
+        match item.type {
+          Directory(_) -> {
+            let subpath = string.concat([path, "/", item.name])
+            let sub = list_files(subpath)
+            list.append(acc, sub)
+          }
+          File({size}) -> {
+            let ext = extension(item.name)
+            let rec = {extension: ext, size: size}
+            list.append(acc, [rec])
+          }
+        }
+      }
+      !list_fold(items, [], (item, acc) -> { process(item, acc) })
+    }
+    Error(_) -> { [] }
+  }
+})
+
+let aggregate = (files) -> {
+  let add = (agg, f) -> {
+    let existing = list.find((r) -> { equal(r.extension, f.extension) }, agg)
+    match existing {
+      Ok(rec) -> {
+        let updated = {extension: rec.extension, files: !int_add(rec.files, 1), bytes: !int_add(rec.bytes, f.size)}
+        list.map(agg, (r) -> {
+          match equal(r.extension, f.extension) {
+            True(_) -> { updated }
+            False(_) -> { r }
+          }
+        })
+      }
+      Error(_) -> {
+        list.append(agg, [{extension: f.extension, files: 1, bytes: f.size}])
+      }
+    }
+  }
+  !list_fold(files, [], (f, agg) -> { add(agg, f) })
+}
+
+let compare_ext = (a, b) -> { !binary_compare(!string_to_binary(a), !string_to_binary(b)) }
+
+let sort = (items, compare) -> {
+  let insert = !fix((insert, sorted, item) -> {
+    match !list_pop(sorted) {
+      Error(_) -> { [item] }
+      Ok({head, tail}) -> {
+        match compare(item, head) {
+          Gt(_) -> { [head, ..insert(tail, item)] }
+          | (_) -> { [item, ..sorted] }
+        }
+      }
+    }
+  })
+  !list_fold(list.reverse(items), [], (item, sorted) -> { insert(sorted, item) })
+}
+
+let files = list_files("project")
+let aggregated = aggregate(files)
+sort(aggregated, compare_ext)

@@ -1,0 +1,2 @@
+let encode = (s) -> { match !Exec({ program: "bash", arguments: ["-c","printf '%s' \"$1\" | base64 -w 0","", s], directory: ".", environment: [] }) { Ok(res) -> { res.output } Error(e) -> { "error" } } }
+[ encode("EYG"), encode("Eat!"), encode("greens"), encode(""), encode("naïve") ]

@@ -780,16 +780,17 @@ fn rename_keyword(tokens: List(Tok), keyword, name, acc) {
 
 /// `let x = 1;`
 fn separator(place: Place) {
-  let label = "remove this"
+  let title = "nothing separates bindings, write each `let` on its own line"
   case place.at {
-    [Tok(t.UnexpectedGrapheme(";"), ..) as tok, ..] -> {
-      let title = "nothing separates bindings, write each `let` on its own line"
-      simple(title, [on(tok, label)], [remove(tok)])
-    }
-    [Tok(t.Comma, ..) as tok, Tok(t.Let, ..), ..] -> {
-      let title = "nothing separates bindings, write each `let` on its own line"
-      simple(title, [on(tok, label)], [remove(tok)])
-    }
+    // The line can be cut before it, so the label says what it is.
+    [Tok(t.UnexpectedGrapheme(";"), ..) as tok, next, ..] if !next.starts_line ->
+      simple(title, [on(tok, "start a new line here instead of `;`")], [
+        replace(tok, "\n"),
+      ])
+    [Tok(t.UnexpectedGrapheme(";"), ..) as tok, ..] ->
+      simple(title, [on(tok, "remove this `;`")], [remove(tok)])
+    [Tok(t.Comma, ..) as tok, Tok(t.Let, ..), ..] ->
+      simple(title, [on(tok, "remove this `,`")], [remove(tok)])
     _ -> Error(Nil)
   }
 }
@@ -847,6 +848,8 @@ fn comment(place: Place) {
 
 /// A function that starts on a new line, it was read as a call of the line before.
 fn line_start(place: Place) {
+  // Between branches this is the branch for all other tags.
+  use <- bool.guard(in_branches(place), Error(Nil))
   case place.before, place.at {
     [Tok(t.RightParen, ..) as last, ..before], [Tok(t.RightArrow, ..), ..rest]
     ->
@@ -882,6 +885,13 @@ fn line_start(place: Place) {
         _ -> Error(Nil)
       }
     _, _ -> Error(Nil)
+  }
+}
+
+fn in_branches(place: Place) {
+  case place.open {
+    Some(Open(kind: Branches(..), ..)) -> True
+    _ -> False
   }
 }
 
@@ -1863,7 +1873,7 @@ fn default_branch(place: Place) {
       [Tok(t.Name(name), ..) as tok, Tok(t.RightArrow, ..), ..]
     -> {
       let new = "| (" <> default_name(name) <> ")"
-      simple(default_rule, [on(tok, "write `" <> new <> "`")], [
+      simple(default_rule, [on(tok, "write `" <> new <> "`, with the `|`")], [
         replace(tok, new),
       ])
     }
@@ -1948,7 +1958,7 @@ fn bar_between(place: Place) {
   }
   use bar <- result.try(bar)
   simple(
-    "nothing separates branches, `|` is only for a last branch for all other tags `| (_) -> { ... }`",
+    "a branch for a tag has no `|` before it, `|` is only for a last branch `| (_) -> { ... }`",
     [on(bar, "remove this `|`")],
     [remove_word(place, bar)],
   )
@@ -2882,7 +2892,24 @@ fn missing_brackets(place: Place) {
                 })
               case rest {
                 [] -> Error(Nil)
-                _ -> Ok(close_before(last, inner))
+                _ ->
+                  case closes(place.at, all_open(place.open, [])) {
+                    True ->
+                      simple(
+                        "a bracket closes nothing",
+                        [
+                          on(tok, "remove this `" <> text <> "`"),
+                          on(
+                            open.bracket,
+                            "this is closed with `"
+                              <> closer(open.bracket)
+                              <> "`",
+                          ),
+                        ],
+                        [remove(tok)],
+                      )
+                    False -> Ok(close_before(last, inner))
+                  }
               }
             }
           }
@@ -2899,6 +2926,26 @@ fn missing_brackets(place: Place) {
         _, _ -> Error(Nil)
       }
     _, _ -> Error(Nil)
+  }
+}
+
+/// Without the first token the rest closes every open bracket.
+fn closes(at: List(Tok), open: List(Tok)) {
+  do_closes(list.drop(at, 1), list.map(open, closer))
+}
+
+fn do_closes(at: List(Tok), closers) {
+  case at, closers {
+    [], [] -> True
+    [], _ -> False
+    [tok, ..rest], _ ->
+      case is_opener(tok), is_closer(tok), closers {
+        True, _, _ -> do_closes(rest, [closer(tok), ..closers])
+        _, True, [expected, ..closers] ->
+          expected == t.to_string(tok.token) && do_closes(rest, closers)
+        _, True, [] -> False
+        _, _, _ -> do_closes(rest, closers)
+      }
   }
 }
 

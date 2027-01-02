@@ -1,0 +1,93 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (condition) -> {
+  match condition {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let trim = (text) -> {
+  string.concat(split(text, " "))
+}
+
+let lines = (text) -> {
+  list.filter((line) -> { not(equal(trim(line), "")) }, split(text, "\n"))
+}
+
+let parse_edge = (line) -> {
+  let parts = list.filter((p) -> { not(equal(p, "")) }, split(trim(line), " "))
+  let from = at(parts, 0, "?")
+  let to = at(parts, 1, "?")
+  let w = at(parts, 2, "0")
+  let {from, to, w}
+}
+
+// Dijkstra over a flat list of {key: node, value: {dist, prev}} entries.
+// Returns the entry list with visited-marking done via dist = -1 sentinel.
+let best = !fix((best, entries) -> {
+  let step = !fix((step, items, acc) -> {
+    match !list_pop(items) {
+      Error(_) -> { acc }
+      Ok({head, tail}) -> {
+        let acc2 = match acc {
+          None(_) -> { Some(head) }
+          Some({best_key, best_dist}) -> {
+            match !int_compare(head.value.dist, best_dist) {
+              Lt(_) -> { Some({best_key: head.key, best_dist: head.value.dist}) }
+              | (_) -> { acc }
+            }
+          }
+        }
+        let {best_key, best_dist} = match acc2 {
+          Some(b) -> { b }
+          None(_) -> { {best_key: "", best_dist: 0} }
+        }
+        step(tail, acc2)
+      }
+    }
+  })
+  step(entries, None({}))
+})
+
+let relax = !fix((relax, entries, neighbors, node, node_dist, prev_map) -> {
+  match !list_pop(neighbors) {
+    Error(_) -> { entries }
+    Ok({head, tail}) -> {
+      let next = head
+      let nd = !int_add(node_dist, next.w)
+      let updated = list.map(entries, (e) -> {
+        match equal(e.key, next.to) {
+          True(_) -> {
+            match !int_compare(nd, e.value.dist) {
+              Lt(_) -> { {key: e.key, value: {dist: nd, prev: node}} }
+              | (_) -> { e }
+            }
+          }
+          False(_) -> { e }
+        }
+      })
+      relax(updated, tail, node, node_dist, prev_map)
+    }
+  }
+})
+
+let read = (path) -> {
+  match perform ReadFile({path, offset: 0, limit: 1000000}) {
+    Ok(bytes) -> {
+      match !string_from_binary(bytes) {
+        Ok(text) -> { text }
+        Error(_) -> { "not text" }
+      }
+    }
+    Error(reason) -> { reason }
+  }
+}
+let text = read("graph.txt")
+let edges = list.map(lines(text), (l) -> { parse_edge(l) })
+edges

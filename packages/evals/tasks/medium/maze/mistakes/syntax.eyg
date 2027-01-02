@@ -1,0 +1,20 @@
+let r = perform Fetch({
+  method: [GET: {}],
+  scheme: [HTTPS: {}],
+  host: "eyg.run",
+  port: [None: {}],
+  path: "/llms.txt",
+  query: [None: {}],
+  headers: [],
+  body: !string_to_binary("")
+})
+match r {
+  Ok(res) -> {
+    let s = !string_from_binary(res.body)
+    match s {
+      Ok(t) -> { t }
+      Error(e) -> { "decode" }
+    }
+  }
+  Error(e) -> { e }
+}

@@ -1,0 +1,8 @@
+let {list, string, boolean, result, keylist} = @standard
+let equal = (a, b) -> { !equal(a, b) }
+let split = (text, separator) -> {
+  let {head, tail} = !string_split(text, separator)
+  [head, ..tail]
+}
+let characters = (text) -> { split(text, "") }
+{characters("1h30m15s"), characters(""), characters("a")}

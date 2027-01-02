@@ -1,0 +1,31 @@
+let step = (acc, e) -> {
+  let s = acc.state
+  match s {
+    Closed(_) -> { match e {
+      OpenEv(_) -> { {state: Open({}), ignored: acc.ignored} }
+      LockEv(_) -> { {state: Locked({}), ignored: acc.ignored} }
+      CloseEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      UnlockEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+    } }
+    Open(_) -> { match e {
+      OpenEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      LockEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      CloseEv(_) -> { {state: Closed({}), ignored: acc.ignored} }
+      UnlockEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+    } }
+    Locked(_) -> { match e {
+      OpenEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      LockEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      CloseEv(_) -> { {state: s, ignored: !int_add(acc.ignored, 1)} }
+      UnlockEv(_) -> { {state: Closed({}), ignored: acc.ignored} }
+    } }
+  }
+}
+let events = [OpenEv({}), LockEv({}), CloseEv({}), LockEv({}), OpenEv({}), UnlockEv({}), OpenEv({}), CloseEv({}), OpenEv({})]
+let go = (acc, es) -> {
+  match es {
+    Empty(_) -> { acc }
+    Cons(h, t) -> { go(step(acc, h), t) }
+  }
+}
+go({state: Closed({}), ignored: 0}, events)

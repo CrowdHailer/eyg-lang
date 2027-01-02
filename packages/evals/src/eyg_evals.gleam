@@ -13,7 +13,7 @@ import gleam/int
 import gleam/io
 import gleam/javascript/promise.{type Promise}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import javascript/mutable_reference as reference
@@ -32,7 +32,7 @@ Options for run
   --model NAMES       separated by commas
   --task NAMES        tasks or tiers separated by commas, default is every task
   --prompt PATHS      files separated by commas, default is the agent's prompt `shipped`
-  --how one-shot|agentic
+  --how one-shot|agentic|repair
   --samples N         attempts for each task
   --concurrency N     attempts at the same time
   --out PATH          where to add results, default runs/latest.jsonl
@@ -133,6 +133,8 @@ type Job {
     model: String,
     prompt: #(String, String),
     ready: workspace.Ready,
+    /// The name and code of a program to repair.
+    mistake: Option(#(String, String)),
     sample: Int,
   )
 }
@@ -163,9 +165,13 @@ fn run(options: Options) -> Promise(Result(String, String)) {
       run: list.prepend,
     ))
     use ready <- list.flat_map(ready)
+    use mistake <- list.flat_map(case how {
+      "repair" -> list.map(ready.task.mistakes, Some)
+      _ -> [None]
+    })
     use prompt <- list.flat_map(prompts)
     use model <- list.map(options.models)
-    Job(model:, prompt:, ready:, sample:)
+    Job(model:, prompt:, ready:, mistake:, sample:)
   }
   let asked = reference.new(0)
   let refused = reference.new(None)
@@ -215,7 +221,8 @@ fn run(options: Options) -> Promise(Result(String, String)) {
 }
 
 fn work(job: Job, config, how, replay, live) {
-  let Job(model:, prompt: #(name, system_prompt), ready:, sample:) = job
+  let Job(model:, prompt: #(name, system_prompt), ready:, mistake:, sample:) =
+    job
   let llm = provider.Llm(provider.Ollama(config), model)
   let config = agent.Config(llm:, system_prompt:, max_completions: 25)
   let directory = recording.directory("recordings", model)
@@ -223,12 +230,21 @@ fn work(job: Job, config, how, replay, live) {
     True -> recording.replay(directory, sample)
     False -> recording.or_record(directory, sample, llm.provider, live)
   }
-  let attempt = case how {
-    "agentic" -> attempt.agentic(config, ready, complete)
-    _ -> attempt.one_shot(config, ready, complete)
+  let #(task, attempt) = case mistake, how {
+    Some(#(mistake, code)), _ -> {
+      let written = recording.program(code)
+      let task =
+        filepath.join(ready.task.name, filepath.strip_extension(mistake))
+      #(task, attempt.repair(config, ready, written, complete))
+    }
+    None, "agentic" -> #(
+      ready.task.name,
+      attempt.agentic(config, ready, complete),
+    )
+    None, _ -> #(ready.task.name, attempt.one_shot(config, ready, complete))
   }
   use attempt <- system.map(attempt)
-  report.row(model, name, how, ready.task.name, sample, attempt)
+  report.row(model, name, how, task, sample, attempt)
 }
 
 fn first_line(text) {

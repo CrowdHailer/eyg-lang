@@ -1,0 +1,231 @@
+let {list, string, boolean, result, keylist} = @standard
+
+let equal = (a, b) -> { !equal(a, b) }
+let not = (cond) -> {
+  match cond {
+    True(_) -> { False({}) }
+    False(_) -> { True({}) }
+  }
+}
+let split = (text, sep) -> {
+  let {head, tail} = !string_split(text, sep)
+  [head, ..tail]
+}
+let words = (text) -> { split(text, " ") }
+
+let int_of_string = (s) -> {
+  match !int_parse(s) {
+    Ok(i) -> { i }
+    Error(_) -> { -1 }
+  }
+}
+
+let get_account = !fix((self, accounts, name) -> {
+  match accounts {
+    [] -> { Error({}) }
+    [head, ..tail] -> {
+      match equal(head.name, name) {
+        True(_) -> { Ok(head) }
+        False(_) -> { self(tail, name) }
+      }
+    }
+  }
+})
+
+let set_balance = (accounts, name, new_bal) -> {
+  list.map(accounts, (acc) -> {
+    match equal(acc.name, name) {
+      True(_) -> { {name, balance: new_bal} }
+      False(_) -> { acc }
+    }
+  })
+}
+
+let add_account = (accounts, name, bal) -> {
+  list.append(accounts, [{name, balance: bal}])
+}
+
+let inc_rejected = (state) -> {
+  {accounts: state.accounts, rejected: !int_add(state.rejected, 1)}
+}
+
+let process_line = (state, line) -> {
+  let parts = words(line)
+  match parts {
+    [] -> { state } // empty line
+    [cmd, ..rest] -> {
+      match cmd {
+        "open" -> {
+          // expect name, amount
+          match !list_pop(rest) {
+            Ok({head: name, tail: r1}) -> {
+              match !list_pop(r1) {
+                Ok({head: amt_str, tail: _}) -> {
+                  let amt = int_of_string(amt_str)
+                  match equal(amt, -1) {
+                    True(_) -> { inc_rejected(state) } // parse fail
+                    False(_) -> {
+                      // check non-negative
+                      match !int_compare(amt, 0) {
+                        Lt(_) -> { inc_rejected(state) }
+                        | (_) -> {
+                          // check existence
+                          match get_account(state.accounts, name) {
+                            Ok(_) -> { inc_rejected(state) } // already exists
+                            Error(_) -> {
+                              // create
+                              {accounts: add_account(state.accounts, name, amt), rejected: state.rejected}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                Error(_) -> { inc_rejected(state) }
+              }
+            }
+            Error(_) -> { inc_rejected(state) }
+          }
+        }
+        "deposit" -> {
+          match !list_pop(rest) {
+            Ok({head: name, tail: r1}) -> {
+              match !list_pop(r1) {
+                Ok({head: amt_str, tail: _}) -> {
+                  let amt = int_of_string(amt_str)
+                  match equal(amt, -1) {
+                    True(_) -> { inc_rejected(state) }
+                    False(_) -> {
+                      match !int_compare(amt, 0) {
+                        Lt(_) -> { inc_rejected(state) }
+                        | (_) -> {
+                          match get_account(state.accounts, name) {
+                            Ok(acc) -> {
+                              let new_bal = !int_add(acc.balance, amt)
+                              {accounts: set_balance(state.accounts, name, new_bal), rejected: state.rejected}
+                            }
+                            Error(_) -> { inc_rejected(state) }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                Error(_) -> { inc_rejected(state) }
+              }
+            }
+            Error(_) -> { inc_rejected(state) }
+          }
+        }
+        "withdraw" -> {
+          match !list_pop(rest) {
+            Ok({head: name, tail: r1}) -> {
+              match !list_pop(r1) {
+                Ok({head: amt_str, tail: _}) -> {
+                  let amt = int_of_string(amt_str)
+                  match equal(amt, -1) {
+                    True(_) -> { inc_rejected(state) }
+                    False(_) -> {
+                      match !int_compare(amt, 0) {
+                        Lt(_) -> { inc_rejected(state) }
+                        | (_) -> {
+                          match get_account(state.accounts, name) {
+                            Ok(acc) -> {
+                              // check sufficient funds
+                              match !int_compare(acc.balance, amt) {
+                                Lt(_) -> { inc_rejected(state) }
+                                | (_) -> {
+                                  let new_bal = !int_subtract(acc.balance, amt)
+                                  {accounts: set_balance(state.accounts, name, new_bal), rejected: state.rejected}
+                                }
+                              }
+                            }
+                            Error(_) -> { inc_rejected(state) }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                Error(_) -> { inc_rejected(state) }
+              }
+            }
+            Error(_) -> { inc_rejected(state) }
+          }
+        }
+        "transfer" -> {
+          match !list_pop(rest) {
+            Ok({head: from, tail: r1}) -> {
+              match !list_pop(r1) {
+                Ok({head: to, tail: r2}) -> {
+                  match !list_pop(r2) {
+                    Ok({head: amt_str, tail: _}) -> {
+                      let amt = int_of_string(amt_str)
+                      match equal(amt, -1) {
+                        True(_) -> { inc_rejected(state) }
+                        False(_) -> {
+                          match !int_compare(amt, 0) {
+                            Lt(_) -> { inc_rejected(state) }
+                            | (_) -> {
+                              // names must differ
+                              match equal(from, to) {
+                                True(_) -> { inc_rejected(state) }
+                                False(_) -> {
+                                  // both accounts exist
+                                  match get_account(state.accounts, from) {
+                                    Ok(acc_from) -> {
+                                      match get_account(state.accounts, to) {
+                                        Ok(acc_to) -> {
+                                          // sufficient funds
+                                          match !int_compare(acc_from.balance, amt) {
+                                            Lt(_) -> { inc_rejected(state) }
+                                            | (_) -> {
+                                              let new_from = !int_subtract(acc_from.balance, amt)
+                                              let new_to = !int_add(acc_to.balance, amt)
+                                              let upd = set_balance(state.accounts, from, new_from)
+                                              {accounts: set_balance(upd, to, new_to), rejected: state.rejected}
+                                            }
+                                          }
+                                        }
+                                        Error(_) -> { inc_rejected(state) }
+                                      }
+                                    }
+                                    Error(_) -> { inc_rejected(state) }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    Error(_) -> { inc_rejected(state) }
+                  }
+                }
+                Error(_) -> { inc_rejected(state) }
+              }
+            }
+            Error(_) -> { inc_rejected(state) }
+          }
+        }
+        _ -> { inc_rejected(state) }
+      }
+    }
+  }
+}
+
+let process_all = !fix((self, lines, state) -> {
+  match !list_pop(lines) {
+    Ok({head: line, tail: rest}) -> {
+      let new_state = process_line(state, line)
+      self(rest, new_state)
+    }
+    Error(_) -> { state }
+  }
+})
+
+let file_text = read("transactions.txt")
+let all_lines = split(file_text, "\n")
+let initial = {accounts: [], rejected: 0}
+process_all(all_lines, initial)

@@ -1,0 +1,12 @@
+let safe1 = (x, y, d) -> {
+  match !int_compare(x, !int_add(y, d)) {
+    Eq(_) -> { False }
+    _ -> {
+      match !int_compare(x, !int_add(y, -d)) {
+        Eq(_) -> { False }
+        _ -> { True }
+      }
+    }
+  }
+}
+safe1(2, 0, 1)

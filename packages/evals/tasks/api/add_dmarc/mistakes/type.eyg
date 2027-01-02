@@ -1,0 +1,112 @@
+let {list, string, boolean, result, keylist} = @standard
+let {decode, encode, parse_bytes} = @json
+let token = "dnsimple_a_evaltoken"
+let auth_header = [{key: "Authorization", value: string.join(["Bearer ", token], "") }]
+let account = "self"
+
+let request = (method, path, body) -> {
+  let headers = list.append(auth_header, [{key: "Accept", value: "application/json"}, {key: "Content-Type", value: "application/json"}])
+  let req = {
+    method,
+    scheme: HTTPS({}),
+    host: "api.dnsimple.com",
+    port: None({}),
+    path,
+    query: None({}),
+    headers,
+    body: !string_to_binary(body)
+  }
+  match perform Fetch(req) {
+    Ok({status, body}) -> {
+      match !string_from_binary(body) {
+        Ok(text) -> {
+          match parse_bytes(!string_to_binary(text), decode.object((f) -> { f })) {
+            Ok(json) -> { Ok({status, json}) }
+            Error(_) -> { Error("parse") }
+          }
+        }
+        Error(_) -> { Error("binary_to_text") }
+      }
+    }
+    Error(e) -> { Error(e) }
+  }
+}
+
+let fetch_all_zones = !fix((self, page, acc) -> {
+  let path = string.join(["/v2/", account, "/zones?sort=name:asc&page=", !int_to_string(page), "&per_page=100"], "")
+  let resp = request(GET({}), path, "")
+  match resp {
+    Ok({status, json}) -> {
+      let zones = decode.field("data", decode.list(decode.object((f) -> { let name = decode.field("name", decode.string, f) name })), json)
+      let pagination = decode.field("pagination", decode.object((f) -> { let total_pages = decode.field("total_pages", decode.integer, f) total_pages }), json)
+      match zones {
+        Ok(zlist) -> {
+          match pagination {
+            Ok({total_pages}) -> {
+              let acc2 = list.append(acc, zlist)
+              match !int_compare(page, total_pages) {
+                Lt(_) -> { self(!int_add(page, 1), acc2) }
+                | (_) -> { acc2 }
+              }
+            }
+            Error(_) -> { acc }
+          }
+        }
+        Error(_) -> { acc }
+      }
+    }
+    Error(_) -> { acc }
+  }
+})
+
+let zones = fetch_all_zones(1, [])
+
+let process_zones = !fix((self, zs, changed) -> {
+  match !list_pop(zs) {
+    Ok({head, tail}) -> {
+      let zone_name = head
+      let rec_path = string.join(["/v2/", account, "/zones/", zone_name, "/records?name=_dmarc&type=TXT"], "")
+      let rec_resp = request(GET({}), rec_path, "")
+      let need_create = match rec_resp {
+        Ok({status, json}) -> {
+          let data = decode.field("data", decode.list(decode.object((f) -> { f })), json)
+          let len = list.length(data)
+          match !int_compare(len, 0) {
+            Eq(_) -> { True({}) }
+            | (_) -> { False({}) }
+          }
+        }
+        Error(_) -> { True({}) }
+      }
+      match need_create {
+        True(_) -> {
+          let content = string.join(["v=DMARC1; p=none; rua=mailto:postmaster@", zone_name], "")
+          let body_obj = [
+            encode.field("name", encode.string("_dmarc")),
+            encode.field("type", encode.string("TXT")),
+            encode.field("content", encode.string(content)),
+            encode.field("ttl", encode.integer(3600))
+          ]
+          let body_str = encode.object(body_obj)
+          let create_path = string.join(["/v2/", account, "/zones/", zone_name, "/records"], "")
+          let create_resp = request(POST({}), create_path, body_str)
+          let new_id = match create_resp {
+            Ok({status, json}) -> {
+              let rec = decode.field("data", decode.object((f) -> { decode.field("id", decode.integer, f) }), json)
+              match rec {
+                Ok(id) -> { id }
+                | (_) -> { 0 }
+              }
+            }
+            Error(_) -> { 0 }
+          }
+          self(tail, list.append(changed, [{zone: zone_name, id: new_id}]))
+        }
+        False(_) -> { self(tail, changed) }
+      }
+    }
+    Error(_) -> { changed }
+  }
+})
+
+process_zones(zones, [])

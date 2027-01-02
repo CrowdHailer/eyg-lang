@@ -1,0 +1,67 @@
+let {list, string, boolean, result, keylist} = @standard
+let eq = (a, b) -> { !equal(a, b) }
+let add = (a, b) -> { !int_add(a, b) }
+let add3 = (a, b, c) -> { add(add(a, b), c) }
+let score_game = (balls) -> {
+  let rec = !fix((rec, remaining, frame, total) -> {
+    match eq(frame, 10) {
+      True(_) -> { total }
+      False(_) -> {
+        match !list_pop(remaining) {
+          Error(_) -> { total }
+          Ok({head = first, tail = after_first}) -> {
+            match eq(first, 10) {
+              True(_) -> {
+                // strike, need next two balls
+                match !list_pop(after_first) {
+                  Error(_) -> { add(total, first) }
+                  Ok({head = n1, tail = after_n1}) -> {
+                    match !list_pop(after_n1) {
+                      Error(_) -> { add(total, add(first, n1)) }
+                      Ok({head = n2, tail = _}) -> {
+                        let frame_score = add3(first, n1, n2)
+                        rec(after_first, add(frame, 1), add(total, frame_score))
+                      }
+                    }
+                  }
+                }
+              }
+              False(_) -> {
+                // need second ball
+                match !list_pop(after_first) {
+                  Error(_) -> { add(total, first) }
+                  Ok({head = second, tail = after_second}) -> {
+                    match eq(add(first, second), 10) {
+                      True(_) -> {
+                        // spare, need next ball
+                        match !list_pop(after_second) {
+                          Error(_) -> { add(total, 10) }
+                          Ok({head = n1, tail = _}) -> {
+                            let frame_score = add(10, n1)
+                            rec(after_second, add(frame, 1), add(total, frame_score))
+                          }
+                        }
+                      }
+                      False(_) -> {
+                        let frame_score = add(first, second)
+                        rec(after_second, add(frame, 1), add(total, frame_score))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+  rec(balls, 0, 0)
+}
+let game1 = [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]
+let game2 = [9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0, 9, 0]
+let game3 = [10, 7, 3, 9, 0, 10, 0, 8, 8, 2, 0, 6, 10, 10, 10, 8, 1]
+let s1 = score_game(game1)
+let s2 = score_game(game2)
+let s3 = score_game(game3)
+[s1, s2, s3]
