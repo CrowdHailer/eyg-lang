@@ -1,6 +1,8 @@
 ---
 version: 2.0.3
 title: the path of a package
+file: ./test/eyg/parser/error_test.gleam
+test_name: path_of_a_package_test
 ---
 error: a package is `@name` and its modules are fields, there are no paths
   1 | let list = @std/list
