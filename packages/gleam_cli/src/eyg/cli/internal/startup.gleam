@@ -4,6 +4,8 @@ import eyg/cli/args
 import eyg/cli/internal/roles
 import eyg/cli/runtime
 import gleam/dict
+import gleam/dynamic/decode
+import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import loam/execute
@@ -12,6 +14,7 @@ import loam/system
 import loam/workspace
 import plinthx/node/path
 import plinthx/node/util
+import simplifile
 import touch_grass/file_system
 
 pub fn context(
@@ -55,9 +58,12 @@ fn open_workspace(options: args.Options, dirs: os.Directories) {
       use config <- system.then(system.real_path(config))
       case result.map(config, workspace.contains(workspace, _)) {
         Ok(False) -> {
+          use names <- system.then(read_grants(dirs, workspace))
+          use names <- system.try(names)
+          use granted <- system.then(host_env(names))
           use env <- system.map(read_env(options.env_file))
           use env <- result.map(env)
-          Some(workspace.Workspace(..workspace, env:))
+          Some(workspace.Workspace(..workspace, env: dict.merge(granted, env)))
         }
         _ -> {
           let reason =
@@ -67,6 +73,34 @@ fn open_workspace(options: args.Options, dirs: os.Directories) {
         }
       }
     }
+  }
+}
+
+/// The host variables that the user lets a workspace use.
+/// They are listed in the user's configuration, where the project cannot change them.
+fn read_grants(dirs: os.Directories, workspace: workspace.Workspace) {
+  let file =
+    path.join(dirs.config_dir, "eyg/workspace" <> workspace.root <> ".json")
+  use info <- system.then(system.file_info(file))
+  use contents <- system.map(case info {
+    Error(simplifile.Enoent) -> system.Done(Ok("{}"))
+    _ -> system.read_file(file)
+  })
+  use contents <- result.try(contents)
+  json.parse(contents, {
+    let names = decode.list(decode.string)
+    use env <- decode.optional_field("env", [], names)
+    decode.success(env)
+  })
+  |> result.replace_error("invalid workspace grants: " <> file)
+}
+
+fn host_env(names) {
+  use env, name <- system.fold(names, dict.new())
+  use value <- system.map(system.env(name))
+  case value {
+    Some(value) -> dict.insert(env, name, value)
+    None -> env
   }
 }
 

@@ -35,6 +35,14 @@ fn computer() {
   |> sandbox.with_files([
     #("/home/.config/eyg/policy.eyg", policy),
     #("/home/.config/eyg/roles/personal.eyg", reader),
+    #(
+      "/home/.config/eyg/workspace/home/granted.json",
+      "{\"env\": [\"TOKEN\", \"UNSET\"]}",
+    ),
+    #("/home/.config/eyg/workspace/home/invalid.json", "{\"env\": \"TOKEN\"}"),
+    #("/home/granted/env", "TOKEN=test"),
+    #("/home/granted/nested/file", ""),
+    #("/home/invalid/file", ""),
     #("/home/secret", "host"),
     #("/home/project/docs/guide", "guide"),
     #("/home/project/notes", "notes"),
@@ -85,8 +93,7 @@ pub fn the_nearest_workspace_is_used_unless_on_the_host_test() {
   assert cwd == "/home/project/docs"
   let assert Ok(runtime.Context(workspace: None, ..)) =
     start("/home", args.user)
-  let env_file =
-    args.Options(..args.user, env_file: Some("project/.eyg/env/dev"))
+  let env_file = args.Options(..args.user, env_file: Some("granted/env"))
   let assert Error("an env file is for a workspace" <> _) =
     start("/home", env_file)
 }
@@ -131,6 +138,25 @@ pub fn an_env_file_is_the_environment_of_a_workspace_test() {
   let missing = args.Options(..project, env_file: Some("/.eyg/env/dev"))
   let assert Error(reason) = start(missing)
   assert string.contains(reason, "no such file")
+}
+
+pub fn the_configuration_grants_a_workspace_variables_from_the_host_test() {
+  let options = args.Options(..project, place: args.Workspace("granted"))
+  let assert Ok(context) = start(options)
+  assert run(context, "perform Env(\"TOKEN\")") == "Some(\"secret\")"
+  assert run(context, "perform Env(\"OTHER\")") == "None({})"
+  assert run(context, "perform Env(\"UNSET\")") == "None({})"
+  // The env file is chosen for this session so replaces the value from the host.
+  let file = Some("granted/env")
+  let assert Ok(context) = start(args.Options(..options, env_file: file))
+  assert run(context, "perform Env(\"TOKEN\")") == "Some(\"test\")"
+
+  // A grant is only for that directory and not ones in it.
+  let nested = args.Options(..project, place: args.Workspace("granted/nested"))
+  let assert Ok(context) = start(nested)
+  assert run(context, "perform Env(\"TOKEN\")") == "None({})"
+  let invalid = args.Options(..project, place: args.Workspace("invalid"))
+  let assert Error("invalid workspace grants: " <> _) = start(invalid)
 }
 
 pub fn an_env_file_cannot_be_a_link_test() {

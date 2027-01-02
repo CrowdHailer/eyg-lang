@@ -72,6 +72,8 @@ Programs, and anything they import, see the workspace as the whole computer:
   The config of a repository can make the next `git status` on your computer run any program.
   So any other directory that git would use as a repository cannot be changed.
 
+You can [grant](#workspace-grants) a workspace variables from your computer.
+
 The env file has a `KEY=value` on each line.
 Its path is on your computer and not in the workspace, so it can be a file the project cannot read.
 
@@ -88,6 +90,20 @@ Use a role to limit what is written, and run scripts from the project only if yo
 A directory that contains your EYG configuration, such as your home directory, cannot be a workspace.
 
 The other commands do not perform effects and are not limited by a workspace.
+
+#### Workspace grants
+
+What a workspace can use from your computer is listed in your own configuration.
+The file is found from the absolute path of the workspace, without links.
+For `/home/me/project` it is `~/.config/eyg/workspace/home/me/project.json`.
+On macOS `~/.config` is `~/Library/Application Support`, unless `XDG_CONFIG_HOME` is set.
+
+```json
+{"env": ["EDITOR"]}
+```
+
+`env` lists variables the workspace can read.
+Variables in an env file replace granted ones.
 
 ### Run a script
 
