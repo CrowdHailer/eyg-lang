@@ -99,7 +99,7 @@ pub fn role_precedes_the_program_test() {
 
 pub fn workspace_can_be_combined_with_a_role_or_policy_test() {
   let options = fn(role) {
-    args.Options(place: args.Workspace("project"), role:)
+    args.Options(..user, place: args.Workspace("project"), role:)
   }
   assert args.parse(["tui", "--workspace", "project"])
     == args.Tui(app.Shell, None, options(None))
@@ -127,6 +127,24 @@ pub fn host_is_used_explicitly_test() {
     == args.Script(source.File("entry.eyg"), [], host)
   assert args.parse(["chat", "--role", "reader", "--host"])
     == args.Tui(app.Chat, None, args.Options(..reader, place: args.Host))
+}
+
+pub fn an_env_file_is_for_a_workspace_test() {
+  let options =
+    args.Options(
+      ..user,
+      place: args.Workspace("project"),
+      env_file: Some("dev"),
+    )
+  assert args.parse(["tui", "--env-file", "dev", "--workspace", "project"])
+    == args.Tui(app.Shell, None, options)
+  // The env file can be for the workspace that is found
+  assert args.parse(["tui", "--env-file", "dev"])
+    == args.Tui(app.Shell, None, args.Options(..user, env_file: Some("dev")))
+  let assert args.InvalidArguments(_) =
+    args.parse(["tui", "--env-file", "dev", "--host"])
+  let assert args.InvalidArguments(_) =
+    args.parse(["tui", "--host", "--env-file", "dev"])
 }
 
 pub fn initial_tui_and_chat_role_test() {

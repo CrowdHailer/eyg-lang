@@ -4,6 +4,7 @@
 //// A new effect will not compile until it has been decided what it can do in a workspace.
 
 import filepath
+import gleam/dict.{type Dict}
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -26,6 +27,7 @@ pub type Workspace {
     cwd: String,
     /// The real path of `/.eyg/env`, programs cannot use any file in it or in `.git`.
     env_directory: String,
+    env: Dict(String, String),
     /// Hosts that requests can be sent to even if they are on this computer or its networks.
     local: List(String),
   )
@@ -68,7 +70,7 @@ pub fn open(path: String) -> system.Effect(Result(Workspace, String)) {
       }
       use directory <- system.map(system.real_path(root <> "/.eyg/env"))
       directory
-      |> result.map(Workspace(root, cwd, _, []))
+      |> result.map(Workspace(root, cwd, _, dict.new(), []))
       |> result.replace_error("cannot resolve " <> root <> "/.eyg/env")
     }
     _, _ -> system.Done(Error("expected a workspace directory: " <> path))
@@ -80,7 +82,7 @@ pub fn contains(workspace: Workspace, path: String) -> Bool {
   within(path, workspace.root)
 }
 
-/// Files are found in the root, there is no environment and programs cannot be run.
+/// Files are found in the root, the environment is replaced and programs cannot be run.
 pub fn confine(
   effect: system.Effect(a),
   workspace: Workspace,
@@ -89,7 +91,10 @@ pub fn confine(
     system.Done(_) | system.Exit(_) -> effect
 
     system.Cwd(resume) -> next(resume, workspace)(Ok(workspace.cwd))
-    system.Env(_, resume) -> next(resume, workspace)(None)
+    system.Env(name, resume) -> {
+      let value = option.from_result(dict.get(workspace.env, name))
+      next(resume, workspace)(value)
+    }
     system.Exec(_, resume) ->
       next(resume, workspace)(Error("programs cannot be run in a workspace"))
 

@@ -4,10 +4,12 @@ import eyg/cli/internal/roles
 import eyg/cli/internal/startup
 import eyg/cli/runtime
 import eyg/interpreter/simple_debug
+import gleam/javascript/promise
 import gleam/option.{None, Some}
 import gleam/string
 import loam/os
 import loam/sandbox
+import loam/system
 import simplifile
 import touch_grass/source
 
@@ -18,7 +20,8 @@ const dirs =
     data_dir: "/home/.local",
   )
 
-const project = args.Options(place: args.Workspace("project"), role: None)
+const project =
+  args.Options(place: args.Workspace("project"), env_file: None, role: None)
 
 fn computer() {
   let assert Ok(policy) =
@@ -41,7 +44,7 @@ fn computer() {
     ),
     #("/home/project/.eyg/policy.eyg", policy),
     #("/home/project/.eyg/roles/reader.eyg", reader),
-    #("/home/project/.eyg/env/dev", "TOKEN=1"),
+    #("/home/project/.eyg/env/dev", "# example\nAPI_KEY=\"a b\"\n"),
   ])
 }
 
@@ -71,6 +74,10 @@ pub fn the_nearest_workspace_is_used_unless_on_the_host_test() {
   assert cwd == "/home/project/docs"
   let assert Ok(runtime.Context(workspace: None, ..)) =
     start("/home", args.user)
+  let env_file =
+    args.Options(..args.user, env_file: Some("project/.eyg/env/dev"))
+  let assert Error("an env file is for a workspace" <> _) =
+    start("/home", env_file)
 }
 
 fn run(context: runtime.Context, code) {
@@ -102,6 +109,41 @@ pub fn the_user_in_a_workspace_can_only_use_the_workspace_test() {
   assert read(context, "/.eyg/env/dev") == "Error(\"Permission denied\")"
   assert run(context, "perform CWD({})") == "Ok(\"/\")"
   assert run(context, "perform Env(\"TOKEN\")") == "None({})"
+}
+
+pub fn an_env_file_is_the_environment_of_a_workspace_test() {
+  let file = "project/.eyg/env/dev"
+  let assert Ok(context) = start(args.Options(..project, env_file: Some(file)))
+  assert run(context, "perform Env(\"API_KEY\")") == "Some(\"a b\")"
+  assert run(context, "perform Env(\"TOKEN\")") == "None({})"
+  assert read(context, "/.eyg/env/dev") == "Error(\"Permission denied\")"
+  let missing = args.Options(..project, env_file: Some("/.eyg/env/dev"))
+  let assert Error(reason) = start(missing)
+  assert string.contains(reason, "no such file")
+}
+
+pub fn an_env_file_cannot_be_a_link_test() {
+  let assert Ok(cwd) = simplifile.current_directory()
+  let directory = cwd <> "/build/env-link"
+  let _ = simplifile.delete(directory)
+  let assert Ok(_) = simplifile.create_directory_all(directory)
+  let assert Ok(_) = simplifile.write(directory <> "/credentials", "KEY=1")
+  let assert Ok(_) =
+    simplifile.create_symlink(to: "credentials", from: directory <> "/dev")
+  let open = fn(file) {
+    args.Options(
+      ..project,
+      place: args.Workspace(directory),
+      env_file: Some(file),
+    )
+    |> startup.context(dirs, helpers.state())
+    |> system.run
+  }
+  use opened <- promise.await(open("build/env-link/credentials"))
+  let assert Ok(_) = opened
+  use opened <- promise.map(open("build/env-link/dev"))
+  let assert Error("the path of the env file cannot contain a link" <> _) =
+    opened
 }
 
 pub fn without_a_workspace_the_computer_is_used_test() {

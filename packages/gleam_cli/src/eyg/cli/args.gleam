@@ -18,13 +18,13 @@ pub type Place {
 
 /// What programs can use.
 pub type Options {
-  Options(place: Place, role: Option(RoleSource))
+  Options(place: Place, env_file: Option(String), role: Option(RoleSource))
 }
 
-pub const user = Options(place: Nearest, role: None)
+pub const user = Options(place: Nearest, env_file: None, role: None)
 
 const option_flags =
-  " [--host | --workspace <path>] [--role <name> | --policy <path>]"
+  " [--host | --workspace <path>] [--env-file <path>] [--role <name> | --policy <path>]"
 
 pub type Args {
   Shell(input: Option(source.Input), options: Options)
@@ -120,14 +120,18 @@ fn do_options(command, args, options: Options, parse) {
       do_options(command, rest, Options(..options, place: Host), parse)
     ["--workspace", ..], Options(place: Nearest, ..) ->
       set(fn(path) { Options(..options, place: Workspace(path)) })
+    ["--env-file", ..], Options(env_file: None, ..) ->
+      set(fn(path) { Options(..options, env_file: Some(path)) })
     ["--role", ..], Options(role: None, ..) ->
       set(fn(name) { Options(..options, role: Some(Named(name))) })
     ["--policy", ..], Options(role: None, ..) ->
       set(fn(path) { Options(..options, role: Some(PolicyFile(path))) })
     ["--host", ..], _
     | ["--workspace", ..], _
+    | ["--env-file", ..], _
     | ["--role", ..], _
     | ["--policy", ..], _
+    | _, Options(place: Host, env_file: Some(_), ..)
     -> usage(command <> option_flags)
     _, _ -> parse(options, args)
   }
@@ -234,6 +238,7 @@ options (before the program or shell configuration):
   --workspace <path>     use a directory as the whole filesystem, with the roles
                          in its .eyg/roles and without your environment or programs
                          (default: the nearest directory with a .eyg directory)
+  --env-file <path>      the environment of the workspace, KEY=value on each line
   --role <name>          use a named role (default: user)
   --policy <path>        use a policy file and show its path as the role name
 environment:

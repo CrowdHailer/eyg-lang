@@ -1,3 +1,4 @@
+import gleam/dict
 import gleam/http
 import gleam/http/request
 import gleam/http/response
@@ -216,7 +217,7 @@ pub fn git_repositories_are_for_the_computer_test() {
   assert run_in(workspace, sandbox, system.write_file(path, "")) == Ok(Nil)
 }
 
-pub fn the_environment_and_programs_are_not_available_test() {
+pub fn only_the_environment_of_the_workspace_is_available_test() {
   let sandbox =
     sandbox.sandbox()
     |> sandbox.with_directory("/project")
@@ -227,11 +228,14 @@ pub fn the_environment_and_programs_are_not_available_test() {
   let program = {
     use _ <- system.then(system.now())
     use token <- system.then(system.env("TOKEN"))
+    use home <- system.then(system.env("HOME"))
     use ran <- system.map(system.exec(exec.Input("git", [], "/", [])))
-    #(token, ran)
+    #(token, home, ran)
   }
-  let assert #(sandbox.Returned(#(None, Error(_))), _) =
-    workspace.confine(program, workspace) |> sandbox.run(sandbox)
+  let env = dict.from_list([#("HOME", "/")])
+  let assert #(sandbox.Returned(#(None, Some("/"), Error(_))), _) =
+    workspace.confine(program, workspace.Workspace(..workspace, env:))
+    |> sandbox.run(sandbox)
 }
 
 pub fn only_listed_hosts_can_be_local_test() {

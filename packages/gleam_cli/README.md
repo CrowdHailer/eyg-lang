@@ -65,11 +65,21 @@ Programs, and anything they import, see the workspace as the whole computer:
   Links that lead out of it are refused.
 - `/.eyg/roles/<name>.eyg` are the roles, your own roles are not available.
 - `/.eyg/env` cannot be read or written by any role, including `user`.
-- `Env` is empty and there is no `Exec`.
+- `Env` only has the variables from `--env-file <path>`.
+- There is no `Exec`.
 - `Fetch` only reaches the public internet, not your computer or the networks it is on.
 - `.git` cannot be read or written, use git outside the workspace.
   The config of a repository can make the next `git status` on your computer run any program.
   So any other directory that git would use as a repository cannot be changed.
+
+The env file has a `KEY=value` on each line.
+Its path is on your computer and not in the workspace, so it can be a file the project cannot read.
+
+```sh
+eyg tui --env-file .eyg/env/dev
+```
+
+The project can use and send these values anywhere.
 
 A program that can write to the project can change its roles and any script in it.
 Use a role to limit what is written, and run scripts from the project only if you trust it.
