@@ -63,7 +63,7 @@ pub fn with_roles(run) {
   |> sandbox.with_file(
     path.join(directory, "reader.eyg"),
     "let p = import \"./shared/policy.eyg\"
-     {colour: Green({}), policy: p.read_only([\"/library\"])}",
+     {colour: Green({}), policy: (_) -> { p.read_only([\"/library\"]) }}",
   )
   |> run(dirs, _)
 }

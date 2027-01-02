@@ -17,26 +17,28 @@ This allows all side effects to be managed in the same way.
 An example [CLI role](../gleam_cli/README.md#agent-roles):
 
 ```eyg
-let policy = {
-  append_file: Pass,
-  create_key: Pass,
-  cwd: Pass,
-  delete_file: Pass,
-  env: Pass,
-  exec: (_) -> { Mock(Error("Running programs is disabled")) },
-  exit: Pass,
-  fetch: Pass,
-  flip: Pass,
-  make_directory: Pass,
-  now: Pass,
-  random: Pass,
-  read_directory: Pass,
-  read_file: Pass,
-  sleep: Pass,
-  standard_error: Pass,
-  standard_in: Pass,
-  standard_out: (log) -> { Pass(!string_uppercase(log)) },
-  write_file: (_) -> { Mock(Error("Writing files is disabled")) }
+let policy = (_) -> {
+  {
+    append_file: Pass,
+    create_key: Pass,
+    cwd: Pass,
+    delete_file: Pass,
+    env: Pass,
+    exec: (_) -> { Mock(Error("Running programs is disabled")) },
+    exit: Pass,
+    fetch: Pass,
+    flip: Pass,
+    make_directory: Pass,
+    now: Pass,
+    random: Pass,
+    read_directory: Pass,
+    read_file: Pass,
+    sleep: Pass,
+    standard_error: Pass,
+    standard_in: Pass,
+    standard_out: (log) -> { Pass(!string_uppercase(log)) },
+    write_file: (_) -> { Mock(Error("Writing files is disabled")) }
+  }
 }
 {colour: Blue({}), policy}
 ```
@@ -86,7 +88,7 @@ checker accepts this harness and builds a closed effect row from it.
 ### Conventions
 
 The filename defines the role name. Two roles can import the same policy helpers.
-Role construction is pure, so use fixed absolute roots instead of `perform CWD({})`.
+Starting a policy can only perform `Env`, so use fixed absolute roots instead of `perform CWD({})`.
 
 Secrets can be kept from the agent by adding them to requests in the policy functions.
 A fetch policy can check the request origin and if known add an authorization token.

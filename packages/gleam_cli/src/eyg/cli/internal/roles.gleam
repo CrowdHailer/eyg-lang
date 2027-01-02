@@ -6,6 +6,7 @@ import eyg/hub/cache
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
+import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -87,9 +88,7 @@ pub fn try_load(
         False -> system.Done(Error(invalid("Choose a role from " <> directory)))
         True -> {
           let file = path.join(directory, name <> ".eyg")
-          let rules = computer.policy_spec()
-          use value <- load_file(file, directory, state, role.type_(rules))
-          role.decode(name, value, rules)
+          load_file(name, file, directory, state, fn(node) { node })
         }
       }
     }
@@ -107,31 +106,22 @@ fn report_error(load) {
 
 // TODO this moves to touch_grass but without depending on a specific filesystem implementation.
 pub fn load_policy(file: String, cwd: String, state: execute.State) {
-  let rules = computer.policy_spec()
-  let decode = fn(value) {
-    use gates <- result.map(policy.decode_policy(rules, value))
-    role.Role(file, role.Cyan, gates)
-  }
-  load_file(file, cwd, state, policy.type_(rules), decode) |> report_error
+  load_file(file, file, cwd, state, role.from_policy) |> report_error
 }
 
-fn load_file(file, cwd, state, expected, decode) {
-  use result <- system.map(evaluate(file, cwd, state, expected))
+fn load_file(name, file, cwd, state, to_role) {
+  use result <- system.map(start(name, file, cwd, state, to_role))
   result
-  |> result.try(fn(value) {
-    use reason <- result.map_error(decode(value))
-    invalid(simple_debug.describe(reason))
-  })
   |> result.map(Some)
   |> result.map_error(fn(error) {
     LoadError(..error, message: file <> ": " <> error.message)
   })
 }
 
-// Imports are relative to the role file. Both checking and evaluation are pure:
-// the working directory is not an input to the definition of a role.
+// Imports are relative to the role file. Evaluating the file is pure.
+// Starting the policy can only read the environment, its type has no other effects.
 // TODO this should return the state
-fn evaluate(file, directory, state, expected) {
+fn start(name, file, directory, state, to_role) {
   use file <- system.try(
     file_system.resolve_path(Some(directory), file)
     |> result.replace_error(invalid("invalid file path")),
@@ -141,7 +131,9 @@ fn evaluate(file, directory, state, expected) {
   use node <- system.try(
     source.parse(code, source.Host(file)) |> result.map_error(invalid),
   )
-  let context = infer.pure() |> infer.with_expected_type(expected)
+  let node = to_role(node)
+  let rules = computer.policy_spec()
+  let context = infer.pure() |> infer.with_expected_type(role.type_(rules))
   use #(_, _, errors, _) <- system.then(check.check_from(
     node,
     directory,
@@ -157,18 +149,28 @@ fn evaluate(file, directory, state, expected) {
       system.Done(Error(LoadError(check.render_error(first), pending)))
     }
     [] -> {
-      let work =
+      let describe = fn(reason) { invalid(simple_debug.describe(reason)) }
+      let render = fn(debug: execute.Debug) {
+        let #(reason, location, _, stack) = debug
+        invalid(execute.render_error(reason, location, stack, directory))
+      }
+      use #(value, state) <- system.then(
         expression.execute(node, [])
         |> evaluation.await
-        |> execute.pure(state, expression.resume)
-      use #(outcome, _) <- system.map(work)
-      case outcome {
-        Ok(value) -> Ok(value)
-        Error(#(reason, location, _, stack)) ->
-          execute.render_error(reason, location, stack, directory)
-          |> invalid
-          |> Error
-      }
+        |> execute.pure(state, expression.resume),
+      )
+      use value <- system.try(result.map_error(value, render))
+      use role <- system.try(result.map_error(role.decode(value), describe))
+      let #(colour, start) = role
+      use #(gates, _) <- system.map(
+        expression.call(start, [#(v.unit(), node.1)])
+        |> evaluation.await
+        |> execute.effectful(state, expression.resume),
+      )
+      use gates <- result.try(result.map_error(gates, render))
+      policy.decode_policy(rules, gates)
+      |> result.map(role.Role(name, colour, _))
+      |> result.map_error(describe)
     }
   }
 }

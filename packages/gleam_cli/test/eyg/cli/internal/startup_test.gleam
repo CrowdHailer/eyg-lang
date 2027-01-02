@@ -27,7 +27,7 @@ fn computer() {
   let assert Ok(policy) =
     simplifile.read("../../eyg_packages/overlay/policy.eyg")
   let reader =
-    "{colour: Green({}), policy: import \"../policy.eyg\".read_only([\"/docs\"])}"
+    "{colour: Green({}), policy: (_) -> { import \"../policy.eyg\".read_only([\"/docs\"]) }}"
   sandbox.sandbox()
   |> sandbox.with_cwd("/home")
   |> sandbox.with_env("TOKEN", "secret")
@@ -40,7 +40,18 @@ fn computer() {
     #("/home/project/notes", "notes"),
     #(
       "/home/project/reader.eyg",
-      "import \"/.eyg/policy.eyg\".read_only([\"/docs\"])",
+      "(_) -> { import \"/.eyg/policy.eyg\".read_only([\"/docs\"]) }",
+    ),
+    #(
+      "/home/project/exclaim.eyg",
+      "(_) -> {
+        let {deny_all} = import \"/.eyg/policy.eyg\"
+        let env = match perform Env(\"API_KEY\") {
+          Some(key) -> { Some(!string_append(key, \"!\")) }
+          None(_) -> { None({}) }
+        }
+        {env: (_) -> { Mock(env) }, ..deny_all}
+      }",
     ),
     #("/home/project/.eyg/policy.eyg", policy),
     #("/home/project/.eyg/roles/reader.eyg", reader),
@@ -173,6 +184,16 @@ pub fn a_policy_file_is_found_in_the_workspace_test() {
   let assert "Error(\"read_file denied by policy" <> _ = read(context, "/notes")
   let assert Error(_) = policy("project/reader.eyg")
   let assert Error(_) = policy("/home/.config/eyg/policy.eyg")
+}
+
+pub fn a_policy_reads_the_environment_when_it_is_started_test() {
+  let options =
+    args.Options(..project, role: Some(args.PolicyFile("exclaim.eyg")))
+  let file = Some("project/.eyg/env/dev")
+  let assert Ok(context) = start(args.Options(..options, env_file: file))
+  assert run(context, "perform Env(\"API_KEY\")") == "Some(\"a b!\")"
+  let assert Ok(context) = start(options)
+  assert run(context, "perform Env(\"API_KEY\")") == "None({})"
 }
 
 pub fn a_workspace_cannot_contain_the_configuration_test() {

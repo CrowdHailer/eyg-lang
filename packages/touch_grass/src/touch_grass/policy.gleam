@@ -15,6 +15,7 @@ import eyg/ir/tree as ir
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/result
+import touch_grass/env
 import touch_grass/file_system
 import touch_grass/interface
 import touch_grass/source
@@ -64,6 +65,13 @@ pub fn match_rules(
       Error(Nil) -> Error(Nil)
     }
   })
+}
+
+/// A policy can be written as a function that the host calls once to start it.
+/// Starting can read the environment, the gates it returns are still pure.
+pub fn start_type(rules: List(#(interface.Interface(_, _), Rule))) {
+  let effects = t.EffectExtend(env.label, #(env.lift(), env.lower()), t.Empty)
+  t.Fun(t.unit, effects, type_(rules))
 }
 
 pub fn type_(rules: List(#(interface.Interface(_, _), Rule))) {

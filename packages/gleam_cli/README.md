@@ -160,12 +160,15 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 
 `/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
 In a [workspace](#workspaces) they are in `/.eyg/roles`.
-With `--policy <path>`, the file returns just the policy record. Imports resolve
+The policy is a function that is called once, when the role is chosen, and returns the gates.
+It can perform `Env` and no other effect, the gates it returns are pure.
+With `--policy <path>`, the file returns just the policy function. Imports resolve
 relative to that file, and the role name is the path exactly as typed.
 You can choose a role in the structural shell without configuring a chat provider.
 Both screens show the active role. Changing it preserves the draft, bindings and
 history. Functions you defined earlier use the active policy when called.
 
+To migrate a policy that is a record wrap it in a function, `policy: (_) -> { <record> }`.
 To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [role](../overlay/README.md#configuration).
 Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
 

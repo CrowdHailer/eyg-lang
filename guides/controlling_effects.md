@@ -37,7 +37,9 @@ The chat welcome message warns when the agent has unrestricted access.
 
 Roles are defined in `~/.config/eyg/roles/<name>.eyg`, alongside provider configuration.
 Each file returns `{colour, policy}`. The filename gives the role its name. A role can import shared policy modules.
-Its rules are fixed: role construction cannot perform effects, including `CWD`.
+The policy is a function that is started once when the role is chosen.
+Starting it can read environment variables with `Env`, so that its gates can use a secret without showing it.
+No other effects can be performed, including `CWD`.
 
 ## EYG cloud
 
@@ -56,7 +58,8 @@ They are used when you start the CLI in the project.
 
 Policies are EYG functions.
 A policy can be shared by hash references or published as a package.
-They be effectful, although most runtimes keep them pure.
+Gates are pure. On the CLI the policy itself is a function that can read the environment when it starts.
+In the cloud a policy is still the record of gates.
 
 ### Trust
 

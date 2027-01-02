@@ -440,7 +440,7 @@ pub fn roles_and_effects_are_from_the_workspace_test() {
     |> sandbox.with_file(
       "/project/nested/.eyg/roles/looker.eyg",
       "let read_directory = (path) -> { Pass(path) }
-       {colour: Green({}), policy: {read_directory, ..import \"/policy.eyg\".deny_all}}",
+       {colour: Green({}), policy: (_) -> { {read_directory, ..import \"/policy.eyg\".deny_all} }}",
     )
   let assert Ok(policy) =
     simplifile.read("../../eyg_packages/overlay/policy.eyg")
@@ -528,7 +528,7 @@ pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() 
        let standard_out = (text) -> {
          Pass(!string_append(import \"./shared/prefix.eyg\", text))
        }
-       {colour: Blue({}), policy: {standard_out, ..p.deny_all}}",
+       {colour: Blue({}), policy: (_) -> { {standard_out, ..p.deny_all} }}",
     )
     |> sandbox.with_file(path.join(directory, "shared/prefix.eyg"), "\"ok: \"")
   let app = choose_role(start(app.Shell, dirs), "prefix", sandbox)
@@ -625,7 +625,7 @@ pub fn role_selection_waits_for_the_shells_pending_module_test() {
       path.join(roles.directory(dirs, None), "joined.eyg"),
       "let _ = " <> reference <> "
        let p = import \"shared/policy.eyg\"
-       {colour: Green({}), policy: p.deny_all}",
+       {colour: Green({}), policy: (_) -> { p.deny_all }}",
     )
   let assert #(app, [fetch]) = h.paste(start(app.Shell, dirs), reference)
   let app = choose_role(app, "joined", sandbox)

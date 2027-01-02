@@ -13,7 +13,7 @@ File paths given to policies are absolute.
 let policy = import "./shared/policy.eyg"
 let root = "/home/me/notes"
 
-{colour: Green({}), policy: policy.read_only([root])}
+{colour: Green({}), policy: (_) -> { policy.read_only([root]) }}
 ```
 
 - `deny_all` deny every effect that can fail, `Now`, `Sleep`, `StandardOut` and `StandardError` only observe the process so are passed.
