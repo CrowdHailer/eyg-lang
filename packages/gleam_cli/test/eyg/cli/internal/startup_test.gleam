@@ -32,12 +32,14 @@ fn computer() {
   |> sandbox.with_cwd("/home")
   |> sandbox.with_env("TOKEN", "secret")
   |> sandbox.with_env("OTHER", "secret")
+  |> sandbox.with_env("API_KEY", "secret")
   |> sandbox.with_files([
     #("/home/.config/eyg/policy.eyg", policy),
     #("/home/.config/eyg/roles/personal.eyg", reader),
     #(
       "/home/.config/eyg/workspace/home/granted.json",
       "{\"env\": [\"TOKEN\", \"UNSET\"],
+        \"secrets\": {\"API_KEY\": [\"api.test\"]},
         \"local\": [\"localhost:3000\"]}",
     ),
     #("/home/.config/eyg/workspace/home/invalid.json", "{\"env\": \"TOKEN\"}"),
@@ -158,6 +160,16 @@ pub fn the_configuration_grants_a_workspace_variables_from_the_host_test() {
   assert run(context, "perform Env(\"TOKEN\")") == "None({})"
   let invalid = args.Options(..project, place: args.Workspace("invalid"))
   let assert Error("invalid workspace grants: " <> _) = start(invalid)
+}
+
+pub fn a_secret_is_masked_for_every_role_test() {
+  let options = args.Options(..project, place: args.Workspace("granted"))
+  let key = "perform Env(\"API_KEY\")"
+  let assert Ok(context) = start(options)
+  assert run(context, key) == "Some(\"<API_KEY>\")"
+  let file = Some("project/.eyg/env/dev")
+  let assert Ok(context) = start(args.Options(..options, env_file: file))
+  assert run(context, key) == "Some(\"<API_KEY>\")"
 }
 
 pub fn the_configuration_grants_a_workspace_local_hosts_test() {

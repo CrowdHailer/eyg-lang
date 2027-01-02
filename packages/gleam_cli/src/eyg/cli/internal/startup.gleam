@@ -6,6 +6,7 @@ import eyg/cli/runtime
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import loam/execute
@@ -76,7 +77,7 @@ fn open_workspace(options: args.Options, dirs: os.Directories) {
   }
 }
 
-/// The host variables and local hosts that the user lets a workspace use.
+/// The host variables, secrets and local hosts that the user lets a workspace use.
 /// They are listed in the user's configuration, where the project cannot change them.
 fn read_grants(dirs: os.Directories, workspace: workspace.Workspace) {
   let file =
@@ -89,9 +90,12 @@ fn read_grants(dirs: os.Directories, workspace: workspace.Workspace) {
   use contents <- result.try(contents)
   json.parse(contents, {
     let names = decode.list(decode.string)
+    let hosts = decode.dict(decode.string, names)
     use env <- decode.optional_field("env", [], names)
+    use secrets <- decode.optional_field("secrets", dict.new(), hosts)
     use local <- decode.optional_field("local", [], names)
-    let workspace = workspace.Workspace(..workspace, local:)
+    let env = list.append(env, dict.keys(secrets))
+    let workspace = workspace.Workspace(..workspace, secrets:, local:)
     decode.success(#(env, workspace))
   })
   |> result.replace_error("invalid workspace grants: " <> file)

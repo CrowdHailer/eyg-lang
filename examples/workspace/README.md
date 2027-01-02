@@ -17,5 +17,6 @@ The key is hidden from the program, not from the API.
 A program can see the key if the API repeats request headers in a response.
 
 Use a role like this for your own projects.
+In a project you do not trust make the key a [secret](../../packages/gleam_cli/README.md#workspace-grants), then no role can read it.
 
 `api.example.com` is a placeholder, there is no API there.

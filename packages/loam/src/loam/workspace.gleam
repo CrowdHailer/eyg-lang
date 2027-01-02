@@ -28,6 +28,8 @@ pub type Workspace {
     /// The real path of `/.eyg/env`, programs cannot use any file in it or in `.git`.
     env_directory: String,
     env: Dict(String, String),
+    /// Variables programs can use without reading, and the hosts that each can be sent to.
+    secrets: Dict(String, List(String)),
     /// Hosts that requests can be sent to even if they are on this computer or its networks.
     local: List(String),
   )
@@ -70,7 +72,7 @@ pub fn open(path: String) -> system.Effect(Result(Workspace, String)) {
       }
       use directory <- system.map(system.real_path(root <> "/.eyg/env"))
       directory
-      |> result.map(Workspace(root, cwd, _, dict.new(), []))
+      |> result.map(Workspace(root, cwd, _, dict.new(), dict.new(), []))
       |> result.replace_error("cannot resolve " <> root <> "/.eyg/env")
     }
     _, _ -> system.Done(Error("expected a workspace directory: " <> path))
@@ -92,8 +94,11 @@ pub fn confine(
 
     system.Cwd(resume) -> next(resume, workspace)(Ok(workspace.cwd))
     system.Env(name, resume) -> {
-      let value = option.from_result(dict.get(workspace.env, name))
-      next(resume, workspace)(value)
+      let value = case dict.has_key(workspace.secrets, name) {
+        True -> result.replace(dict.get(workspace.env, name), mask(name))
+        False -> dict.get(workspace.env, name)
+      }
+      next(resume, workspace)(option.from_result(value))
     }
     system.Exec(_, resume) ->
       next(resume, workspace)(Error("programs cannot be run in a workspace"))
@@ -169,7 +174,7 @@ pub fn confine(
   }
 }
 
-/// Every redirect is another request, so its host is checked.
+/// Every redirect is another request, so its host is checked and it has no secrets for other hosts.
 fn fetch(
   request: Request(BitArray),
   workspace: Workspace,
@@ -180,7 +185,10 @@ fn fetch(
     None -> request.host
   }
   let local = list.contains(workspace.local, host)
-  use response <- system.then(system.fetch_once(request, local))
+  use response <- system.then(system.fetch_once(
+    reveal(request, workspace),
+    local,
+  ))
   case result.map(response, redirected(request, _)) {
     Ok(Ok(_)) if redirects == 0 ->
       system.Done(Error(effect.NetworkError("too many redirects")))
@@ -218,6 +226,31 @@ fn redirected(from: Request(BitArray), response: Response(BitArray)) {
     False -> <<>>
   }
   request.Request(..to, method:, headers:, body:)
+}
+
+/// What a program is given in place of a secret.
+fn mask(name) {
+  "<" <> name <> ">"
+}
+
+/// Put secrets in the headers of a request to one of their hosts.
+fn reveal(
+  request: Request(BitArray),
+  workspace: Workspace,
+) -> Request(BitArray) {
+  use request, name, hosts <- dict.fold(workspace.secrets, request)
+  let trusted =
+    request.scheme == http.Https && list.contains(hosts, request.host)
+  case trusted, dict.get(workspace.env, name) {
+    True, Ok(secret) -> {
+      let headers =
+        list.map(request.headers, fn(header) {
+          #(header.0, string.replace(header.1, mask(name), secret))
+        })
+      request.Request(..request, headers:)
+    }
+    _, _ -> request
+  }
 }
 
 fn next(

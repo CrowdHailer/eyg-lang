@@ -17,6 +17,7 @@ Paths are found in that directory as if it was `/`.
 Links out of it are refused, the environment is replaced and programs cannot be run.
 Git repositories cannot be changed, as their config can run programs.
 Requests only reach the public internet, or hosts listed as local.
+A program can be given a variable to send to certain hosts, in a request header, without reading it.
 
 ## Development
 

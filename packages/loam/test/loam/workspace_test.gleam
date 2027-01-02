@@ -10,6 +10,7 @@ import gleam/string
 import loam/sandbox
 import loam/system
 import loam/workspace
+import midas/effect
 import simplifile
 import touch_grass/exec
 
@@ -238,6 +239,46 @@ pub fn only_the_environment_of_the_workspace_is_available_test() {
     |> sandbox.run(sandbox)
 }
 
+pub fn a_secret_is_only_sent_to_its_hosts_over_https_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_directory("/project")
+    |> sandbox.with_network(
+      fn(request, requests) {
+        #(Error(effect.UnableToReadBody), [request, ..requests])
+      },
+      [],
+    )
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let env = dict.from_list([#("KEY", "secret"), #("PLAIN", "plain")])
+  let secrets =
+    dict.from_list([#("KEY", ["api.test"]), #("UNSET", ["api.test"])])
+  let workspace = workspace.Workspace(..workspace, env:, secrets:)
+  let #(values, _) =
+    system.traverse(["KEY", "PLAIN", "UNSET"], system.env)
+    |> workspace.confine(workspace)
+    |> sandbox.run(sandbox)
+  assert values == sandbox.Returned([Some("<KEY>"), Some("plain"), None])
+
+  let request =
+    request.new()
+    |> request.set_host("api.test")
+    |> request.set_header("authorization", "Bearer <KEY> <UNSET>")
+    |> request.set_body(<<"<KEY>">>)
+  let sent = fn(request) {
+    let assert system.FetchOnce(request:, local: False, ..) =
+      workspace.confine(system.fetch(request), workspace)
+    request
+  }
+  assert sent(request)
+    == request.set_header(request, "authorization", "Bearer secret <UNSET>")
+  let other = request.set_host(request, "api.test.evil")
+  assert sent(other) == other
+  let plain = request.set_scheme(request, http.Http)
+  assert sent(plain) == plain
+}
+
 pub fn only_listed_hosts_can_be_local_test() {
   let sandbox = sandbox.sandbox() |> sandbox.with_directory("/project")
   let assert #(sandbox.Returned(Ok(workspace)), _) =
@@ -278,6 +319,9 @@ fn redirect(request, status, location) {
     )
   let assert #(sandbox.Returned(Ok(workspace)), _) =
     sandbox.run(workspace.open("/project"), sandbox)
+  let env = dict.from_list([#("KEY", "secret")])
+  let secrets = dict.from_list([#("KEY", ["api.test", "also.test"])])
+  let workspace = workspace.Workspace(..workspace, env:, secrets:)
   let assert #(sandbox.Returned(Ok(_)), sandbox) =
     sandbox.run(workspace.confine(system.fetch(request), workspace), sandbox)
   list.reverse(sandbox.network_state)
@@ -288,15 +332,29 @@ fn post() {
   |> request.set_method(http.Post)
   |> request.set_host("api.test")
   |> request.set_path("/a/b")
+  |> request.set_header("x-api-key", "<KEY>")
   |> request.set_header("authorization", "Bearer token")
   |> request.set_header("content-type", "text/plain")
   |> request.set_body(<<"body">>)
+}
+
+pub fn a_secret_does_not_follow_a_redirect_to_another_host_test() {
+  let key = fn(location) {
+    let assert [first, second] = redirect(post(), 307, location)
+    assert request.get_header(first, "x-api-key") == Ok("secret")
+    request.get_header(second, "x-api-key")
+  }
+  assert key("/other") == Ok("secret")
+  assert key("https://also.test/") == Ok("secret")
+  assert key("https://evil.test/") == Ok("<KEY>")
+  assert key("http://api.test/") == Ok("<KEY>")
 }
 
 pub fn redirects_are_followed_as_in_a_browser_test() {
   let assert [_, kept] = redirect(post(), 308, "../c?d=1")
   assert kept
     == post()
+    |> request.set_header("x-api-key", "secret")
     |> request.set_path("/c")
     |> request.set_query([#("d", "1")])
 

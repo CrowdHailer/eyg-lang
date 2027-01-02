@@ -72,7 +72,7 @@ Programs, and anything they import, see the workspace as the whole computer:
   The config of a repository can make the next `git status` on your computer run any program.
   So any other directory that git would use as a repository cannot be changed.
 
-You can [grant](#workspace-grants) a workspace variables and local hosts from your computer.
+You can [grant](#workspace-grants) a workspace variables, secrets and local hosts from your computer.
 
 The env file has a `KEY=value` on each line.
 Its path is on your computer and not in the workspace, so it can be a file the project cannot read.
@@ -81,7 +81,7 @@ Its path is on your computer and not in the workspace, so it can be a file the p
 eyg tui --env-file .eyg/env/dev
 ```
 
-The project can use and send these values anywhere.
+The project can use and send these values anywhere, unless they are [secrets](#workspace-grants).
 A role can also keep them from programs, as in the [example](../../examples/workspace/README.md), but a project writes its own roles.
 
 A program that can write to the project can change its roles and any script in it.
@@ -101,12 +101,19 @@ On macOS `~/.config` is `~/Library/Application Support`, unless `XDG_CONFIG_HOME
 ```json
 {
   "env": ["EDITOR"],
+  "secrets": {"API_KEY": ["api.example.com"]},
   "local": ["localhost:3000"]
 }
 ```
 
 `env` lists variables the workspace can read.
 Variables in an env file replace granted ones.
+
+`secrets` lists variables that are only for sending to some hosts, they can also be in an env file.
+No role can read the value, `Env` returns `<API_KEY>`.
+That is replaced with the value in the headers of https requests to those hosts.
+A redirect to any other host is followed without the value.
+The hosts are trusted not to send the value back.
 
 `local` lists hosts on your computer or its networks that `Fetch` can reach.
 Each is written as it is in a URL, with the port unless it is the default.
