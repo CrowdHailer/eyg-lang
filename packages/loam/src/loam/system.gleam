@@ -44,6 +44,13 @@ pub type Effect(a) {
     Request(BitArray),
     fn(Result(Response(BitArray), effect.FetchError)) -> Effect(a),
   )
+  /// Make one request, if it is redirected that is the response.
+  /// Unless `local` it only connects to the public internet, not this computer or its networks.
+  FetchOnce(
+    request: Request(BitArray),
+    local: Bool,
+    resume: fn(Result(Response(BitArray), effect.FetchError)) -> Effect(a),
+  )
   /// Fetch a response without waiting for its body, read it with `ReadChunk`.
   FetchStream(
     Request(BitArray),
@@ -170,6 +177,13 @@ pub fn fetch(
   Fetch(request, Done)
 }
 
+pub fn fetch_once(
+  request: Request(BitArray),
+  local: Bool,
+) -> Effect(Result(Response(BitArray), effect.FetchError)) {
+  FetchOnce(request, local, Done)
+}
+
 pub fn fetch_stream(
   request: Request(BitArray),
 ) -> Effect(Result(Response(Body), effect.FetchError)) {
@@ -267,6 +281,8 @@ pub fn then(effect: Effect(a), func: fn(a) -> Effect(b)) -> Effect(b) {
       GenerateKey(fn(keypair) { then(resume(keypair), func) })
     Fetch(request, resume) ->
       Fetch(request, fn(response) { then(resume(response), func) })
+    FetchOnce(request, local, resume) ->
+      FetchOnce(request, local, fn(response) { then(resume(response), func) })
     FetchStream(request, resume) ->
       FetchStream(request, fn(response) { then(resume(response), func) })
     ReadChunk(body, resume) ->
@@ -383,6 +399,13 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
       use response <- promise.await(do_fetch(request))
       run(resume(response))
     }
+    FetchOnce(request, local, resume) -> {
+      use response <- promise.await({
+        use response <- promise.try_await(send_once(request, local))
+        fetch.read_bytes_body(fetch.from_fetch_response(response))
+      })
+      run(resume(result.map_error(response, fetch_error)))
+    }
     FetchStream(request, resume) -> run_stream(request, resume, Ok)
 
     ReadChunk(body, resume) -> {
@@ -476,6 +499,12 @@ fn stream_response(response: Response(fetch.FetchBody)) {
     }
   }
 }
+
+@external(javascript, "./system_ffi.mjs", "sendOnce")
+fn send_once(
+  request: Request(BitArray),
+  local: Bool,
+) -> Promise(Result(fetch.FetchResponse, fetch.FetchError))
 
 // remove this once gleam_fetch handles null body in response properly.
 @external(javascript, "./system_ffi.mjs", "hasResponseBody")

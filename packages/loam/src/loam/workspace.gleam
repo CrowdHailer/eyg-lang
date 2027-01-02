@@ -4,11 +4,17 @@
 //// A new effect will not compile until it has been decided what it can do in a workspace.
 
 import filepath
+import gleam/http
+import gleam/http/request.{type Request}
+import gleam/http/response.{type Response}
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 import loam/system
+import midas/effect
 import simplifile.{type FileError}
 import touch_grass/file_system
 
@@ -18,6 +24,8 @@ pub type Workspace {
     root: String,
     /// The real path of `/.eyg/env`, programs cannot use any file in it or in `.git`.
     env_directory: String,
+    /// Hosts that requests can be sent to even if they are on this computer or its networks.
+    local: List(String),
   )
 }
 
@@ -30,7 +38,7 @@ pub fn open(path: String) -> system.Effect(Result(Workspace, String)) {
     -> {
       use directory <- system.map(system.real_path(root <> "/.eyg/env"))
       directory
-      |> result.map(Workspace(root, _))
+      |> result.map(Workspace(root, _, []))
       |> result.replace_error("cannot resolve " <> root <> "/.eyg/env")
     }
     _, _ -> system.Done(Error("expected a workspace directory: " <> path))
@@ -97,11 +105,15 @@ pub fn confine(
       system.WriteFileBits(path, bytes, next)
     }
 
-    // These do not use the files, environment or programs of the computer.
     system.Fetch(request, resume) ->
-      system.Fetch(request, next(resume, workspace))
+      system.then(fetch(request, workspace, 20), next(resume, workspace))
+    // The chat uses these to reach the provider in the user's configuration, a program cannot.
+    system.FetchOnce(request, local, resume) ->
+      system.FetchOnce(request, local, next(resume, workspace))
     system.FetchStream(request, resume) ->
       system.FetchStream(request, next(resume, workspace))
+
+    // These do not use the files, environment, programs or networks of the computer.
     system.GenerateKey(resume) -> system.GenerateKey(next(resume, workspace))
     system.Hash(algorithm, bytes, resume) ->
       system.Hash(algorithm, bytes, next(resume, workspace))
@@ -119,6 +131,57 @@ pub fn confine(
     system.WriteStdout(text, resume) ->
       system.WriteStdout(text, next(resume, workspace))
   }
+}
+
+/// Every redirect is another request, so its host is checked.
+fn fetch(
+  request: Request(BitArray),
+  workspace: Workspace,
+  redirects: Int,
+) -> system.Effect(Result(Response(BitArray), effect.FetchError)) {
+  let host = case request.port {
+    Some(port) -> request.host <> ":" <> int.to_string(port)
+    None -> request.host
+  }
+  let local = list.contains(workspace.local, host)
+  use response <- system.then(system.fetch_once(request, local))
+  case result.map(response, redirected(request, _)) {
+    Ok(Ok(_)) if redirects == 0 ->
+      system.Done(Error(effect.NetworkError("too many redirects")))
+    Ok(Ok(request)) -> fetch(request, workspace, redirects - 1)
+    _ -> system.Done(response)
+  }
+}
+
+/// The request to make after a redirect, by the rules of `fetch` in a browser.
+fn redirected(from: Request(BitArray), response: Response(BitArray)) {
+  let method = case response.status, from.method {
+    301, http.Post | 302, http.Post -> Ok(http.Get)
+    303, http.Head -> Ok(http.Head)
+    303, _ -> Ok(http.Get)
+    301, method | 302, method | 307, method | 308, method -> Ok(method)
+    _, _ -> Error(Nil)
+  }
+  use method <- result.try(method)
+  use location <- result.try(response.get_header(response, "location"))
+  use location <- result.try(uri.parse(location))
+  use location <- result.try(uri.merge(request.to_uri(from), location))
+  use to <- result.map(request.from_uri(location))
+  let same_origin =
+    #(to.scheme, to.host, to.port) == #(from.scheme, from.host, from.port)
+  let headers =
+    list.filter(from.headers, fn(header) {
+      case string.lowercase(header.0) {
+        "authorization" | "cookie" -> same_origin
+        "content-" <> _ -> method == from.method
+        _ -> True
+      }
+    })
+  let body = case method == from.method {
+    True -> from.body
+    False -> <<>>
+  }
+  request.Request(..to, method:, headers:, body:)
 }
 
 fn next(

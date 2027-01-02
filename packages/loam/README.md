@@ -16,6 +16,7 @@ Run the resulting effect with `system.run` or `sandbox.run`.
 Paths are found in that directory as if it was `/`.
 Links out of it are refused, the environment is empty and programs cannot be run.
 Git repositories cannot be changed, as their config can run programs.
+Requests only reach the public internet, or hosts listed as local.
 
 ## Development
 

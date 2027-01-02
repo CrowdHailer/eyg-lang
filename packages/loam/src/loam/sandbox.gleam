@@ -274,7 +274,8 @@ pub fn run(
       |> run(sandbox)
     }
     system.Cwd(resume) -> run(resume(Ok(sandbox.cwd)), sandbox)
-    system.Fetch(request, resume) -> {
+    system.Fetch(request, resume)
+    | system.FetchOnce(request:, resume:, local: _) -> {
       let #(response, state) = sandbox.network(request, sandbox.network_state)
       let sandbox = Sandbox(..sandbox, network_state: state)
       response

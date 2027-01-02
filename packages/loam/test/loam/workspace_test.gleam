@@ -1,3 +1,6 @@
+import gleam/http
+import gleam/http/request
+import gleam/http/response
 import gleam/javascript/promise
 import gleam/list
 import gleam/option.{None}
@@ -186,6 +189,111 @@ pub fn the_environment_and_programs_are_not_available_test() {
   }
   let assert #(sandbox.Returned(#(None, Error(_))), _) =
     workspace.confine(program, workspace) |> sandbox.run(sandbox)
+}
+
+pub fn only_listed_hosts_can_be_local_test() {
+  let sandbox = sandbox.sandbox() |> sandbox.with_directory("/project")
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let workspace =
+    workspace.Workspace(..workspace, local: ["localhost:3000", "intranet"])
+  let is_local = fn(url) {
+    let assert Ok(request) = request.to(url)
+    let assert system.FetchOnce(local:, ..) =
+      request.set_body(request, <<>>)
+      |> system.fetch
+      |> workspace.confine(workspace)
+    local
+  }
+  assert is_local("http://localhost:3000/a")
+  assert is_local("http://intranet/a")
+  assert !is_local("http://localhost/a")
+  assert !is_local("http://localhost:30001/a")
+  assert !is_local("http://intranet:3000/a")
+  assert !is_local("https://api.test/a")
+}
+
+/// Every request made in a workspace, from a server that answers the first with a redirect.
+fn redirect(request, status, location) {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_directory("/project")
+    |> sandbox.with_network(
+      fn(request, sent) {
+        let response = case sent {
+          [] ->
+            response.new(status) |> response.set_header("location", location)
+          _ -> response.new(200)
+        }
+        #(Ok(response.set_body(response, <<>>)), [request, ..sent])
+      },
+      [],
+    )
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let assert #(sandbox.Returned(Ok(_)), sandbox) =
+    sandbox.run(workspace.confine(system.fetch(request), workspace), sandbox)
+  list.reverse(sandbox.network_state)
+}
+
+fn post() {
+  request.new()
+  |> request.set_method(http.Post)
+  |> request.set_host("api.test")
+  |> request.set_path("/a/b")
+  |> request.set_header("authorization", "Bearer token")
+  |> request.set_header("content-type", "text/plain")
+  |> request.set_body(<<"body">>)
+}
+
+pub fn redirects_are_followed_as_in_a_browser_test() {
+  let assert [_, kept] = redirect(post(), 308, "../c?d=1")
+  assert kept
+    == post()
+    |> request.set_path("/c")
+    |> request.set_query([#("d", "1")])
+
+  let assert [_, other] = redirect(post(), 307, "https://also.test/c")
+  assert other.body == <<"body">>
+  assert request.get_header(other, "authorization") == Error(Nil)
+
+  list.each([301, 302, 303], fn(status) {
+    let assert [_, changed] = redirect(post(), status, "/c")
+    assert changed.method == http.Get
+    assert changed.body == <<>>
+    assert request.get_header(changed, "content-type") == Error(Nil)
+    assert request.get_header(changed, "authorization") == Ok("Bearer token")
+  })
+  let head = request.set_method(post(), http.Head)
+  let assert [_, head] = redirect(head, 303, "/c")
+  assert head.method == http.Head
+
+  // These are the response
+  let assert [_] = redirect(post(), 304, "/c")
+  let assert [_] = redirect(post(), 302, "file:///etc/passwd")
+}
+
+pub fn redirects_end_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_directory("/project")
+    |> sandbox.with_network(
+      fn(_request, count) {
+        let response =
+          response.new(302)
+          |> response.set_header("location", "/")
+          |> response.set_body(<<>>)
+        #(Ok(response), count + 1)
+      },
+      0,
+    )
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let assert #(sandbox.Returned(Error(_)), sandbox) =
+    system.fetch(post())
+    |> workspace.confine(workspace)
+    |> sandbox.run(sandbox)
+  assert sandbox.network_state == 21
 }
 
 pub fn a_workspace_is_an_existing_directory_test() {
