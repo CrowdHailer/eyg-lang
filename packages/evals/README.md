@@ -12,6 +12,7 @@ gleam run -- check
 ```
 
 `--how one-shot` grades the first program, it measures the prompt. `--how agentic` lets the model see results and try again, it measures the agent.
+`--how repair` is the same but starts from a program in `mistakes`, as if the model had just written it. Every attempt begins with an error, so it measures the error messages.
 Completions are kept in `recordings`, so changing how a program is graded does not ask the model again.
 A run ends by saying how many requests it made, a prompt that has been used before is replayed. To compare two prompts give both to one run with `--samples 3`, one attempt for each task is not enough to choose between good prompts.
 
@@ -44,6 +45,7 @@ A task is a directory in `tasks/<tier>/<name>`.
 | `solution.eyg` | a program that passes, this shows that the task is possible |
 | `files/` | files that the program can read |
 | `inputs.eyg` | the program returns a function, it is called with each of these inputs |
+| `mistakes/` | programs that models wrote for the task, each has a syntax or type mistake |
 | `world.eyg` | a server that answers `Fetch`, with an optional `inspect` function that adds its final state to the outcome |
 
 The tiers are `small`, `medium`, `large`, `function` with hidden inputs, `api` with a mock server of a real API, and `agent` for tasks that need more than one program.
@@ -63,12 +65,13 @@ Rules that keep an eval useful:
 
 ## Architectures
 
-There are three for each SDK, all grade the same tasks.
+All of them grade the same tasks.
 
 | SDK | Architecture | Use it to |
 |---|---|---|
 | [Gleam](../gleam_sdk/) | `attempt.one_shot` | compare prompts |
 | | `attempt.agentic` | measure the agent, files and servers keep their changes between programs |
+| | `attempt.repair` | compare error messages |
 | | `recording` | replay completions to test a change to grading without a model |
 | [Python](../python_sdk/) | `python/dataset.py` | grade a list of programs, the answers are Python values |
 | | `python/mock_api.py` | use a mock server that checks each request with the OpenAPI document |

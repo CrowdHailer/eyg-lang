@@ -84,6 +84,22 @@ pub fn agentic_grades_the_last_value_test() {
   assert string.contains(body(second), "hello")
 }
 
+pub fn repair_starts_from_a_mistake_test() {
+  let written = recording.program("!int_add(1, 2")
+  let work =
+    attempt.repair(helpers.config(), helpers.sum(), written, system.fetch)
+  let #(attempt, sandbox) =
+    with_replies(work, [helpers.runs("!int_add(1, 2)"), helpers.says("done")])
+  let attempt.Attempt(verdict:, loops:, usage:, ..) = attempt
+  assert grade.Passed == verdict
+  // The model did not write the mistake, so it is not a part of the cost.
+  assert [attempt.Loop(grade.Passed, stream.Usage(10, 2))] == loops
+  assert 20 == usage.input
+  let #(_, requests) = sandbox.network_state
+  let assert Ok(first) = list.first(requests)
+  assert string.contains(body(first), "a bracket is not closed")
+}
+
 pub fn an_attempt_the_provider_did_not_finish_has_no_score_test() {
   let work = attempt.agentic(helpers.config(), helpers.sum(), system.fetch)
   let #(attempt, _) =
