@@ -177,3 +177,22 @@ test("imports ignore role ReadFile gates but stay inside the workspace", () => {
     }
   }
 });
+
+function grant(config, directory = root) {
+  const dir = join(home, "eyg/workspace", directory.replace(/^([A-Za-z]):/, "$1"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "config.json"), JSON.stringify(config));
+}
+
+test("host grants apply only to the exact workspace and explicit env files take precedence", () => {
+  cpSync(example, root, { recursive: true });
+  grant({ allowEnv: ["API_KEY"] }, home);
+  expect(output("demo.eyg")).toBe("unset\n");
+  grant({ allowEnv: ["API_KEY"] });
+  expect(output("demo.eyg")).toBe("ambient\n");
+  expect(output("--role", "client", "demo.eyg")).toBe("API_KEY\n");
+  expect(output("--env-file", ".eyg/env/example.env", "demo.eyg")).toBe("demo-only\n");
+  expect(output("-c", 'match perform Env("HOME") { None(_) -> { perform StandardOut("absent") } Some(_) -> { {} } }')).toBe("absent");
+  grant({ allowEnv: "all" });
+  expect(run("demo.eyg").status).toBe(1);
+});

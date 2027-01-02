@@ -1,16 +1,31 @@
 //// Startup grants are chosen by the caller, before project code runs.
 
 import gleam/dict
+import gleam/dynamic/decode
+import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import loam/os
 import loam/system
 import loam/workspace_fs as fs
 import plinthx/node/path
+import simplifile
 
 pub fn load(root, env_file) {
+  use dirs <- system.then(os.directories())
+  use allowed <- system.try(grants(root, dirs))
+  use environment <- system.then(system.fold(allowed, dict.new(), copy_env))
   use file_values <- system.try(file_values(root, env_file))
-  system.Done(Ok(system.Workspace(root, file_values)))
+  system.Done(Ok(system.Workspace(root, dict.merge(environment, file_values))))
+}
+
+fn copy_env(allowed, name) {
+  use value <- system.map(system.env(name))
+  case value {
+    None -> allowed
+    Some(value) -> dict.insert(allowed, name, value)
+  }
 }
 
 fn file_values(root, env_file) {
@@ -28,12 +43,56 @@ fn file_values(root, env_file) {
   }
 }
 
+fn workspace_name(root) {
+  case path.separator() {
+    "/" -> fs.path(root)
+    _ -> string.replace(fs.path(root), ":", "")
+  }
+}
+
 fn inside(root, file) {
   let path = path.relative(fs.path(root), file)
   // On Windows a relative path across drives is still absolute.
   case path.is_absolute(path), string.replace(path, path.separator(), "/") {
     True, _ | _, "../" <> _ | _, ".." -> None
     False, relative -> Some(relative)
+  }
+}
+
+// Mirror the absolute directory under the host's config directory. Never
+// inherit from an ancestor, or accept a grant file inside the workspace.
+fn grants(root, dirs: Result(os.Directories, Nil)) {
+  case dirs {
+    Ok(dirs) -> {
+      let file =
+        path.join(
+          dirs.config_dir,
+          "eyg/workspace/" <> workspace_name(root) <> "/config.json",
+        )
+      case path.is_absolute(dirs.config_dir), inside(root, file) {
+        True, None -> read_grants(root, file)
+        _, _ -> Ok([])
+      }
+    }
+    _ -> Ok([])
+  }
+}
+
+fn read_grants(root, file) {
+  let decoder = {
+    use names <- decode.optional_field(
+      "allowEnv",
+      [],
+      decode.list(decode.string),
+    )
+    decode.success(names)
+  }
+  case fs.read_external(root, file) {
+    Error(simplifile.Enoent) -> Ok([])
+    Error(_) -> Error("Cannot read workspace grants in " <> file)
+    Ok(text) ->
+      json.parse(text, decoder)
+      |> result.replace_error("Invalid workspace grants in " <> file)
   }
 }
 
