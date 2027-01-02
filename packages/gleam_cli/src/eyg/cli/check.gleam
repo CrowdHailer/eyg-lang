@@ -17,7 +17,7 @@ pub fn execute(
   use loaded <- system.then(source_io.load(input))
   use #(source, cwd) <- system.try(loaded)
 
-  let context = runtime.inference(runtime.Context(cwd, None))
+  let context = runtime.inference(runtime.Context(cwd, None, None))
   let state = execute.State(config.client.origin, cache.empty())
 
   use #(_poly, type_, errors, _) <- system.then(check.check_from(

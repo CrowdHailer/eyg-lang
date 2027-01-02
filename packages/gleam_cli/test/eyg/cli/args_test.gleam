@@ -84,7 +84,7 @@ pub fn script_code_with_args_test() {
     == args.Script(source.Code("{}"), ["a", "-"], user)
 }
 
-const reader = args.Named("reader")
+const reader = args.Options(..user, role: Some(args.Named("reader")))
 
 pub fn role_precedes_the_program_test() {
   assert args.parse([]) == args.Shell(None, user)
@@ -95,6 +95,38 @@ pub fn role_precedes_the_program_test() {
     == args.Run(source.Code("1"), reader)
   assert args.parse(["script", "--role", "reader", "-", "--role", "user"])
     == args.Script(source.Stdin, ["--role", "user"], reader)
+}
+
+pub fn workspace_can_be_combined_with_a_role_or_policy_test() {
+  let options = fn(role) {
+    args.Options(place: args.Workspace("project"), role:)
+  }
+  assert args.parse(["tui", "--workspace", "project"])
+    == args.Tui(app.Shell, None, options(None))
+  assert args.parse(["chat", "--workspace", "project", "--role", "reader"])
+    == args.Tui(app.Chat, None, options(Some(args.Named("reader"))))
+  assert args.parse(["run", "--policy", "p.eyg", "--workspace", "project", "-"])
+    == args.Run(source.Stdin, options(Some(args.PolicyFile("p.eyg"))))
+  assert args.parse([
+      "script",
+      "--workspace",
+      "project",
+      "a",
+      "--workspace",
+      "b",
+    ])
+    == args.Script(source.File("a"), ["--workspace", "b"], options(None))
+}
+
+pub fn host_is_used_explicitly_test() {
+  let host = args.Options(..user, place: args.Host)
+  assert args.parse(["--host"]) == args.Shell(None, host)
+  assert args.parse(["--host", "entry.eyg", "--host"])
+    == args.Script(source.File("entry.eyg"), ["--host"], host)
+  assert args.parse(["script", "--host", "entry.eyg"])
+    == args.Script(source.File("entry.eyg"), [], host)
+  assert args.parse(["chat", "--role", "reader", "--host"])
+    == args.Tui(app.Chat, None, args.Options(..reader, place: args.Host))
 }
 
 pub fn initial_tui_and_chat_role_test() {
@@ -131,6 +163,12 @@ pub fn a_command_with_the_wrong_arguments_is_not_a_script_test() {
     ["tui", "--role"],
     ["tui", "--role", "-c", "{}"],
     ["tui", "--role", "reader", "--role", "user"],
+    ["tui", "--workspace"],
+    ["shell", "--workspace", "-c", "{}"],
+    ["run", "--workspace", "a", "--workspace", "b", "app.eyg"],
+    ["run", "--workspace", "a", "--host", "app.eyg"],
+    ["run", "--host", "--workspace", "a", "app.eyg"],
+    ["run", "--host"],
     ["fetch"],
     ["publish", "a"],
   ])

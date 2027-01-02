@@ -15,7 +15,7 @@ pub fn a_missing_role_directory_is_empty_test() {
 
 pub fn only_named_role_files_in_the_user_directory_are_selectable_test() {
   use dirs, sandbox <- helpers.with_roles
-  let directory = roles.directory(dirs)
+  let directory = roles.directory(dirs, None)
   let sandbox =
     list.fold(
       ["user.eyg", ".hidden.eyg", "other.json"],
@@ -42,7 +42,7 @@ pub fn only_named_role_files_in_the_user_directory_are_selectable_test() {
 
 pub fn a_role_cannot_use_the_opening_directory_test() {
   use dirs, sandbox <- helpers.with_roles
-  let directory = roles.directory(dirs)
+  let directory = roles.directory(dirs, None)
   let sandbox =
     sandbox.with_file(
       sandbox,

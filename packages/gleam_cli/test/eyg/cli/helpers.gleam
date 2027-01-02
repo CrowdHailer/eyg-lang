@@ -34,7 +34,7 @@ pub const config: config.Config =
     dirs: os.Directories(config_dir: "", cache_dir: "", data_dir: ""),
   )
 
-pub const user = runtime.Context("/", None)
+pub const user = runtime.Context("/", None, None)
 
 pub fn state() {
   execute.State(eyg_origin, cache.empty())
@@ -53,7 +53,7 @@ pub fn with_config_dir(run) {
 
 pub fn with_roles(run) {
   use dirs <- with_config_dir
-  let directory = roles.directory(dirs)
+  let directory = roles.directory(dirs, None)
   let assert Ok(policy) =
     simplifile.read("../../eyg_packages/overlay/policy.eyg")
   sandbox.sandbox()

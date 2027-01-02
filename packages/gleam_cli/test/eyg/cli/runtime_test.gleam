@@ -20,7 +20,7 @@ fn run(context, source, state, sandbox) {
 }
 
 pub fn type_check_halts_run_test() {
-  let context = runtime.Context("/", None)
+  let context = runtime.Context("/", None, None)
   let code = "(_) -> { !int_add(1, \"2\") }"
   let assert Error(reason) =
     run(context, code, helpers.state(), sandbox.sandbox())
@@ -50,7 +50,7 @@ let path_gate = " <> path_gate <> "
       policy.match_rules(computer.effects(), rules),
     )
   let context =
-    runtime.Context(cwd, Some(role.Role("files", role.Green, gates)))
+    runtime.Context(cwd, Some(role.Role("files", role.Green, gates)), None)
   #(context, helpers.state(), sandbox.with_cwd(sandbox.sandbox(), cwd))
 }
 

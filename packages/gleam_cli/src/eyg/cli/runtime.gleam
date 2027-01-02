@@ -3,11 +3,14 @@ import eyg/cli/internal/roles
 import eyg/interpreter/block
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import loam/check
 import loam/execute
 import loam/system
+import loam/workspace
 import touch_grass/abort
+import touch_grass/exec
 import touch_grass/harness/computer
 import touch_grass/interface
 import touch_grass/policy
@@ -19,7 +22,24 @@ import touch_grass/source
 /// The runtime only really depends on the policy not role,
 /// however it is useful for presenting the policy to keep the role.
 pub type Context {
-  Context(cwd: String, role: Option(roles.Role))
+  Context(
+    cwd: String,
+    role: Option(roles.Role),
+    workspace: Option(workspace.Workspace),
+  )
+}
+
+/// Everything that is performed for a program, or to load it, has to be confined.
+pub fn confine(effect, workspace) {
+  case workspace {
+    None -> effect
+    Some(workspace) -> workspace.confine(effect, workspace)
+  }
+}
+
+/// Whether a program can do everything the user can.
+pub fn unrestricted(context: Context) {
+  context.role == None && context.workspace == None
 }
 
 /// Run a block with the CLI's effect handlers and return its scope and cache.
@@ -43,9 +63,13 @@ pub fn policy(context: Context) {
 }
 
 pub fn interfaces(context: Context) {
-  case context.role {
+  let interfaces = case context.role {
     None -> computer.effects()
     Some(role) -> policy.interfaces(role.policy)
+  }
+  case context.workspace {
+    None -> interfaces
+    Some(_) -> list.filter(interfaces, fn(effect) { effect.name != exec.label })
   }
 }
 

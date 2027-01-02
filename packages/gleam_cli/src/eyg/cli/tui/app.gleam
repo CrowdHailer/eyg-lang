@@ -127,7 +127,10 @@ pub fn update(app: App, event: Event) -> #(App, List(system.Effect(Event))) {
     _ -> #(next, [])
   }
   let #(execute_state, loads) = execute.flush(next.execute_state, CacheUpdated)
-  #(App(..next, execute_state:), list.flatten([loads, tasks, effects]))
+  let effects =
+    list.flatten([loads, tasks, effects])
+    |> list.map(runtime.confine(_, next.runtime_context.workspace))
+  #(App(..next, execute_state:), effects)
 }
 
 fn transition(app: App, event: Event) {
@@ -401,14 +404,21 @@ fn select(app: App, menu, value) {
     _, "Commands", "role" -> {
       let ref = app.discovery + 1
       let task =
-        roles.list(roles.directory(app.dirs)) |> system.map(RolesListed(ref, _))
-      let items = [#("user", "unrestricted access")]
+        roles.directory(app.dirs, app.runtime_context.workspace)
+        |> roles.list
+        |> system.map(RolesListed(ref, _))
+      let access = case app.runtime_context.workspace {
+        None -> "unrestricted access"
+        Some(_) -> "everything in the workspace"
+      }
+      let items = [#("user", access)]
       #(picker(App(..app, discovery: ref), "Role", items), [task])
     }
     _, "Role", name if name != "" -> {
       let ref = app.discovery + 1
       let task =
-        roles.try_load(roles.directory(app.dirs), name, app.execute_state)
+        roles.directory(app.dirs, app.runtime_context.workspace)
+        |> roles.try_load(name, app.execute_state)
         |> system.map(RoleLoaded(ref, name, _))
       #(picker(App(..app, discovery: ref), "Loading role", []), [task])
     }
@@ -422,7 +432,7 @@ fn select(app: App, menu, value) {
       }
       let llm = current.chat.llm
       let task =
-        system.fetch(provider.models_request(llm.provider))
+        system.fetch_once(provider.models_request(llm.provider), True)
         |> system.map(fn(result) {
           let names = case result {
             Ok(response) if response.status == 200 ->

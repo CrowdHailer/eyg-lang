@@ -9,7 +9,7 @@ import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -22,11 +22,32 @@ pub type Workspace {
   Workspace(
     /// The real path of the directory that programs see as `/`.
     root: String,
+    /// The directory in the workspace that programs start in.
+    cwd: String,
     /// The real path of `/.eyg/env`, programs cannot use any file in it or in `.git`.
     env_directory: String,
     /// Hosts that requests can be sent to even if they are on this computer or its networks.
     local: List(String),
   )
+}
+
+/// The nearest directory with a `.eyg` in it, from the current directory up.
+pub fn find() -> system.Effect(Result(Option(Workspace), String)) {
+  use cwd <- system.then(system.cwd())
+  use cwd <- system.try(cwd)
+  find_from(cwd)
+}
+
+fn find_from(directory) {
+  use names <- system.then(system.read_directory(directory))
+  // A link to a directory that is missing still marks a workspace, otherwise deleting it would be a way out.
+  let found = list.contains(result.unwrap(names, []), ".eyg")
+  let parent = filepath.directory_name(directory)
+  case found {
+    True -> system.map(open(directory), result.map(_, Some))
+    False if parent == directory -> system.Done(Ok(None))
+    False -> find_from(parent)
+  }
 }
 
 pub fn open(path: String) -> system.Effect(Result(Workspace, String)) {
@@ -36,9 +57,18 @@ pub fn open(path: String) -> system.Effect(Result(Workspace, String)) {
     Ok(system.Metadata(kind: simplifile.Directory, ..)), Ok(root)
       if root != "/"
     -> {
+      use cwd <- system.then(system.cwd())
+      let cwd = case cwd {
+        Ok(cwd) ->
+          case within(cwd, root) {
+            True -> visible(cwd, root)
+            False -> "/"
+          }
+        Error(_) -> "/"
+      }
       use directory <- system.map(system.real_path(root <> "/.eyg/env"))
       directory
-      |> result.map(Workspace(root, _, []))
+      |> result.map(Workspace(root, cwd, _, []))
       |> result.replace_error("cannot resolve " <> root <> "/.eyg/env")
     }
     _, _ -> system.Done(Error("expected a workspace directory: " <> path))
@@ -58,7 +88,7 @@ pub fn confine(
   case effect {
     system.Done(_) | system.Exit(_) -> effect
 
-    system.Cwd(resume) -> next(resume, workspace)(Ok("/"))
+    system.Cwd(resume) -> next(resume, workspace)(Ok(workspace.cwd))
     system.Env(_, resume) -> next(resume, workspace)(None)
     system.Exec(_, resume) ->
       next(resume, workspace)(Error("programs cannot be run in a workspace"))
@@ -73,6 +103,7 @@ pub fn confine(
       // Deleting a link deletes the link, so only the links before it are followed.
       locate(path, workspace, real_parent)
       |> outside_repository(workspace)
+      |> system.map(keep_marker(_, workspace))
       |> at(resume, workspace, same, system.DeleteFile)
     }
     system.FileInfo(path, resume) ->
@@ -232,7 +263,7 @@ fn at(
 
 /// Links are followed before the path is checked, a project can contain links to anywhere.
 fn locate(path, workspace: Workspace, follow) {
-  let path = file_system.resolve_path(Some("/"), path)
+  let path = file_system.resolve_path(Some(workspace.cwd), path)
   use path <- system.try(result.replace_error(path, simplifile.Einval))
   use path <- system.map(follow(workspace.root <> path))
   use path <- result.try(path)
@@ -281,6 +312,16 @@ fn has_head(directory, workspace) {
       }
     }
     False -> system.Done(False)
+  }
+}
+
+/// Without its `.eyg` a directory is not a workspace, so the next program started in it would not be limited.
+fn keep_marker(path, workspace: Workspace) {
+  use path <- result.try(path)
+  let marker = string.lowercase(workspace.root <> "/.eyg")
+  case within(marker, string.lowercase(path)) {
+    True -> Error(simplifile.Eacces)
+    False -> Ok(path)
   }
 }
 

@@ -1,5 +1,6 @@
 import eyg/cli/tui/app
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import touch_grass/source
 
 pub type RoleSource {
@@ -7,15 +8,29 @@ pub type RoleSource {
   PolicyFile(String)
 }
 
-pub const user = Named("user")
+/// Where programs run.
+pub type Place {
+  /// The nearest workspace to the current directory, or the host if it is not in one.
+  Nearest
+  Workspace(path: String)
+  Host
+}
 
-const role_flags = " [--role <name> | --policy <path>]"
+/// What programs can use.
+pub type Options {
+  Options(place: Place, role: Option(RoleSource))
+}
+
+pub const user = Options(place: Nearest, role: None)
+
+const option_flags =
+  " [--host | --workspace <path>] [--role <name> | --policy <path>]"
 
 pub type Args {
-  Shell(input: Option(source.Input), role: RoleSource)
-  Tui(screen: app.Screen, input: Option(source.Input), role: RoleSource)
-  Run(input: source.Input, role: RoleSource)
-  Script(input: source.Input, arguments: List(String), role: RoleSource)
+  Shell(input: Option(source.Input), options: Options)
+  Tui(screen: app.Screen, input: Option(source.Input), options: Options)
+  Run(input: source.Input, options: Options)
+  Script(input: source.Input, arguments: List(String), options: Options)
   Eval(input: source.Input)
   Check(input: source.Input)
   Compile(input: source.Input)
@@ -36,26 +51,26 @@ pub fn parse(args) {
     [] -> Shell(None, user)
     // TODO move to proper args parser
     ["shell", ..rest] -> {
-      use role, rest <- with_role("shell", rest)
-      optional("shell" <> role_flags, rest, Shell(_, role))
+      use options, rest <- with_options("shell", rest)
+      optional("shell" <> option_flags, rest, Shell(_, options))
     }
     ["tui", ..rest] -> {
-      use role, rest <- with_role("tui", rest)
-      optional("tui" <> role_flags, rest, Tui(app.Shell, _, role))
+      use options, rest <- with_options("tui", rest)
+      optional("tui" <> option_flags, rest, Tui(app.Shell, _, options))
     }
     // TODO should chat have the same options as TUI?
     ["chat", ..rest] -> {
-      use role, rest <- with_role("chat", rest)
+      use options, rest <- with_options("chat", rest)
       case rest {
-        [] -> Tui(app.Chat, None, role)
-        _ -> usage("chat" <> role_flags)
+        [] -> Tui(app.Chat, None, options)
+        _ -> usage("chat" <> option_flags)
       }
     }
     ["run", ..rest] -> {
-      use role, rest <- with_role("run", rest)
-      required("run" <> role_flags, rest, Run(_, role))
+      use options, rest <- with_options("run", rest)
+      required("run" <> option_flags, rest, Run(_, options))
     }
-    ["script", ..rest] -> with_role("script", rest, script)
+    ["script", ..rest] -> with_options("script", rest, script)
     ["eval", ..rest] -> required("eval", rest, Eval)
     ["check", ..rest] -> required("check", rest, Check)
     ["compile", ..rest] -> required("compile", rest, Compile)
@@ -74,34 +89,54 @@ pub fn parse(args) {
     ["publish", ..] -> usage("publish <package> <file>")
     ["help"] | ["--help"] | ["-h"] -> Help
     ["version"] | ["--version"] | ["-V"] -> Version
-    _ -> script(user, args)
+    _ -> {
+      use options, rest <- with_options("", args)
+      case rest {
+        [] -> Shell(None, options)
+        _ -> script(options, rest)
+      }
+    }
   }
 }
 
 fn usage(command) {
-  InvalidArguments("usage: eyg " <> command)
+  InvalidArguments("usage: eyg " <> string.trim_start(command))
 }
 
-fn with_role(command, args, parse) {
-  case args {
-    ["--role", ..rest] -> role_argument(command, rest, Named, parse)
-    ["--policy", ..rest] -> role_argument(command, rest, PolicyFile, parse)
-    _ -> parse(user, args)
+fn with_options(command, args, parse) {
+  do_options(command, args, user, parse)
+}
+
+fn do_options(command, args, options: Options, parse) {
+  let set = fn(wrap) {
+    case args {
+      [] | [_] | [_, "", ..] | [_, "-" <> _, ..] ->
+        usage(command <> option_flags)
+      [_, value, ..rest] -> do_options(command, rest, wrap(value), parse)
+    }
+  }
+  case args, options {
+    ["--host", ..rest], Options(place: Nearest, ..) ->
+      do_options(command, rest, Options(..options, place: Host), parse)
+    ["--workspace", ..], Options(place: Nearest, ..) ->
+      set(fn(path) { Options(..options, place: Workspace(path)) })
+    ["--role", ..], Options(role: None, ..) ->
+      set(fn(name) { Options(..options, role: Some(Named(name))) })
+    ["--policy", ..], Options(role: None, ..) ->
+      set(fn(path) { Options(..options, role: Some(PolicyFile(path))) })
+    ["--host", ..], _
+    | ["--workspace", ..], _
+    | ["--role", ..], _
+    | ["--policy", ..], _
+    -> usage(command <> option_flags)
+    _, _ -> parse(options, args)
   }
 }
 
-fn role_argument(command, args, wrap, parse) {
-  case args {
-    [] | ["", ..] | ["-" <> _, ..] | [_, "--role", ..] | [_, "--policy", ..] ->
-      usage(command <> role_flags)
-    [value, ..rest] -> parse(wrap(value), rest)
-  }
-}
-
-fn script(role, args) {
+fn script(options, args) {
   case program(args) {
-    Ok(#(input, arguments)) -> Script(input:, arguments:, role:)
-    Error(Nil) -> usage("script" <> role_flags <> " <program> [args...]")
+    Ok(#(input, arguments)) -> Script(input:, arguments:, options:)
+    Error(Nil) -> usage("script" <> option_flags <> " <program> [args...]")
   }
 }
 
@@ -140,7 +175,7 @@ pub const help_text =
   "eyg — run EYG programs and interact with the EYG hub
 usage: eyg [<command> [<args>]]
 commands:
-  (no args)              start a shell
+  [options]              start a shell
   shell [options]        start a shell
   shell <file>           start a shell with the file as shell config
   shell #<mod>, @<pkg>   start a shell with a module or package as shell config
@@ -158,7 +193,8 @@ commands:
   script -c, --code <code>
   script #<mod>, @<pkg>  run a script from a module or package
                          run a script from inline source
-  <file> [args...]       run a script with the remaining CLI args
+  [options] <file> [args...]
+                         run a script with the remaining CLI args
   #<cid> [args...]       run a script fetched by content id
   @<pkg> [args...]       run a script from a published package
   eval <file>            evaluate and print an expression with no side effects
@@ -193,7 +229,11 @@ commands:
   signatory show <name>  show signatory metadata and complete hub event history
   help, --help, -h       show this message
   version, --version, -V show the eyg version
-options (choose one before the program or shell configuration):
+options (before the program or shell configuration):
+  --host                 use the whole computer, when started in a workspace
+  --workspace <path>     use a directory as the whole filesystem, with the roles
+                         in its .eyg/roles and without your environment or programs
+                         (default: the nearest directory with a .eyg directory)
   --role <name>          use a named role (default: user)
   --policy <path>        use a policy file and show its path as the role name
 environment:

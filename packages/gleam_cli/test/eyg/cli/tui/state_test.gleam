@@ -8,7 +8,7 @@ import eyg/cli/tui/helpers as h
 import eyg/cli/tui/state
 import eyg/interpreter/value
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import loam/sandbox
 import loam/system
 import morph/buffer
@@ -44,7 +44,8 @@ pub fn initial_role_applies_before_shell_config_captures_scope_test() {
   use dirs, sandbox <- helpers.with_roles
   let state = h.execute_state()
   let assert #(sandbox.Returned(Ok(role)), _) =
-    roles.load(roles.directory(dirs), "reader", state) |> sandbox.run(sandbox)
+    roles.load(roles.directory(dirs, None), "reader", state)
+    |> sandbox.run(sandbox)
   let input =
     source.Code(
       "let secret = perform Env(\"SECRET\")

@@ -15,6 +15,7 @@ import loam/check
 import loam/execute
 import loam/os
 import loam/system
+import loam/workspace
 import plinthx/node/path
 import simplifile
 import touch_grass/file_system
@@ -37,8 +38,12 @@ pub fn name(role: Option(Role)) -> String {
   }
 }
 
-pub fn directory(dirs: os.Directories) {
-  path.join(dirs.config_dir, "eyg/roles")
+/// A workspace has its own roles, its paths are from the root of the workspace.
+pub fn directory(dirs: os.Directories, workspace: Option(workspace.Workspace)) {
+  case workspace {
+    None -> path.join(dirs.config_dir, "eyg/roles")
+    Some(_) -> "/.eyg/roles"
+  }
 }
 
 pub fn list(directory: String) -> system.Effect(Result(List(String), String)) {

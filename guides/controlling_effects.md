@@ -15,6 +15,8 @@ Otherwise:
 - Rule: Used internally to map an effect name to a policy gate. May also specify an effect as unchecked.
 - Role: A named policy that a user may run, identified on most platforms by a name and color.
 - Grant: The permission for a user to adopt a role and run code with it's policy.
+- Workspace: A directory that is the whole computer for the code running in it. It has a `.eyg` directory and may contain any number of projects.
+- Host: The computer outside of any workspace.
 
 ### Example policies
 
@@ -29,6 +31,7 @@ Otherwise:
 On your personal device you allways have the ability to use EYG with full access.
 This is the `user` role has the same access to the machine as shell that started it.
 Starting a shell with `eyg tui` or `eyg chat` will default to the `user` role.
+In a workspace the `user` can only access the workspace, start with `--host` to leave it.
 
 The chat welcome message warns when the agent has unrestricted access.
 
@@ -42,7 +45,10 @@ Roles and policies in the cloud are specified in the `/_box/policies` directory.
 
 ### Project policies
 
-Projects cannot select or install roles. The CLI ignores `.overlay.eyg`.
+Projects cannot select or install roles for your computer. The CLI ignores `.overlay.eyg`.
+
+A project can have its own roles in `.eyg/roles`.
+They are used when you start the CLI in the project.
 
 ## Design notes
 
@@ -61,6 +67,10 @@ Effects performed by imported code still use the active policy.
 If a gate allows a file read, follow symbolic links even when the target is outside the allowed directory.
 If a gate allows an HTTP request, trust the server's redirects even to another host.
 Neither destination needs a second gate check.
+
+A [workspace](../packages/gleam_cli/README.md#workspaces) is the limit that does not rely on trusting a policy.
+It applies to imports, roles and policy files as well as effects.
+Links out of the workspace, and redirects to your own network, are not followed.
 
 ### Agents vs Humans
 

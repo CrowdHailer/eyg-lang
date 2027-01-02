@@ -33,7 +33,9 @@ pub fn execute(
   dirs: os.Directories,
 ) -> promise.Promise(Result(Int, String)) {
   use #(scope, state) <- promise.try_await(
-    system.run(shell.read_input(input, context, state)),
+    shell.read_input(input, context, state)
+    |> runtime.confine(context.workspace)
+    |> system.run,
   )
 
   let assert Ok(global_process) = process.get()
@@ -141,7 +143,7 @@ pub fn execute(
     let dispatch_input = fn(events) {
       let area = mutable_reference.get(screen_ref)
       let unrestricted =
-        mutable_reference.get(state).runtime_context.role == None
+        runtime.unrestricted(mutable_reference.get(state).runtime_context)
       let limit = agent_view.scroll_limit(area, layout, unrestricted, _)
       dispatch(list.map(events, app.Input(_, limit)))
     }

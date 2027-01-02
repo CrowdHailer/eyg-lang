@@ -5,6 +5,7 @@ import etui/geometry
 import etui/span
 import etui/style
 import etui/widgets/paragraph
+import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/view/info
 import gleam/int
@@ -68,10 +69,10 @@ pub fn render(
   area: geometry.Rect,
   agent: Result(agent.Agent, String),
   cache: Cache,
-  role,
+  runtime_context: runtime.Context,
 ) -> buffer.Buffer {
   let Layout(content, footer, log, drafted, room, max_scroll) =
-    layout(area, agent, cache, role == None)
+    layout(area, agent, cache, runtime.unrestricted(runtime_context))
   let width = content.size.width
   let #(scroll, hints) = case agent {
     Ok(agent) -> #(int.min(agent.scroll, max_scroll), hints(agent.chat))
@@ -104,7 +105,7 @@ pub fn render(
   |> paragraph.render_styled(log_area, shown)
   |> paragraph.render_styled(draft_area, drafted)
   |> paragraph.render_styled(footer, [
-    identity(agent, role),
+    identity(agent, runtime_context),
     dim(hints <> " · ctrl+q quit"),
   ])
 }
@@ -175,7 +176,7 @@ fn conversation(agent: agent.Agent, width, unrestricted) {
         True ->
           span.line_new([
             span.span_styled(
-              "The agent has your full access. Use /role to limit it.",
+              "The agent has full access. Use /role to limit it.",
               yellow(),
             ),
           ])
@@ -283,23 +284,19 @@ fn million(n: Int) -> String {
   <> "M"
 }
 
-fn identity(agent: Result(agent.Agent, String), role) {
-  case agent {
-    Ok(current) -> {
-      span.line_new([
-        info.role_span(role),
-        span.span_styled(
-          " · "
-            <> current.provider_name
-            <> " / "
-            <> current.chat.llm.model
-            <> " · "
-            <> context(current),
-          dimmed(),
-        ),
-      ])
-    }
-    Error(_) ->
-      span.line_new([info.role_span(role), span.span_plain(" · No provider")])
+fn identity(agent: Result(agent.Agent, String), runtime_context) {
+  let provider = case agent {
+    Ok(current) ->
+      span.span_styled(
+        " · "
+          <> current.provider_name
+          <> " / "
+          <> current.chat.llm.model
+          <> " · "
+          <> context(current),
+        dimmed(),
+      )
+    Error(_) -> span.span_plain(" · No provider")
   }
+  span.line_new(list.append(info.access(runtime_context), [provider]))
 }

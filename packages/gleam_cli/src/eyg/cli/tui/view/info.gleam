@@ -4,11 +4,13 @@ import eyg/analysis/type_/binding/debug
 import eyg/analysis/type_/binding/error
 import eyg/analysis/type_/isomorphic
 import eyg/cli/internal/roles
+import eyg/cli/runtime
 import eyg/cli/tui/state
 import eyg/hub/cache
 import eyg/interpreter/simple_debug
 import eyg/interpreter/value
 import eyg/ir/tree
+import filepath
 import gleam/int
 import gleam/list
 import gleam/option.{None}
@@ -16,7 +18,19 @@ import morph/buffer
 import morph/projection
 import touch_grass/role
 
-pub fn role_span(active: option.Option(roles.Role)) {
+/// The role and workspace that limit the shell and agent.
+pub fn access(context: runtime.Context) {
+  let role = role_span(context.role)
+  case context.workspace {
+    None -> [role]
+    option.Some(workspace) -> [
+      role,
+      span.span_plain(" in " <> filepath.base_name(workspace.root)),
+    ]
+  }
+}
+
+fn role_span(active: option.Option(roles.Role)) {
   let colour = case active {
     None -> role.Yellow
     option.Some(role) -> role.colour

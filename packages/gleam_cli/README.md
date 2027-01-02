@@ -29,7 +29,7 @@ All accept the source as a file argument, as inline source `-c <code>` or from `
 
 `run`, `script`, `shell`, `tui` and `chat` accept either `--role <name>` or
 `--policy <path>`.
-The default is unrestricted `user`.
+The default is `user`, which is only limited by a [workspace](#workspaces).
 Arguments after the script go to the script.
 
 ```sh
@@ -38,6 +38,45 @@ eyg run --policy ./reader.eyg report.eyg
 eyg script --role reader entry.eyg first second
 eyg shell --role reader
 ```
+
+### Workspaces
+
+Use a project without trusting it with the rest of your computer.
+
+A workspace is a directory with a `.eyg` directory in it.
+Start `run`, `script`, `shell`, `tui` or `chat` in one, or any directory below it, and that workspace is used.
+
+```sh
+cd project
+eyg chat
+eyg script --role client entry.eyg
+eyg chat --host
+```
+
+`--host` leaves the workspace, programs can then do everything you can.
+That is also the default outside a workspace, so **a project without a `.eyg` directory is not limited**.
+`--workspace <path>` uses any other directory as the workspace.
+
+Programs, and anything they import, see the workspace as the whole computer:
+
+- It is the root of the filesystem, so `/` lists the project.
+  The working directory is the one you start in, or `/` if that is outside the workspace.
+  The program and `--policy` are found in the workspace, use `--host` to run a script from anywhere else.
+  Links that lead out of it are refused.
+- `/.eyg/roles/<name>.eyg` are the roles, your own roles are not available.
+- `/.eyg/env` cannot be read or written by any role, including `user`.
+- `Env` is empty and there is no `Exec`.
+- `Fetch` only reaches the public internet, not your computer or the networks it is on.
+- `.git` cannot be read or written, use git outside the workspace.
+  The config of a repository can make the next `git status` on your computer run any program.
+  So any other directory that git would use as a repository cannot be changed.
+
+A program that can write to the project can change its roles and any script in it.
+Use a role to limit what is written, and run scripts from the project only if you trust it.
+
+A directory that contains your EYG configuration, such as your home directory, cannot be a workspace.
+
+The other commands do not perform effects and are not limited by a workspace.
 
 ### Run a script
 
@@ -75,7 +114,7 @@ Lines beginning with `/` are shell commands rather than EYG source:
 ### TUI
 
 `eyg tui` opens the structural shell. `eyg chat` opens the agent.
-**By default, the shell and agent start as `user` with your full operating system permissions.**
+**By default, the shell and agent start as `user` with your full operating system permissions, unless they are in a [workspace](#workspaces).**
 Pass `--role <name>` to choose a role from `/role` or `--policy <path>` to load
 a [policy file](#agent-roles). The policy also applies to the optional shell configuration.
 
@@ -110,6 +149,7 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 #### Agent roles
 
 `/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
+In a [workspace](#workspaces) they are in `/.eyg/roles`.
 With `--policy <path>`, the file returns just the policy record. Imports resolve
 relative to that file, and the role name is the path exactly as typed.
 You can choose a role in the structural shell without configuring a chat provider.

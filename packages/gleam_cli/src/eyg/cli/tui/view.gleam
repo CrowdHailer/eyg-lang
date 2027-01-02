@@ -31,17 +31,21 @@ pub fn render_app(
   screen: geometry.Rect,
   cache: agent.Cache,
 ) -> buffer.Buffer {
-  let role = app.runtime_context.role
+  let context = app.runtime_context
   let buf = case app.screen {
     app.Chat -> {
       let current = case app.agent {
         app.Active(current) -> Ok(current)
         app.Waiting(reason:, ..) -> Error(reason)
       }
-      agent.render(buffer.buffer_new(screen), screen, current, cache, role)
+      agent.render(buffer.buffer_new(screen), screen, current, cache, context)
     }
     app.Shell ->
-      render(app.shell, screen, [info.role_span(role), span.span_plain(" · ")])
+      render(
+        app.shell,
+        screen,
+        list.append(info.access(context), [span.span_plain(" · ")]),
+      )
   }
   case app.commands {
     Some(dialog) -> {

@@ -3,7 +3,7 @@ import gleam/http/request
 import gleam/http/response
 import gleam/javascript/promise
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import loam/sandbox
@@ -116,6 +116,49 @@ pub fn deleting_a_link_keeps_its_target_test() {
   assert results == [Ok(Nil), Ok(Nil), denied, denied]
   assert simplifile.read(directory <> "/project/inside") == Ok("inside")
   assert simplifile.read(directory <> "/outside") == Ok("outside")
+}
+
+// This is only run in a sandbox, if it failed on a computer it would delete everything.
+pub fn a_workspace_cannot_be_turned_into_an_ordinary_directory_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_file("/project/.eyg/roles/a.eyg", "")
+    |> sandbox.with_file("/project/nested/.eyg/roles/a.eyg", "")
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let delete = fn(path) { run_in(workspace, sandbox, system.delete_file(path)) }
+  list.each(["/", ".", "/.eyg", "/.EYG", "/.eyg/", "/nested/.."], fn(path) {
+    assert delete(path) == Error(simplifile.Eacces)
+  })
+  assert delete("/.eyg/roles") == Ok(Nil)
+  assert delete("/nested/.eyg") == Ok(Nil)
+}
+
+pub fn the_nearest_workspace_is_found_test() {
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_directory("/home/other")
+    |> sandbox.with_file("/home/work/.eyg/roles/a.eyg", "")
+    |> sandbox.with_file("/home/work/a/b/file", "file")
+    |> sandbox.with_file("/home/work/inner/.eyg/roles/a.eyg", "")
+  let find = fn(cwd) {
+    let sandbox = sandbox.with_cwd(sandbox, cwd)
+    let assert #(sandbox.Returned(Ok(found)), _) =
+      sandbox.run(workspace.find(), sandbox)
+    use workspace <- option.map(found)
+    let program = {
+      use cwd <- system.then(system.cwd())
+      use file <- system.map(system.read_file("./file"))
+      #(workspace.root, cwd, file)
+    }
+    run_in(workspace, sandbox, program)
+  }
+  assert find("/home/other") == None
+  assert find("/") == None
+  let assert Some(#("/home/work", Ok("/"), Error(_))) = find("/home/work")
+  assert find("/home/work/a/b") == Some(#("/home/work", Ok("/a/b"), Ok("file")))
+  let assert Some(#("/home/work/inner", Ok("/"), Error(_))) =
+    find("/home/work/inner")
 }
 
 fn run_in(workspace, sandbox, program) {

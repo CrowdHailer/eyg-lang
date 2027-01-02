@@ -5,7 +5,7 @@ import eyg/cli/compile
 import eyg/cli/eval
 import eyg/cli/fetch
 import eyg/cli/internal/config
-import eyg/cli/internal/roles
+import eyg/cli/internal/startup
 import eyg/cli/parse
 import eyg/cli/publish
 import eyg/cli/run
@@ -69,21 +69,27 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
   case parsed {
     args.Help | args.Version | args.InvalidArguments(_) ->
       panic as "handled above"
-    args.Shell(input, role) -> {
-      use context, state <- with_runtime(config, role, cache.empty())
-      shell.execute(input, context, state) |> system.run()
+    args.Shell(input, options) -> {
+      use context, state <- with_runtime(config, options, cache.empty())
+      shell.execute(input, context, state)
+      |> runtime.confine(context.workspace)
+      |> system.run()
     }
-    args.Tui(screen, input, role) -> {
-      use context, state <- with_runtime(config, role, cache.ready())
+    args.Tui(screen, input, options) -> {
+      use context, state <- with_runtime(config, options, cache.ready())
       tui.execute(screen, input, context, state, config.dirs)
     }
-    args.Run(input:, role:) -> {
-      use context, state <- with_runtime(config, role, cache.empty())
-      run.execute(input, context, state) |> system.run()
+    args.Run(input:, options:) -> {
+      use context, state <- with_runtime(config, options, cache.empty())
+      run.execute(input, context, state)
+      |> runtime.confine(context.workspace)
+      |> system.run()
     }
-    args.Script(input:, arguments:, role:) -> {
-      use context, state <- with_runtime(config, role, cache.empty())
-      script.execute(input, arguments, context, state) |> system.run()
+    args.Script(input:, arguments:, options:) -> {
+      use context, state <- with_runtime(config, options, cache.empty())
+      script.execute(input, arguments, context, state)
+      |> runtime.confine(context.workspace)
+      |> system.run()
     }
     args.Eval(input:) -> eval.execute(input, config) |> system.run()
     args.Check(input:) -> check.execute(input, config) |> system.run()
@@ -100,13 +106,10 @@ fn with_config(parsed: args.Args) -> promise.Promise(Result(Int, String)) {
   }
 }
 
-fn with_runtime(config: config.Config, selection, cache, run) {
-  use cwd <- promise.try_await(system.run(system.cwd()))
+fn with_runtime(config: config.Config, options, cache, run) {
   let state = execute.State(config.client.origin, cache)
-  let load = case selection {
-    args.Named(name) -> roles.load(roles.directory(config.dirs), name, state)
-    args.PolicyFile(path) -> roles.load_policy(path, cwd, state)
-  }
-  use role <- promise.try_await(system.run(load))
-  run(runtime.Context(cwd, role), state)
+  use context <- promise.try_await(
+    system.run(startup.context(options, config.dirs, state)),
+  )
+  run(context, state)
 }

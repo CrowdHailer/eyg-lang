@@ -135,7 +135,7 @@ pub fn import_from_repl_working_directory_test() {
       "import \"./test/fixtures/source_relative/value.eyg\"",
       [],
       [],
-      runtime.Context("/project", None),
+      runtime.Context("/project", None, None),
       state(),
     )
     |> sandbox.run(sandbox)

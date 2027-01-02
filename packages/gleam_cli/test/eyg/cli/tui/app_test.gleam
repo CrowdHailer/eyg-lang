@@ -14,6 +14,7 @@ import eyg/cli/tui/view
 import eyg/cli/tui/view/agent as agent_view
 import eyg/hub/cache
 import eyg/interpreter/evaluation
+import eyg/interpreter/simple_debug
 import eyg/interpreter/value
 import eyg/ir/dag_json
 import eyg/ir/tree as ir
@@ -28,6 +29,7 @@ import gleam/string
 import loam/platform/computer
 import loam/sandbox
 import loam/system
+import loam/workspace
 import morph/buffer
 import morph/repl/history
 import morph/terminal/textarea
@@ -63,7 +65,7 @@ fn context() {
   let assert evaluation.Done(Ok(gates)) =
     policy.prepare(input, source.Inline, rules)
   let context =
-    runtime.Context("/", Some(role.Role("limited", role.Cyan, gates)))
+    runtime.Context("/", Some(role.Role("limited", role.Cyan, gates)), None)
   #(context, helpers.state())
 }
 
@@ -90,7 +92,7 @@ fn with_limits(limits) {
 
 fn input(app: app.App, event) {
   let area = geometry.rect_new(0, 0, 80, 12)
-  let unrestricted = app.runtime_context.role == None
+  let unrestricted = runtime.unrestricted(app.runtime_context)
   let limit = agent_view.scroll_limit(area, agent_view.cache(), unrestricted, _)
   app.update(app, app.Input(event, limit))
 }
@@ -196,7 +198,7 @@ fn start_chat(dirs) {
 fn start(screen, dirs) {
   app.init(
     screen,
-    runtime.Context("/project", None),
+    runtime.Context("/project", None, None),
     app.prepare(settings.defaults()),
     [],
     h.execute_state(),
@@ -370,10 +372,14 @@ fn choose_role(app, name, sandbox) {
 }
 
 fn write_as_agent(app: app.App, sandbox) {
-  let write =
-    "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
+  "perform WriteFile({path: \"out\", contents: !string_to_binary(\"data\")})"
+  |> run_as_agent(app, _, sandbox)
+}
+
+fn run_as_agent(app: app.App, code, sandbox) {
   let assert #(sandbox.Returned(code.Returned(result:)), _) =
-    h.run(app.runtime_context, write, app.execute_state)
+    h.run(app.runtime_context, code, app.execute_state)
+    |> runtime.confine(app.runtime_context.workspace)
     |> sandbox.run(sandbox)
   result
 }
@@ -410,6 +416,66 @@ pub fn role_applies_to_existing_shell_bindings_without_a_provider_test() {
   let assert #(app, []) = input(app, backend.Paste(call))
   let assert #(_, [system.WriteFileBits(path, _, _)]) = keys(app, ["enter"])
   assert path == "/project/out"
+}
+
+pub fn a_workspace_does_not_limit_the_provider_test() {
+  let sandbox = sandbox.sandbox() |> sandbox.with_directory("/project")
+  let assert #(sandbox.Returned(Ok(workspace)), _) =
+    sandbox.run(workspace.open("/project"), sandbox)
+  let context = runtime.Context("/", None, Some(workspace))
+  let app = app.App(..new(), runtime_context: context)
+  assert !string.contains(screen_text(app, 80, 20), "full access")
+  let host = runtime.Context("/", None, None)
+  let on_host = app.App(..app, runtime_context: host)
+  assert string.contains(screen_text(on_host, 80, 20), "full access")
+  let assert #(_, [system.FetchOnce(local: True, ..)]) =
+    keys(app, ["/", "m", "enter"])
+}
+
+pub fn roles_and_effects_are_from_the_workspace_test() {
+  use dirs, sandbox <- helpers.with_roles
+  let sandbox =
+    sandbox
+    |> sandbox.with_file("/project/secret", "")
+    |> sandbox.with_file(
+      "/project/nested/.eyg/roles/looker.eyg",
+      "let read_directory = (path) -> { Pass(path) }
+       {colour: Green({}), policy: {read_directory, ..import \"/policy.eyg\".deny_all}}",
+    )
+  let assert Ok(policy) =
+    simplifile.read("../../eyg_packages/overlay/policy.eyg")
+  let sandbox = sandbox.with_file(sandbox, "/project/nested/policy.eyg", policy)
+  let assert #(sandbox.Returned(Ok(workspace)), sandbox) =
+    sandbox.run(workspace.open("/project/nested"), sandbox)
+  let app = start(app.Shell, dirs)
+  let app =
+    app.App(..app, runtime_context: runtime.Context("/", None, Some(workspace)))
+  assert string.contains(screen_text(app, 80, 20), "user in nested ·")
+  let run = fn(app: app.App, code) {
+    let assert #(app, []) = input(app, backend.Paste(code))
+    let assert #(app, [effect]) = keys(app, ["enter"])
+    let assert #(sandbox.Returned(message), _) = sandbox.run(effect, sandbox)
+    let assert #(app, []) = app.update(app, message)
+    let assert [history.Entry(outcome: history.Success(Some(value)), ..), ..] =
+      app.shell.history
+    simple_debug.inspect(value)
+  }
+  let list = "perform ReadDirectory(\"/\")"
+  let listing = run(app, list)
+  assert string.contains(listing, "policy.eyg")
+  assert !string.contains(listing, "secret")
+  let app = choose_role(app, "looker", sandbox)
+  assert string.contains(screen_text(app, 80, 20), "looker in nested ·")
+  assert run(app, list) == listing
+  assert write_as_agent(app, sandbox)
+    == Ok("Error(\"write_file denied by policy\")")
+  let assert Error(reason) =
+    run_as_agent(
+      app,
+      "perform Exec({program: \"git\", arguments: [], directory: \"/\", environment: []})",
+      sandbox,
+    )
+  assert string.contains(reason, "Exec")
 }
 
 pub fn shell_rechecks_the_draft_and_gates_effects_after_resuming_test() {
@@ -453,7 +519,7 @@ pub fn shell_records_only_the_output_passed_by_the_role_test() {
 
 pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() {
   use dirs, sandbox <- helpers.with_roles
-  let directory = roles.directory(dirs)
+  let directory = roles.directory(dirs, None)
   let sandbox =
     sandbox
     |> sandbox.with_file(
@@ -556,7 +622,7 @@ pub fn role_selection_waits_for_the_shells_pending_module_test() {
   let sandbox =
     sandbox.with_file(
       sandbox,
-      path.join(roles.directory(dirs), "joined.eyg"),
+      path.join(roles.directory(dirs, None), "joined.eyg"),
       "let _ = " <> reference <> "
        let p = import \"shared/policy.eyg\"
        {colour: Green({}), policy: p.deny_all}",
