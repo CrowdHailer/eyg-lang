@@ -198,6 +198,29 @@ jobs:
           packages/gleam_cli/bin/compile
           bun test packages/gleam_cli/bin/workspace*.test.mjs
           packages/gleam_cli/dist/eyg script entry.eyg
+  test-workspace-portability:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        package: [gleam_cli]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.13"
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28.4"
+          gleam-version: "1.19.2"
+      - *download-gleam-deps
+      - name: Test the native CLI workspace boundary
+        shell: bash
+        working-directory: packages/gleam_cli
+        run: |
+          bash bin/compile
+          bun test bin/workspace*.test.mjs
   test-eyg-latest:
     runs-on: ubuntu-latest
     steps:
