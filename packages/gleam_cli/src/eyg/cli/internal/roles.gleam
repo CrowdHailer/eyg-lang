@@ -1,12 +1,16 @@
 //// The CLI runs as the user (None) unless a named role has been adopted.
 
 import eyg/analysis/inference/levels_j/contextual as infer
+import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/error
+import eyg/analysis/type_/binding/unify
+import eyg/analysis/type_/isomorphic as t
 import eyg/cli/internal/config
 import eyg/hub/cache
 import eyg/interpreter/evaluation
 import eyg/interpreter/expression
 import eyg/interpreter/simple_debug
+import eyg/interpreter/value as v
 import eyg/ir/tree as ir
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -16,8 +20,10 @@ import loam/execute
 import loam/os
 import loam/system
 import plinthx/node/path
+import touch_grass/env
 import touch_grass/file_system
 import touch_grass/harness/computer
+import touch_grass/interface
 import touch_grass/policy
 import touch_grass/role
 import touch_grass/source
@@ -73,9 +79,7 @@ pub fn try_load(
         False -> system.Done(Error(invalid("Choose a role from " <> directory)))
         True -> {
           let file = path.join(directory, name <> ".eyg")
-          let rules = computer.policy_spec()
-          use value <- load_file(file, directory, state, role.type_(rules))
-          role.decode(name, value, rules)
+          load_file(file, directory, state, Some(name))
         }
       }
     }
@@ -91,33 +95,22 @@ fn report_error(load) {
   result.map_error(loaded, fn(error: LoadError) { error.message })
 }
 
-// TODO this moves to touch_grass but without depending on a specific filesystem implementation.
 pub fn load_policy(file: String, cwd: String, state: execute.State) {
-  let rules = computer.policy_spec()
-  let decode = fn(value) {
-    use gates <- result.map(policy.decode_policy(rules, value))
-    role.Role(file, role.Cyan, gates)
-  }
-  load_file(file, cwd, state, policy.type_(rules), decode) |> report_error
+  load_file(file, cwd, state, None) |> report_error
 }
 
-fn load_file(file, cwd, state, expected, decode) {
-  use result <- system.map(evaluate(file, cwd, state, expected))
+fn load_file(file, cwd, state, name) {
+  use result <- system.map(evaluate(file, cwd, state, name))
   result
-  |> result.try(fn(value) {
-    use reason <- result.map_error(decode(value))
-    invalid(simple_debug.describe(reason))
-  })
   |> result.map(Some)
   |> result.map_error(fn(error) {
     LoadError(..error, message: file <> ": " <> error.message)
   })
 }
 
-// Imports are relative to the role file. Both checking and evaluation are pure:
-// the working directory is not an input to the definition of a role.
-// TODO this should return the state
-fn evaluate(file, directory, state, expected) {
+// Role files and their imports are pure. Only a policy initializer can read Env.
+fn evaluate(file, directory, state, name) {
+  let display_name = option.unwrap(name, file)
   use file <- system.try(
     file_system.resolve_path(Some(directory), file)
     |> result.replace_error(invalid("invalid file path")),
@@ -127,34 +120,96 @@ fn evaluate(file, directory, state, expected) {
   use node <- system.try(
     source.parse(code, source.Host(file)) |> result.map_error(invalid),
   )
-  let context = infer.pure() |> infer.with_expected_type(expected)
-  use #(_, _, errors, _) <- system.then(check.check_from(
+  let context = infer.pure()
+  let #(field, bindings) = binding.mono(context.level, context.bindings)
+  let expected = case name {
+    Some(_) -> role.type_with_policy(field)
+    None -> field
+  }
+  let context =
+    infer.Context(..context, bindings:, expected_type: Some(expected))
+  use #(_, _, errors, analysis) <- system.then(check.check_from(
     node,
     directory,
     context,
     state,
   ))
-  case errors {
+  let rules = computer.policy_spec()
+  use _ <- system.try(case errors {
     [first, ..] -> {
       let pending =
         error.missing_references(errors)
         |> list.find(cache.reference_in_progress(state.cache, _))
         |> option.from_result
-      system.Done(Error(LoadError(check.render_error(first), pending)))
+      Error(LoadError(check.render_error(first), pending))
     }
-    [] -> {
+    [] -> check_policy(field, policy.type_(rules), analysis, context.level)
+  })
+  let work =
+    expression.execute(node, [])
+    |> evaluation.await
+    |> execute.pure(state, expression.resume)
+  use #(outcome, state) <- system.then(work)
+  use value <- system.try(
+    result.map_error(outcome, fn(debug) {
+      let #(reason, location, _, stack) = debug
+      invalid(execute.render_error(reason, location, stack, directory))
+    }),
+  )
+  let fields = case name {
+    Some(_) -> role.fields(value)
+    None -> Ok(#(role.Cyan, value))
+  }
+  use #(colour, definition) <- system.try(result.map_error(fields, decode_error))
+  use gates <- system.map(initialise(definition, node.1, state))
+  use gates <- result.try(gates)
+  use policy <- result.map(
+    policy.decode_policy(rules, gates) |> result.map_error(decode_error),
+  )
+  role.Role(display_name, colour, policy)
+}
+
+fn decode_error(reason) {
+  invalid(simple_debug.describe(reason))
+}
+
+// Check the inferred field directly so supporting both records and functions
+// never requires a second pass over the file or its imports.
+fn check_policy(field, gates, analysis: infer.Analysis(_), level) {
+  let actual = binding.resolve(field, analysis.bindings)
+  let expected = case actual {
+    t.Fun(_, t.Empty, _) -> t.Fun(t.unit, t.Empty, gates)
+    t.Fun(..) ->
+      t.Fun(
+        t.unit,
+        t.EffectExtend(env.label, #(env.lift(), env.lower()), t.Empty),
+        gates,
+      )
+    _ -> gates
+  }
+  use #(reason, bindings) <- result.map_error(unify.unify_with_bindings(
+    actual,
+    expected,
+    level,
+    analysis.bindings,
+  ))
+  invalid(
+    check.render_error(#(analysis.original.1, error.resolve(reason, bindings))),
+  )
+}
+
+fn initialise(definition, meta, state) {
+  case definition {
+    v.Record(_) -> system.Done(Ok(definition))
+    _ -> {
+      let allowed = interface.take(computer.effects(), [env.label])
       let work =
-        expression.execute(node, [])
+        expression.call(definition, [#(v.unit(), meta)])
         |> evaluation.await
-        |> execute.pure(state, expression.resume)
+        |> execute.with_effects(state, expression.resume, allowed)
       use #(outcome, _) <- system.map(work)
-      case outcome {
-        Ok(value) -> Ok(value)
-        Error(#(reason, location, _, stack)) ->
-          execute.render_error(reason, location, stack, directory)
-          |> invalid
-          |> Error
-      }
+      // Trace arguments may contain values read from the environment.
+      result.replace_error(outcome, invalid("policy initialization failed"))
     }
   }
 }

@@ -31,8 +31,19 @@ const colours = [
 ]
 
 pub fn type_(rules: List(#(interface.Interface(_, _), policy.Rule))) {
+  type_with_policy(policy.type_(rules))
+}
+
+/// The role's policy may need initialising before the host can decode its gates.
+pub fn type_with_policy(policy_type) {
   let variants = list.map(colours, fn(colour) { #(colour.0, t.unit) })
-  t.record([#("colour", t.union(variants)), #("policy", policy.type_(rules))])
+  t.record([#("colour", t.union(variants)), #("policy", policy_type)])
+}
+
+pub fn fields(value: state.Value(meta)) {
+  use colour <- result.try(cast.field("colour", as_colour, value))
+  use policy <- result.map(cast.field("policy", Ok, value))
+  #(colour, policy)
 }
 
 pub fn decode(
@@ -40,12 +51,8 @@ pub fn decode(
   value: state.Value(meta),
   rules: List(#(interface.Interface(effect, meta), policy.Rule)),
 ) -> Result(Role(effect, meta), state.Reason(meta)) {
-  use colour <- result.try(cast.field("colour", as_colour, value))
-  use policy <- result.map(cast.field(
-    "policy",
-    policy.decode_policy(rules, _),
-    value,
-  ))
+  use #(colour, gates) <- result.try(fields(value))
+  use policy <- result.map(policy.decode_policy(rules, gates))
   Role(name:, colour:, policy:)
 }
 

@@ -20,6 +20,8 @@ import loam/source as source_io
 import loam/system
 import multiformats/cid/v1
 import ogre/origin
+import touch_grass/harness/computer as harness
+import touch_grass/interface
 import touch_grass/source
 
 pub type Module =
@@ -53,7 +55,7 @@ pub fn effectful(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, [], allow_effects: True)
+  with_effects(return, state, resume_interpreter, computer.effects())
 }
 
 /// Resolve references but reject unhandled program effects.
@@ -62,7 +64,17 @@ pub fn pure(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
 ) -> system.Effect(#(a, State)) {
-  drive(return, state, resume_interpreter, [], allow_effects: False)
+  with_effects(return, state, resume_interpreter, [])
+}
+
+/// Resolve references and handle only the supplied effects. Imports stay pure.
+pub fn with_effects(
+  return: evaluation.Evaluation(a, b, source.Location),
+  state: State,
+  resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
+  effects: interface.Harness(harness.Effect, source.Location),
+) -> system.Effect(#(a, State)) {
+  drive(return, state, resume_interpreter, [], effects)
 }
 
 fn drive(
@@ -70,14 +82,14 @@ fn drive(
   state: State,
   resume_interpreter: fn(Value, Env, Stack) -> Result(b, Debug),
   imports: List(String),
-  allow_effects allow_effects: Bool,
+  effects: interface.Harness(harness.Effect, source.Location),
 ) -> system.Effect(#(a, State)) {
   case return {
     evaluation.Done(return) -> system.Done(#(return, state))
     evaluation.Conclude(#(reason, meta, env, k), resume) -> {
       use #(outcome, state) <- system.then(case reason {
-        break.UnhandledEffect(label, lift) if allow_effects ->
-          case computer.cast(label, lift) {
+        break.UnhandledEffect(label, lift) ->
+          case interface.cast(effects, label, lift) {
             Ok(effect) -> {
               use value <- system.map(computer.extrinsic(effect, meta.origin))
               #(
@@ -113,7 +125,7 @@ fn drive(
 
         _ -> system.Done(#(resume(Error(#(reason, meta, env, k))), state))
       })
-      drive(outcome, state, resume_interpreter, imports, allow_effects:)
+      drive(outcome, state, resume_interpreter, imports, effects)
     }
   }
 }
@@ -311,7 +323,7 @@ fn lookup_relative(
           let work =
             expression.execute(source, [])
             |> evaluation.await
-            |> drive(state, expression.resume, imports, allow_effects: False)
+            |> drive(state, expression.resume, imports, [])
           use #(result, state) <- system.map(work)
           #(result.map_error(result, fn(debug) { debug.0 }), state)
         }
