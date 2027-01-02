@@ -141,6 +141,36 @@ On Windows, `C:\work\app` maps to `%APPDATA%\eyg\workspace\C\work\app\config.jso
 Only the exact path receives these grants. A value supplied by `--env-file`
 takes precedence. Revoke grants before reusing the directory for another checkout.
 
+#### Host-managed credentials
+
+Use `headerSecrets` in the same **host** config to let a workspace call
+a specific endpoint without giving the project the raw credential.
+
+```json
+{
+  "headerSecrets": [
+    {"env": "API_KEY", "url": "https://api.example.com/example", "header": "x-api-key"}
+  ]
+}
+```
+
+The host looks up the named variable in the shell or explicit env file.
+No separate `allowEnv` entry is needed. If present, the host provides
+`Some("API_KEY")` to `user` and to policy initialization. A role can hide
+this value. Any role allowed to make the matching request can still use the
+grant by supplying the known placeholder. Only the host sees the raw value.
+
+For the rule above, send a GET to the exact canonical HTTPS URL with a single
+`x-api-key` header whose value is `API_KEY`. Other `X-` headers work the same
+way. For `Authorization`, use `Bearer API_KEY`. The host builds the approved
+request from its own configuration. Other requests receive no substitution.
+The example's [fetch.eyg](../../examples/workspace/fetch.eyg) works as
+`user` with this rule, without a project policy.
+
+Grant only endpoints whose responses the workspace may read. A server that
+echoes request headers could reveal the key. This feature does not restrict
+other network access.
+
 ### Run a script
 
 The `script` command will execute the a `script` function.

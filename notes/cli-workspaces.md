@@ -148,6 +148,16 @@ safe to run.
   apply to whatever occupies the exact path today. Keep host configuration
   outside every writable workspace and revoke grants before reusing paths.
 
+### Should the host handle secrets automatically?
+
+Use an explicit `headerSecrets` grant to authorize a single operation. The
+host replaces a known placeholder only for a matching GET to one canonical
+HTTPS URL with a single configured header. It constructs the request from
+trusted configuration. Roles that can make this request can use the grant
+even if their Env gate hides its name. An endpoint can echo the credential,
+return private data, spend quota or have side effects. For broader operations,
+consider a trusted service that enforces request and response policies.
+
 ## How we got to portable path checks
 
 Resolving paths and comparing prefixes needs a component boundary. Otherwise

@@ -178,7 +178,7 @@ pub fn host_paths_reject_links_in_any_component_test() {
 
 pub fn a_suspended_effect_keeps_the_same_workspace_test() {
   let assert Ok(root) = fs.open("test")
-  let host = system.Workspace(root, dict.from_list([#("KEY", "value")]))
+  let host = system.Workspace(root, dict.from_list([#("KEY", "value")]), [])
   let task = {
     use Nil <- system.then(system.wait(1))
     use cwd <- system.then(system.cwd())

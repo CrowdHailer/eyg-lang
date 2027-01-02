@@ -1049,7 +1049,8 @@ pub fn stopping_the_agent_stops_its_code_test() {
 
 pub fn workspace_role_switching_preserves_the_host_and_rewrites_only_the_approved_fetch_test() {
   let assert Ok(root) = workspace_fs.open("../../examples/workspace")
-  let host = system.Workspace(root, dict.from_list([#("API_KEY", "private")]))
+  let host =
+    system.Workspace(root, dict.from_list([#("API_KEY", "private")]), [])
   let context = runtime.Context("/", None, host)
   let app =
     app.init(

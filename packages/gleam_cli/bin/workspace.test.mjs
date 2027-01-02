@@ -196,3 +196,41 @@ test("host grants apply only to the exact workspace and explicit env files take 
   grant({ allowEnv: "all" });
   expect(run("demo.eyg").status).toBe(1);
 });
+
+test("host-managed secrets stay masked for user and for project policies", () => {
+  cpSync(example, root, { recursive: true });
+  const rule = { env: "API_KEY", url: "https://api.example.com/example", header: "x-api-key" };
+  grant({ headerSecrets: [rule] });
+  expect(output("demo.eyg")).toBe("API_KEY\n");
+  expect(output("--role", "client", "demo.eyg")).toBe("API_KEY\n");
+  expect(output("--env-file", ".eyg/env/example.env", "demo.eyg")).toBe("API_KEY\n");
+  grant({ headerSecrets: [{ ...rule, url: "http://api.example.com/example" }] });
+  expect(run("demo.eyg").status).toBe(1);
+});
+
+// Inspect the final fetch request without sending a credential over the network.
+test("only an exact single-header GET can redeem a placeholder, redirects stay manual", async () => {
+  const { headerSecret, workspaceRequest } = await import("../build/dev/javascript/loam/loam/system_ffi.mjs");
+  const url = "https://api.example.com/example";
+  const key = { "x-api-key": "KEY" };
+  const secret = headerSecret("KEY", "private", url, "x-api-key")[0];
+  function prepare(target, headers = key, method = "GET") {
+    const request = workspaceRequest(() => new Request(target, { method, headers }), [secret])[0];
+    expect(request.redirect).toBe("manual");
+    return request.headers.get("x-api-key");
+  }
+  expect(prepare(url)).toBe("private");
+  expect(prepare(url + "?x")).toBe("KEY");
+  expect(prepare("https://other.example/example")).toBe("KEY");
+  expect(prepare("https://api.example.com:8443/example")).toBe("KEY");
+  expect(prepare("http://api.example.com/example")).toBe("KEY");
+  expect(prepare(url, { ...key, Host: "other.example" })).toBe("KEY");
+  expect(prepare(url, key, "POST")).toBe("KEY");
+  expect(prepare(url, { "x-api-key": "other" })).toBe("other");
+
+  const bearer = headerSecret("TOKEN", "private", url, "Authorization")[0];
+  const build = () => new Request(url, { headers: { Authorization: "Bearer TOKEN" } });
+  const request = workspaceRequest(build, [bearer])[0];
+  expect(request.headers.get("authorization")).toBe("Bearer private");
+  expect(request.redirect).toBe("manual");
+});

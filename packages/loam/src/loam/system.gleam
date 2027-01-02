@@ -340,7 +340,11 @@ pub fn run(effect: Effect(a)) -> Promise(a) {
 /// continuations. Policies may narrow it but cannot switch hosts.
 pub type Host {
   Local
-  Workspace(root: workspace_fs.Root, environment: Dict(String, String))
+  Workspace(
+    root: workspace_fs.Root,
+    environment: Dict(String, String),
+    secrets: List(HeaderSecret),
+  )
 }
 
 pub fn run_on(host: Host, effect: Effect(a)) -> Promise(a) {
@@ -490,14 +494,26 @@ fn prepare_request(host, request) {
   let build = fn() { fetch.bitarray_request_to_fetch_request(request) }
   case host {
     Local -> Ok(build())
-    Workspace(..) -> workspace_request(build)
+    Workspace(secrets:, ..) -> workspace_request(build, secrets)
   }
 }
+
+/// A host-only credential for one exact HTTPS request. EYG sees only the name.
+pub type HeaderSecret
+
+@external(javascript, "./system_ffi.mjs", "headerSecret")
+pub fn header_secret(
+  name: String,
+  value: String,
+  url: String,
+  header: String,
+) -> Result(HeaderSecret, String)
 
 // A redirect would send policy-injected headers to an unchecked destination.
 @external(javascript, "./system_ffi.mjs", "workspaceRequest")
 fn workspace_request(
   build: fn() -> fetch.FetchRequest,
+  secrets: List(HeaderSecret),
 ) -> Result(fetch.FetchRequest, String)
 
 fn send(host, request, prepare) {

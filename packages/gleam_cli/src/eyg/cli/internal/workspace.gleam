@@ -3,6 +3,7 @@
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
@@ -12,12 +13,34 @@ import loam/workspace_fs as fs
 import plinthx/node/path
 import simplifile
 
+type Header {
+  Header(env: String, url: String, header: String)
+}
+
 pub fn load(root, env_file) {
   use dirs <- system.then(os.directories())
-  use allowed <- system.try(grants(root, dirs))
-  use environment <- system.then(system.fold(allowed, dict.new(), copy_env))
+  use #(allowed, headers) <- system.try(grants(root, dirs))
+  let names = list.append(allowed, list.map(headers, fn(h) { h.env }))
+  use environment <- system.then(system.fold(names, dict.new(), copy_env))
   use file_values <- system.try(file_values(root, env_file))
-  system.Done(Ok(system.Workspace(root, dict.merge(environment, file_values))))
+  let values = dict.merge(environment, file_values)
+  let masked =
+    list.try_fold(headers, #(values, []), fn(acc, rule) {
+      case dict.get(values, rule.env) {
+        Error(_) -> Ok(acc)
+        Ok(value) -> {
+          use secret <- result.map(system.header_secret(
+            rule.env,
+            value,
+            rule.url,
+            rule.header,
+          ))
+          #(dict.insert(acc.0, rule.env, rule.env), [secret, ..acc.1])
+        }
+      }
+    })
+  use #(environment, secrets) <- system.try(masked)
+  system.Done(Ok(system.Workspace(root, environment, secrets)))
 }
 
 fn copy_env(allowed, name) {
@@ -71,24 +94,35 @@ fn grants(root, dirs: Result(os.Directories, Nil)) {
         )
       case path.is_absolute(dirs.config_dir), inside(root, file) {
         True, None -> read_grants(root, file)
-        _, _ -> Ok([])
+        _, _ -> Ok(#([], []))
       }
     }
-    _ -> Ok([])
+    _ -> Ok(#([], []))
   }
 }
 
 fn read_grants(root, file) {
+  let header = {
+    use env <- decode.field("env", decode.string)
+    use url <- decode.field("url", decode.string)
+    use header <- decode.field("header", decode.string)
+    decode.success(Header(env, url, header))
+  }
   let decoder = {
     use names <- decode.optional_field(
       "allowEnv",
       [],
       decode.list(decode.string),
     )
-    decode.success(names)
+    use secrets <- decode.optional_field(
+      "headerSecrets",
+      [],
+      decode.list(header),
+    )
+    decode.success(#(names, secrets))
   }
   case fs.read_external(root, file) {
-    Error(simplifile.Enoent) -> Ok([])
+    Error(simplifile.Enoent) -> Ok(#([], []))
     Error(_) -> Error("Cannot read workspace grants in " <> file)
     Ok(text) ->
       json.parse(text, decoder)
