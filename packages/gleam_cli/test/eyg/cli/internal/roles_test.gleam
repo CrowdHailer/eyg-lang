@@ -25,7 +25,8 @@ pub fn only_named_role_files_in_the_user_directory_are_selectable_test() {
   let load = roles.load(directory, _, helpers.state())
   let assert system.Done(Ok(None)) = load("user")
   let assert system.Done(Error(_)) = load("../reader")
-  let assert system.Done(Error(_)) = load("broken")
+  let assert #(sandbox.Returned(Error(_)), _) =
+    sandbox.run(load("broken"), sandbox)
   let assert #(sandbox.Returned(Ok(Some(reader))), _) =
     sandbox.run(load("reader"), sandbox)
   assert reader.name == "reader"
@@ -36,8 +37,9 @@ pub fn a_role_cannot_use_the_opening_directory_test() {
   use dirs, sandbox <- helpers.with_roles
   let directory = roles.directory(dirs)
   let file = path.join(directory, "dynamic.eyg")
-  let assert Ok(_) =
-    simplifile.write(
+  let sandbox =
+    helpers.with_role(
+      sandbox,
       file,
       "let _ = perform CWD({})
      let p = import \"./shared/policy.eyg\"

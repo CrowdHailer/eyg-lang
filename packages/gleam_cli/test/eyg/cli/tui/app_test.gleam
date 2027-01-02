@@ -452,8 +452,9 @@ pub fn shell_records_only_the_output_passed_by_the_role_test() {
 pub fn shell_waits_for_an_import_in_a_gate_and_ignores_cancelled_results_test() {
   use dirs, sandbox <- helpers.with_roles
   let directory = roles.directory(dirs)
-  let assert Ok(_) =
-    simplifile.write(
+  let sandbox =
+    helpers.with_role(
+      sandbox,
       path.join(directory, "prefix.eyg"),
       "let p = import \"./shared/policy.eyg\"
        let standard_out = (text) -> {
@@ -555,8 +556,9 @@ pub fn role_selection_waits_for_the_shells_pending_module_test() {
   use dirs, sandbox <- helpers.with_roles
   let module = ir.integer(3)
   let reference = "#" <> v1.to_string(helpers.cid_from_tree(module))
-  let assert Ok(_) =
-    simplifile.write(
+  let sandbox =
+    helpers.with_role(
+      sandbox,
       path.join(roles.directory(dirs), "joined.eyg"),
       "let _ = " <> reference <> "
        let p = import \"shared/policy.eyg\"

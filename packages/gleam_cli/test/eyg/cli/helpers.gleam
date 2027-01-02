@@ -51,23 +51,27 @@ pub fn with_config_dir(run) {
   Nil
 }
 
+// The CLI discovers role files on disk and reads their contents via Loam.
+pub fn with_role(sandbox, file, code) {
+  let assert Ok(_) = simplifile.write(file, code)
+  sandbox.with_file(sandbox, file, code)
+}
+
 pub fn with_roles(run) {
   use dirs <- with_config_dir
   let directory = roles.directory(dirs)
   let assert Ok(_) = simplifile.create_directory_all(directory)
-  let assert Ok(_) =
-    simplifile.write(
-      path.join(directory, "reader.eyg"),
-      "let p = import \"./shared/policy.eyg\"
-     {colour: Green({}), policy: p.read_only([\"/library\"])}",
-    )
-  let assert Ok(_) = simplifile.write(path.join(directory, "broken.eyg"), "{")
-  // The CLI discovers role files on disk and resolves their imports via Loam.
   let assert Ok(policy) =
     simplifile.read("../../eyg_packages/overlay/policy.eyg")
   let sandbox =
     sandbox.sandbox()
     |> sandbox.with_cwd("/project")
+    |> with_role(path.join(directory, "broken.eyg"), "{")
+    |> with_role(
+      path.join(directory, "reader.eyg"),
+      "let p = import \"./shared/policy.eyg\"
+     {colour: Green({}), policy: p.read_only([\"/library\"])}",
+    )
     |> sandbox.with_file(path.join(directory, "shared/policy.eyg"), policy)
   run(dirs, sandbox)
 }

@@ -15,7 +15,6 @@ import loam/check
 import loam/execute
 import loam/os
 import loam/system
-import plinthx/node/fs
 import plinthx/node/path
 import touch_grass/file_system
 import touch_grass/harness/computer
@@ -123,7 +122,8 @@ fn evaluate(file, directory, state, expected) {
     file_system.resolve_path(Some(directory), file)
     |> result.replace_error(invalid("invalid file path")),
   )
-  use code <- system.try(result.map_error(fs.read_utf8(file), invalid))
+  use code <- system.then(system.read_file(file))
+  use code <- system.try(result.map_error(code, invalid))
   use node <- system.try(
     source.parse(code, source.Host(file)) |> result.map_error(invalid),
   )
