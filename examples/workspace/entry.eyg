@@ -1,0 +1,41 @@
+let print = (text) -> {
+  perform StandardOut(!string_append(text, "\n"))
+}
+
+// Get the status of the API and say which key the program had.
+let status = (key) -> {
+  let _ = print(!string_append("The program has the key ", key))
+  let authorization = {key: "authorization", value: !string_append("Bearer ", key)}
+  let request = {
+    method: GET({}),
+    scheme: HTTPS({}),
+    host: "api.example.com",
+    port: None({}),
+    path: "/status",
+    query: None({}),
+    headers: [authorization],
+    body: !string_to_binary("")
+  }
+  match perform Fetch(request) {
+    Ok({status}) -> {
+      let _ = print(!string_append("The API responded with ", !int_to_string(status)))
+      0
+    }
+    Error(reason) -> {
+      let _ = print(reason)
+      1
+    }
+  }
+}
+
+{
+  script: (_) -> {
+    match perform Env("API_KEY") {
+      Some(key) -> { status(key) }
+      None(_) -> {
+        let _ = print("API_KEY is not set, start with --env-file")
+        1
+      }
+    }
+  }
+}

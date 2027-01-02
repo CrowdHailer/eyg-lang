@@ -1,0 +1,63 @@
+// Use api.example.com without seeing the key for it.
+
+// Programs are given this value instead of the key.
+let masked = "<API_KEY>"
+
+let deny = (_) -> { Mock(Error("denied by the client role")) }
+
+let policy = (_) -> {
+  let {visible, reveal} = match perform Env("API_KEY") {
+    Some(key) -> {
+      {visible: Some(masked), reveal: (value) -> { !string_replace(value, masked, key) }}
+    }
+    None(_) -> {
+      {visible: None({}), reveal: (value) -> { value }}
+    }
+  }
+
+  let env = (name) -> {
+    match !equal(name, "API_KEY") {
+      True(_) -> { Mock(visible) }
+      False(_) -> { Mock(None({})) }
+    }
+  }
+
+  // The key is only sent to the API and only over https.
+  let fetch = (request) -> {
+    match !equal({host: request.host, scheme: request.scheme}, {host: "api.example.com", scheme: HTTPS({})}) {
+      True(_) -> {
+        let headers = !list_fold(request.headers, [], ({key, value}, headers) -> {
+          [{key, value: reveal(value)}, ..headers]
+        })
+        Pass({headers, ..request})
+      }
+      False(_) -> { Mock(Error("the client role can only fetch from https://api.example.com")) }
+    }
+  }
+
+  {
+    // Files can be read because the workspace is already the limit.
+    // Nothing is written so that a program cannot change this role.
+    append_file: deny,
+    create_key: deny,
+    cwd: Pass,
+    delete_file: deny,
+    env,
+    exec: deny,
+    exit: Pass,
+    fetch,
+    flip: Pass,
+    make_directory: deny,
+    now: Pass,
+    random: Pass,
+    read_directory: Pass,
+    read_file: Pass,
+    sleep: Pass,
+    standard_error: Pass,
+    standard_in: deny,
+    standard_out: Pass,
+    write_file: deny
+  }
+}
+
+{colour: Green({}), policy}

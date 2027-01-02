@@ -80,6 +80,7 @@ eyg tui --env-file .eyg/env/dev
 ```
 
 The project can use and send these values anywhere.
+A role can also keep them from programs, as in the [example](../../examples/workspace/README.md), but a project writes its own roles.
 
 A program that can write to the project can change its roles and any script in it.
 Use a role to limit what is written, and run scripts from the project only if you trust it.
