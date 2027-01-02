@@ -3,7 +3,6 @@ import eyg/analysis/type_/binding/debug
 import eyg/cli/internal/config
 import eyg/hub/cache
 import eyg/sdk/check
-import gleam/list
 import loam/execute
 import loam/platform/computer
 import loam/source as source_io
@@ -22,20 +21,12 @@ pub fn execute(
     infer.pure() |> infer.with_effects(interface.types(computer.effects()))
   let state = execute.State(config.client.origin, cache.empty())
 
-  use #(_poly, type_, errors, _) <- system.then(check.check_from(
+  use #(_poly, type_, errors, analysis) <- system.then(check.check_from(
     source,
     cwd,
     context,
     state,
   ))
-
-  use Nil <- system.then(
-    system.each(
-      list.map(errors, fn(error) {
-        check.render_error(error) |> system.stdout()
-      }),
-    ),
-  )
 
   case errors {
     [] -> {
@@ -44,8 +35,9 @@ pub fn execute(
       system.Done(Ok(0))
     }
     _ -> {
-      Error("")
-      |> system.Done
+      let message = check.render_errors(errors, analysis, context, state)
+      use Nil <- system.then(system.stdout(message))
+      system.Done(Error(""))
     }
   }
 }

@@ -4,11 +4,15 @@ import eyg/analysis/inference/levels_j/contextual as infer
 import eyg/analysis/type_/binding
 import eyg/analysis/type_/binding/debug
 import eyg/analysis/type_/binding/error
+import eyg/hub/cache
 import eyg/ir/tree as ir
 import eyg/parser
+import eyg/parser/diagnostic
+import eyg/sdk/type_error.{Available}
 import filepath
 import gleam/list
 import gleam/option.{Some}
+import gleam/string
 import loam/execute
 import loam/system
 import touch_grass/file_system
@@ -49,6 +53,44 @@ pub fn render_error(error) {
     source.code(location),
     source.span(location),
   )
+}
+
+/// Explain all errors of a program together.
+///
+/// Names that are missing are looked for in the standard library when it is in the cache.
+pub fn render_errors(
+  errors: List(#(source.Location, error.Reason)),
+  analysis: infer.Analysis(source.Location),
+  context: infer.Context,
+  state: execute.State,
+) -> String {
+  // The errors of imported modules are first and are not a part of this analysis.
+  let own = infer.all_errors(analysis)
+  let imported = list.take(errors, list.length(errors) - list.length(own))
+  let #(_, location) = analysis.original
+  let own = case location.source, own {
+    _, [] -> []
+    source.Json, _ -> list.map(own, render_error)
+    source.Text(code:, ..), _ -> {
+      let effects = type_error.effects(context)
+      let available = Available(modules: standard_modules(state), effects:)
+      let diagnostics = type_error.explain(analysis, code, available)
+      [diagnostic.render(diagnostics, code)]
+    }
+  }
+  list.append(list.map(imported, render_error), own)
+  |> string.join("\n\n")
+}
+
+fn standard_modules(state: execute.State) {
+  let module = case cache.package(state.cache, "standard") {
+    Ok(entry) -> cache.module(state.cache, entry.module)
+    Error(Nil) -> cache.Unknown
+  }
+  case module {
+    cache.Available(module) -> type_error.modules(module.type_)
+    _ -> []
+  }
 }
 
 fn check_loop(

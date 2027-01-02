@@ -15,6 +15,8 @@ import eyg/interpreter/break
 import eyg/interpreter/builtin
 import eyg/interpreter/state
 import eyg/ir/tree as ir
+import eyg/parser
+import eyg/parser/diagnostic
 import eyg/sdk/check
 import eyg/sdk/runtime
 import gleam/list
@@ -127,7 +129,7 @@ pub fn check_with(
   effects: interface.Harness(_, _),
 ) -> system.Effect(Result(String, Failure)) {
   let context = infer.pure() |> infer.with_effects(interface.types(effects))
-  use #(_, type_, errors, _) <- system.map(check.check_from(
+  use #(_, type_, errors, analysis) <- system.map(check.check_from(
     program,
     session.context.cwd,
     context,
@@ -136,8 +138,7 @@ pub fn check_with(
   case errors {
     [] -> Ok(debug.render_type(type_))
     _ ->
-      list.map(errors, check.render_error)
-      |> string.join("\n\n")
+      check.render_errors(errors, analysis, context, session.references)
       |> Failure(Type, _)
       |> Error
   }
@@ -328,12 +329,47 @@ pub fn check_and_run(
   acc: s,
 ) -> system.Effect(#(Result(Value, Failure), Session, s)) {
   case parse(code) {
-    Error(failure) -> system.Done(#(Error(failure), session, acc))
+    Error(failure) -> {
+      use failure <- system.map(check_corrected(session, code, failure))
+      #(Error(failure), session, acc)
+    }
     Ok(program) -> {
       use checked <- system.then(check(session, program))
       case checked {
         Error(failure) -> system.Done(#(Error(failure), session, acc))
         Ok(_) -> drive(start(session, program), session, handler, acc)
+      }
+    }
+  }
+}
+
+/// Add the type errors that are left when the mistakes in the syntax are corrected, so that
+/// both can be corrected at once.
+fn check_corrected(
+  session: Session,
+  code: String,
+  failure: Failure,
+) -> system.Effect(Failure) {
+  let corrected = case parser.all_from_string(code) {
+    Ok(_) -> Error(Nil)
+    Error(reason) -> diagnostic.correct(reason, code).1 |> option.to_result(Nil)
+  }
+  case
+    corrected
+    |> result.try(fn(code) { parse(code) |> result.replace_error(Nil) })
+  {
+    Error(Nil) -> system.Done(failure)
+    Ok(program) -> {
+      use checked <- system.map(check(session, program))
+      case checked {
+        Ok(_) -> failure
+        Error(Failure(message:, ..)) ->
+          Failure(
+            ..failure,
+            message: failure.message
+              <> "\n\nThese are left after that is corrected:\n\n"
+              <> message,
+          )
       }
     }
   }

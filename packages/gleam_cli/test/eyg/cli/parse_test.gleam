@@ -20,5 +20,5 @@ pub fn parse_fails_test() {
     |> sandbox.run(sandbox.sandbox())
   let assert Error(message) = output
   let assert [] = sandbox.stdout
-  assert string.contains(message, "unexpected `:`")
+  assert string.contains(message, "`:` is not expected here")
 }

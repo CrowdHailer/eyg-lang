@@ -24,7 +24,7 @@ pub fn type_check_halts_run_test() {
   let code = "(_) -> { !int_add(1, \"2\") }"
   let assert Error(reason) =
     run(context, code, helpers.state(), sandbox.sandbox())
-  assert string.contains(reason, "type mismatch")
+  assert string.contains(reason, "`!int_add` needs `Integer`")
 }
 
 fn filesystem_context(record_gate, path_gate) {

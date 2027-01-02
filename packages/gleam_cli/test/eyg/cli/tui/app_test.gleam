@@ -974,7 +974,7 @@ fn run_code(source) {
 
 pub fn agent_has_no_implicit_context_test() {
   let assert code.Returned(result: Error(reason)) = run_code("context")
-  assert string.contains(reason, "missing variable 'context'")
+  assert string.contains(reason, "give `context` a value")
 }
 
 pub fn agent_respects_a_mocked_file_write_test() {

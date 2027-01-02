@@ -94,14 +94,17 @@ fn evaluate(file, directory, state, expected) {
   use code <- system.try(fs.read_utf8(file))
   use node <- system.try(source.parse(code, source.Host(file)))
   let context = infer.pure() |> infer.with_expected_type(expected)
-  use #(_, _, errors, _) <- system.then(check.check_from(
+  use #(_, _, errors, analysis) <- system.then(check.check_from(
     node,
     directory,
     context,
     state,
   ))
   case errors {
-    [first, ..] -> system.Done(Error(check.render_error(first)))
+    [_, ..] ->
+      check.render_errors(errors, analysis, context, state)
+      |> Error
+      |> system.Done
     [] -> {
       let work =
         expression.execute(node, [])

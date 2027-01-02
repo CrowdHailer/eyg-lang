@@ -3114,9 +3114,14 @@ fn other(reason, place: Place) {
     _ -> #(debug.describe(reason) |> without_position, Some(debug.hint(reason)))
   }
   let labels = case place.at, place.before {
-    [tok, ..], _ -> [
-      on(tok, option.unwrap(example, "this is not expected here")),
-    ]
+    [tok, ..], _ -> {
+      let text = slice(place.source, tok.start, tok.end)
+      let text = case string.length(text) < 30 {
+        True -> "`" <> text <> "` is not expected here"
+        False -> "this is not expected here"
+      }
+      [on(tok, option.unwrap(example, text))]
+    }
     [], [last, ..] -> [on(last, "the program stops after this")]
     [], [] -> [Label(0, 0, "the program is empty")]
   }

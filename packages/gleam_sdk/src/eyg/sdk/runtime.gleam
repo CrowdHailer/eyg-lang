@@ -68,13 +68,13 @@ pub fn start_code(context: Context, code: String, eyg_state: execute.State) {
 }
 
 pub fn start_source(source, context: Context, eyg_state) {
-  use #(_, _, errors, _) <- system.map(check.check_from(
+  use #(_, _, errors, analysis) <- system.map(check.check_from(
     source,
     context.cwd,
     inference(context),
     eyg_state,
   ))
-  start_checked(source, context, errors)
+  start_checked(source, context, errors, analysis, eyg_state)
 }
 
 // TODO this should be removed when everything uses the same reference loading
@@ -83,7 +83,7 @@ pub fn inference(context) {
 }
 
 // TODO remove when standard approach exists for starting
-pub fn start_checked(source, context: Context, errors) {
+pub fn start_checked(source, context: Context, errors, analysis, eyg_state) {
   case errors {
     [] -> {
       block.execute(source, [])
@@ -91,6 +91,8 @@ pub fn start_checked(source, context: Context, errors) {
       |> policy.apply_policy(policy(context), context.cwd)
       |> Ok
     }
-    [first, ..] -> Error(check.render_error(first))
+    _ ->
+      check.render_errors(errors, analysis, inference(context), eyg_state)
+      |> Error
   }
 }

@@ -29,7 +29,7 @@ pub fn check_fails_test() {
     |> sandbox.run(sandbox.sandbox())
   let assert Error("") = output
   let assert [message] = sandbox.stdout
-  assert string.contains(message, "missing variable")
+  assert string.contains(message, "a name is used that is not defined")
 }
 
 pub fn check_pulls_absolute_deps_test() {
@@ -66,9 +66,9 @@ y",
     check.execute(input, helpers.config)
     |> sandbox.run(sandbox)
   assert Error("") == output
-  let assert [e1, e2] = sandbox.stdout
-  assert string.contains(e1, "missing variable 'y'")
-  assert string.contains(e2, "missing variable 'z'")
+  let assert [message] = sandbox.stdout
+  assert string.contains(message, "give `y` a value")
+  assert string.contains(message, "missing variable 'z'")
 }
 
 pub fn check_pulls_relative_deps_test() {

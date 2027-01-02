@@ -66,7 +66,9 @@ pub fn run(context: runtime.Context, check: Check, state: execute.State) {
         [], True -> #(state, Some(pending), [])
         [], False -> {
           let errors = infer.all_errors(analysis)
-          let step = case runtime.start_checked(node, context, errors) {
+          let started =
+            runtime.start_checked(node, context, errors, analysis, state)
+          let step = case started {
             Ok(work) -> perform(work, context.cwd, state, tracked.values)
             Error(reason) -> system.Done(Returned(Error(reason)))
           }
