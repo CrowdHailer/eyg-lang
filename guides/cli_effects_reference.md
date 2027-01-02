@@ -8,6 +8,14 @@ EYG separates the **declaration** of an effect (in your script:
 The CLI in this repository ([`packages/gleam_cli`](../packages/gleam_cli/))
 implements the effects below.
 
+In a [workspace](../packages/gleam_cli/README.md#workspaces), `/` is the
+selected directory, the environment starts empty, `Exec` is unavailable and
+HTTP redirects are returned to the caller. The nearest `.eyg` directory
+selects a workspace automatically. Use `--workspace` to pin one explicitly or
+`--escape` to use the host. Even `user` cannot follow symlinks, access `.git`,
+write `.eyg` or read `.eyg/env`. Imports follow these workspace rules
+independently of the role's file effects.
+
 ## File system
 
 Relative filesystem paths are resolved from the directory of the source expression that performs the effect.

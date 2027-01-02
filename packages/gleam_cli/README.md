@@ -31,7 +31,7 @@ All accept the source as a file argument, as inline source `-c <code>` or from `
 
 `run`, `script`, `shell`, `tui` and `chat` accept either `--role <name>` or
 `--policy <path>`.
-The default is unrestricted `user`.
+The default role is `user`. It has all the permissions of the selected host.
 Arguments after the script go to the script.
 
 ```sh
@@ -40,6 +40,106 @@ eyg run --policy ./reader.eyg report.eyg
 eyg script --role reader entry.eyg first second
 eyg shell --role reader
 ```
+
+### Workspaces
+
+EYG looks for a real `.eyg` directory in the current directory, then its
+parents. The nearest match selects the workspace. Only that workspace's
+`.eyg/roles/*.eyg` files appear in `/role`. A linked, unreadable or malformed
+marker stops startup. With no marker EYG runs on the host.
+
+| Starting in `repo/src` with `repo/.eyg` | What EYG sees |
+| --- | --- |
+| `eyg run main.eyg` | `/` is `repo`, CWD is `/src` and the program is `/src/main.eyg`. |
+| `eyg run --workspace .. /src/main.eyg` | `/` is `repo` and CWD is `/`. The explicit choice wins even if `src/.eyg` exists. |
+| `eyg run --escape main.eyg` | Host files, environment, roles and Exec are available, subject to the chosen host role. |
+
+**For agent launchers, always set `--workspace` and choose the role yourself.**
+Discovery starts from the process directory. Running a script by path from
+outside its project does not select its workspace. Pass generated code after
+`-c` as a single argument. Keep launch flags and TUI controls in human hands.
+`--escape` conflicts with `--workspace` and `--env-file`.
+
+Try the [example](../../examples/workspace) from the repository root.
+
+```sh
+eyg run --workspace examples/workspace demo.eyg
+# unset
+eyg run --workspace examples/workspace --env-file .eyg/env/example.env demo.eyg
+# demo-only
+eyg run --workspace examples/workspace --env-file .eyg/env/example.env --role client demo.eyg
+# API_KEY
+eyg run --workspace examples/workspace --env-file .eyg/env/example.env --policy /.eyg/policies/client.eyg demo.eyg
+# API_KEY
+eyg tui --workspace examples/workspace --env-file .eyg/env/example.env
+```
+
+In the TUI, enter `/role`, press Enter, type `client` and press Enter.
+Paste `perform Env("API_KEY")` and run it. Repeat with `user`. The footer
+shows the role and workspace mode. Changing workspace roles clears the shell
+draft, bindings, history and cached file imports.
+
+- Absolute paths start at the workspace root. Relative paths in source files
+  resolve from the source directory, including imports in roles and policies.
+- Imports are independent of role gates. They can load source from anywhere
+  in the selected tree, subject to the same filesystem boundary as `user`.
+  Keep role dependencies under `.eyg` so file writes cannot change them.
+- At every depth, `.git` is inaccessible and `.eyg` is read-only.
+  Every `.eyg/env` subtree is hidden from file operations, even as `user`.
+  The host can read one explicitly selected dotenv file at startup.
+  Use `.eyg/env/<file>` relative to the workspace, or specify a host file
+  outside it. Other relative env file paths start at the caller's directory.
+  Values are literal, with no shell expansion. Keep real env files out of Git.
+- Use ordinary directories and files. EYG rejects symlinks at every level,
+  multiply linked files, special files, device changes and recursive deletion.
+  Keep other processes from changing links or mounts while EYG runs.
+  `Exec` is unavailable. Chat, provider management, publishing and signatory
+  commands that depend on host credentials are unavailable.
+- HTTP and HTTPS remain available. Workspace requests return redirects to the
+  caller. Read the [security review](../../notes/cli-workspaces.md) before
+  running untrusted code or granting access to data.
+
+#### Example roles for agents
+
+| Role | File effects | Fetch |
+| --- | --- | --- |
+| [worker](../../examples/workspace/.eyg/policies/worker.eyg) | Ordinary workspace files | HTTPS GET to `docs.example.com` or `search.example.com`, no custom headers, port or body |
+| [researcher](../../examples/workspace/.eyg/policies/researcher.eyg) | Only `/plans` and its descendants | Any HTTP or HTTPS destination |
+| `user` | All operations within workspace limits | Any HTTP or HTTPS destination |
+
+Replace the example hosts with services you trust to receive project data.
+Both example agent roles hide Env and deny standard input. A researcher
+can import EYG modules outside `/plans`. To keep those modules private,
+give the researcher a separate workspace with only shareable material.
+
+```sh
+eyg run --workspace examples/workspace --role worker -c 'perform ReadDirectory("/")'
+eyg run --workspace examples/workspace --role researcher -c 'perform MakeDirectory("/plans")'
+```
+
+#### Policies and environment grants
+
+A policy can be a record of pure gates, or a function from `{}` to that record.
+EYG calls the function when you select the role or policy. It can perform
+`Env` during initialization. The [client policy](../../examples/workspace/.eyg/policies/client.eyg)
+captures a dummy key, shows its name to the program and substitutes the value
+on one exact request. The example endpoint is a placeholder.
+
+**Treat ordinary environment grants as disclosure to the workspace.**
+A project can change its own policy. Only grant values you would let it read.
+The workspace starts empty. To pass selected shell variables on every launch,
+mirror the absolute workspace path under `$XDG_CONFIG_HOME/eyg/workspace`
+(default `~/.config/eyg/workspace`). For `/home/sam/project`, create
+`~/.config/eyg/workspace/home/sam/project/config.json` outside the workspace.
+On macOS the fallback config directory is `~/Library/Application Support`.
+On Windows, `C:\work\app` maps to `%APPDATA%\eyg\workspace\C\work\app\config.json`.
+
+```json
+{"allowEnv": ["LANG", "API_REGION"]}
+```
+
+Only the exact path receives these grants. A value supplied by `--env-file`
+takes precedence. Revoke grants before reusing the directory for another checkout.
 
 ### Run a script
 
@@ -77,7 +177,7 @@ Lines beginning with `/` are shell commands rather than EYG source:
 ### TUI
 
 `eyg tui` opens the structural shell. `eyg chat` opens the agent.
-**By default, the shell and agent start as `user` with your full operating system permissions.**
+**Outside a workspace, the shell and agent start as `user` with your full operating system permissions.**
 Pass `--role <name>` to choose a role from `/role` or `--policy <path>` to load
 a [policy file](#agent-roles). The policy also applies to the optional shell configuration.
 
@@ -112,11 +212,12 @@ Switch settings when idle. Press Esc to discard a failed turn first.
 #### Agent roles
 
 `/role` lists `~/.config/eyg/roles/<name>.eyg` files. Each returns `{colour, policy}`.
-With `--policy <path>`, the file returns just the policy record. Imports resolve
+With `--policy <path>`, the file returns just the policy. Imports resolve
 relative to that file, and the role name is the path exactly as typed.
 You can choose a role in the structural shell without configuring a chat provider.
-Both screens show the active role. Changing it preserves the draft, bindings and
-history. Functions you defined earlier use the active policy when called.
+Both screens show the active role. In host mode, changing roles preserves the
+draft, bindings and history. Functions you defined earlier use the active
+policy when called. In [workspaces](#workspaces), switching roles clears shell state.
 
 To migrate a project `.overlay.eyg`, put its policy in the `policy` field of a [role](../overlay/README.md#configuration).
 Use fixed paths instead of `perform CWD({})` and resolve imports relative to the role file.
