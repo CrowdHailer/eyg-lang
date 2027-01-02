@@ -1,0 +1,5 @@
+// With example.env this prints "demo-only" as user and "API_KEY" as client.
+match perform Env("API_KEY") {
+  Some(value) -> { perform StandardOut(!string_append(value, "\n")) }
+  None(_) -> { perform StandardOut("unset\n") }
+}

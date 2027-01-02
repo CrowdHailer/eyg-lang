@@ -1,0 +1,12 @@
+(key) -> {
+  {
+    method: GET({}),
+    scheme: HTTPS({}),
+    host: "api.example.com",
+    port: None({}),
+    path: "/example",
+    query: None({}),
+    headers: [{key: "x-api-key", value: key}],
+    body: !string_to_binary("")
+  }
+}

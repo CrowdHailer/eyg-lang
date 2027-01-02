@@ -1,0 +1,50 @@
+(_) -> {
+  let key = perform Env("API_KEY")
+  let request = import "../request.eyg"
+  let pass = (input) -> { Pass(input) }
+  let deny = (_) -> { Mock(Error("denied by client policy")) }
+  let env = (name) -> {
+    match !equal(name, "API_KEY") {
+      False(_) -> { Mock(None({})) }
+      True(_) -> {
+        match key {
+          Some(_) -> { Mock(Some(name)) }
+          None(_) -> { Mock(None({})) }
+        }
+      }
+    }
+  }
+  let fetch = (input) -> {
+    // Check the entire request so the caller cannot override the destination.
+    match !equal(input, request("API_KEY")) {
+      False(_) -> { deny(input) }
+      True(_) -> {
+        match key {
+          Some(secret) -> { Pass(request(secret)) }
+          None(_) -> { Mock(Error("API_KEY is unset")) }
+        }
+      }
+    }
+  }
+  {
+    env,
+    fetch,
+    append_file: deny,
+    create_key: deny,
+    cwd: pass,
+    delete_file: deny,
+    exec: deny,
+    exit: pass,
+    flip: pass,
+    make_directory: deny,
+    now: pass,
+    random: pass,
+    read_directory: deny,
+    read_file: deny,
+    sleep: pass,
+    standard_error: pass,
+    standard_in: deny,
+    standard_out: pass,
+    write_file: deny
+  }
+}

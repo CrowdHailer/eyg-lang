@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const eyg = join(import.meta.dir, process.platform === "win32" ? "../dist/eyg.exe" : "../dist/eyg");
+const example = join(import.meta.dir, "../../../examples/workspace");
 let home, root;
 
 beforeEach(() => {
@@ -35,6 +36,30 @@ function output(...args) {
   expect(status, stderr).toBe(0);
   return stdout;
 }
+
+test("nearest workspace wins, with virtual CWD and no implicit host fallback", () => {
+  cpSync(example, root, { recursive: true });
+  const src = join(root, "src");
+  mkdirSync(src);
+  writeFileSync(join(src, "here.eyg"), `
+    match perform CWD({}) {
+      Ok(path) -> { perform StandardOut(path) }
+      Error(reason) -> { perform StandardOut(reason) }
+    }`);
+  expect(invoke(src, "run", "here.eyg").stdout).toBe("/src");
+  expect(invoke(src, "run", "/demo.eyg").stdout).toBe("unset\n");
+  expect(invoke(src, "run", "--role", "client", "--env-file", ".eyg/env/example.env", "../demo.eyg").stdout).toBe("API_KEY\n");
+  expect(invoke(src, "signatory", "list").status).toBe(1);
+  expect(invoke(src, "chat").status).toBe(1);
+  mkdirSync(join(src, ".eyg"));
+  expect(invoke(src, "run", "here.eyg").stdout).toBe("/");
+  expect(invoke(src, "run", "/demo.eyg").status).toBe(1);
+  expect(invoke(src, "run", "--role", "client", "here.eyg").status).toBe(1);
+  expect(invoke(src, "--workspace", "..", "run", "/demo.eyg").stdout).toBe("unset\n");
+  expect(invoke(src, "--escape", "run", "../demo.eyg").stdout).toBe("ambient\n");
+  expect(invoke(home, "run", "project/demo.eyg").stdout).toBe("ambient\n");
+  expect(invoke(home, "run", "--env-file", "vars", "project/demo.eyg").stderr).toContain("requires a workspace");
+});
 
 test("linked and malformed markers fail closed, explicit escape skips discovery", () => {
   writeFileSync(join(home, "outside.eyg"), 'perform StandardOut("ok")');
@@ -120,5 +145,35 @@ test("env files grant values without expansion, including after an asynchronous 
     const result = run("--env-file", file, "-c", code);
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
+  }
+});
+
+test("only explicit variables are visible and the example masks them under --role and --policy", () => {
+  cpSync(example, root, { recursive: true });
+  const env = ["--env-file", ".eyg/env/example.env"];
+  expect(output("demo.eyg")).toBe("unset\n");
+  expect(output(...env, "--role", "user", "demo.eyg")).toBe("demo-only\n");
+  expect(output(...env, "--role", "client", "demo.eyg")).toBe("API_KEY\n");
+  expect(output(...env, "--policy", "/.eyg/policies/client.eyg", "demo.eyg")).toBe("API_KEY\n");
+  const outside = join(home, "host.env");
+  writeFileSync(outside, "API_KEY=external\n");
+  expect(output("--env-file", outside, "demo.eyg")).toBe("external\n");
+});
+
+test("imports ignore role ReadFile gates but stay inside the workspace", () => {
+  cpSync(example, root, { recursive: true });
+  writeFileSync(join(root, "module.eyg"), '"loaded"');
+  writeFileSync(join(home, "outside.eyg"), '"outside"');
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git/hidden.eyg"), '"hidden"');
+  writeFileSync(join(root, ".eyg/env/private.eyg"), '"private"');
+  const load = path => `let _ = perform Sleep(1) perform StandardOut(import "${path}")`;
+  for (const flags of [["--role", "client"], ["--policy", "/.eyg/policies/client.eyg"]]) {
+    expect(output(...flags, "-c", load("./module.eyg"))).toBe("loaded");
+    for (const path of ["../outside.eyg", "/.git/hidden.eyg", "/.eyg/env/private.eyg"]) {
+      const result = run(...flags, "-c", load(path));
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+    }
   }
 });

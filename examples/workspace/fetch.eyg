@@ -1,0 +1,6 @@
+// The example endpoint is a placeholder. Use only the dummy credential.
+let request = import "./.eyg/request.eyg"
+match perform Env("API_KEY") {
+  Some(key) -> { perform Fetch(request(key)) }
+  None(_) -> { Error("API_KEY is unset") }
+}

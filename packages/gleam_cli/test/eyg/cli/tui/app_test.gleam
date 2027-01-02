@@ -3,6 +3,7 @@ import etui/geometry
 import eyg/cli/helpers
 import eyg/cli/internal/providers
 import eyg/cli/internal/roles
+import eyg/cli/run
 import eyg/cli/runtime
 import eyg/cli/tui/agent
 import eyg/cli/tui/app
@@ -22,12 +23,14 @@ import gleam/dict
 import gleam/http/request
 import gleam/http/response
 import gleam/int
+import gleam/javascript/promise
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import loam/platform/computer
 import loam/sandbox
 import loam/system
+import loam/workspace_fs
 import morph/buffer
 import morph/repl/history
 import morph/terminal/textarea
@@ -1042,4 +1045,81 @@ pub fn stopping_the_agent_stops_its_code_test() {
   // The rest of the code is not run.
   let #(_, effects) = app.update(app, message)
   assert effects == []
+}
+
+pub fn workspace_role_switching_preserves_the_host_and_rewrites_only_the_approved_fetch_test() {
+  let assert Ok(root) = workspace_fs.open("../../examples/workspace")
+  let host = system.Workspace(root, dict.from_list([#("API_KEY", "private")]))
+  let context = runtime.Context("/", None, host)
+  let app =
+    app.init(
+      app.Shell,
+      context,
+      app.prepare(settings.defaults()),
+      [],
+      h.execute_state(),
+      helpers.config.dirs,
+    )
+  assert string.contains(screen_text(app, 90, 22), "user · workspace")
+  let assert #(app, []) =
+    input(app, backend.Paste("let secret = \"sensitive\" secret"))
+  let assert #(app, []) = keys(app, ["enter"])
+  let assert [_, ..] = app.shell.history
+  let assert [_, ..] = app.shell.scope
+  let assert #(app, [load]) =
+    keys(app, ["/", "r", "enter", "c", "tab", "enter"])
+  use loaded <- promise.await(system.run_on(host, load))
+  let assert #(app, []) = app.update(app, loaded)
+  let context = app.runtime_context
+  assert roles.name(context.role) == "client"
+  assert context.host == host
+  assert app.shell.history == []
+  assert app.shell.scope == []
+
+  let assert Ok(request) = workspace_fs.read_file(root, "/.eyg/request.eyg")
+  let assert Ok(fetch) = workspace_fs.read_file(root, "/fetch.eyg")
+  let sandbox =
+    sandbox.sandbox()
+    |> sandbox.with_file("/.eyg/request.eyg", request)
+    |> sandbox.save_and_return(response.new(200) |> response.set_body(<<>>))
+  let execute = fn(code) {
+    let assert #(sandbox.Returned(Ok(0)), after) =
+      run.execute(source.Code(code), context, helpers.state())
+      |> sandbox.run(sandbox)
+    after.network_state
+  }
+  let assert [sent] = execute(fetch)
+  assert sent.host == "api.example.com"
+  assert sent.path == "/example"
+  assert sent.headers == [#("x-api-key", "private")]
+  check_denials(execute)
+  let assert #(app, [load]) =
+    keys(app, ["/", "r", "enter", "u", "tab", "enter"])
+  use loaded <- promise.map(system.run_on(host, load))
+  let assert #(app, []) = app.update(app, loaded)
+  assert app.runtime_context == runtime.Context("/", None, host)
+  assert !list.any(runtime.interfaces(app.runtime_context), fn(effect) {
+    effect.name == "Exec"
+  })
+  Nil
+}
+
+fn check_denials(execute) {
+  list.each(
+    [
+      "host: \"other.example\"",
+      "scheme: HTTP({})",
+      "port: Some(8443)",
+      "path: \"/elsewhere\"",
+      "headers: []",
+    ],
+    fn(change) {
+      assert execute(
+          "let request = import \"./.eyg/request.eyg\" perform Fetch({"
+          <> change
+          <> ", ..request(\"API_KEY\")})",
+        )
+        == []
+    },
+  )
 }
