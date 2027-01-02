@@ -1,7 +1,7 @@
 ---
 name: agent prompt
 description: What makes a model write correct EYG, measured with packages/evals
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 The prompt in `packages/overlay/src/overlay/prompt.gleam` was changed one step at a time. Each step was measured with one program for each task, so differences of a few tasks are noise.
@@ -33,7 +33,21 @@ With more than one loop, from 136 attempts that were all made with the last row:
 - The first instructions did not say that the last program has to be the answer. With this added the same 37 tasks took 0.77 (0.58 to 1.03) of the tokens, so one attempt for each of 37 tasks is not enough to show a difference of a quarter. Use `--samples 3`.
 - About 90% of the tokens are read and not written. One loop is 19000 tokens for deepseek-v4.1-flash in the first row, a line of 100 tokens in the prompt is 500 to 600 tokens for each task. A line pays for itself when it saves one loop in about 35 tasks.
 - Loops with a syntax or type error are 11% of the tokens of deepseek-v4.1-flash in the first row and 65% for gpt-oss:120b.
-- gpt-oss:120b spends 23% on `_ ->` or a literal as a branch and a third of these are followed by the same error. The error says "view the syntax guide", it has to say what to write instead. This is in `packages/gleam_parser/src/eyg/parser/debug.gleam`.
+- gpt-oss:120b spends 23% on `_ ->` or a literal as a branch. The error now says what to write, see [error messages](./error-messages.md).
+
+The exact text that is used now, with more than one loop on the 32 tasks of the tiers medium, function and api, one attempt each and the old error messages:
+
+| Prompt | Model | Solved | Loops | Tokens |
+|---|---|---|---|---|
+| used now, 14.9 KB | deepseek-v4.1-flash | 32/32 | 2.84 | 37500 |
+| used now and more examples | deepseek-v4.1-flash | 32/32 | 3.19 | 44600 |
+| `short.md`, 1.2 KB | deepseek-v4.1-flash | 10/32 | 75 | 541000 |
+| `original.md`, 1.1 KB | deepseek-v4.1-flash | 7/32 | 169 | 649000 |
+| used now | gpt-oss:120b | 18/31 | 6.22 | 97500 |
+| `original.md` | gpt-oss:120b | 2/32 | 76 | 555000 |
+
+- More examples cost 1.13 (0.97 to 1.33) of the tokens, so they were not added.
+- A long prompt is cheap. It is read in every loop, and still a solved task costs a fourteenth of the tokens with the short prompt.
 
 What helped:
 
@@ -53,6 +67,6 @@ What did not help or made it worse:
 Changes to the language or library that would probably do more than a better prompt, none of them are tried:
 
 - Another sign for builtins, or names such as `!is_equal`.
-- `_ -> { ... }` as the last branch, and a hint in the error for it, for capitals in names and for literals in a branch.
+- `_ -> { ... }` as the last branch, and a body without braces. Both are common and have only one meaning.
 - `not`, `sort`, `modulo`, `range` and `split` in `@standard`, and the list first for every function.
 - The guides use `!never(perform Abort(reason))` but the command line has no `Abort` effect, the agent can not run this.
